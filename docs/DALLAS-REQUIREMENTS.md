@@ -8,6 +8,10 @@ says what the code does today (with file references), what it must do, how we
 know it's done, and what it depends on. Build in phase order: **Phase 0 must
 ship before any second tenant gets logins.**
 
+Storefront work for these items is in the companion doc
+`docs/DALLAS-STOREFRONT-REQUIREMENTS.md` in **drivorata-tenant-claude**
+(`SF-1` to `SF-11`).
+
 ## How to use this doc
 
 - One PR per item (or per small group of items in the same phase). Put the ID

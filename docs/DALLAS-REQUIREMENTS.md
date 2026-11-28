@@ -9,7 +9,7 @@ know it's done, and what it depends on. Build in phase order: **Phase 0 must
 ship before any second tenant gets logins.**
 
 Storefront work for DFW is in `docs/DFW-STOREFRONT-REQUIREMENTS.md` in DFW's
-own storefront repo, **drivorata-tenant-dfw-driving-school** (`DFW-0` to
+own storefront repo, **drivorata-tenant-dfwdrivingschool** (`DFW-0` to
 `DFW-9`). **drivorata-tenant-claude** stays All Ages (Houston) only; the two
 backend changes that reach it (FIX-5, FIX-6) are in its
 `docs/UPCOMING-BACKEND-CHANGES.md`.
@@ -706,7 +706,7 @@ name, copy, the Texas text, and fixed location content). The headless API
 **Required (decide with the client which path):**
 
 - **Path A, new storefront:** DFW's own repo,
-  `drivorata-tenant-dfw-driving-school`, started from a copy of the All Ages
+  `drivorata-tenant-dfwdrivingschool`, started from a copy of the All Ages
   storefront, in its own Railway project. Black and yellow theme, 3
   locations, location → package → enroll flow, and the teen and adult
   journey pages (STU-2). Detailed in that repo's

@@ -8,9 +8,11 @@ says what the code does today (with file references), what it must do, how we
 know it's done, and what it depends on. Build in phase order: **Phase 0 must
 ship before any second tenant gets logins.**
 
-Storefront work for these items is in the companion doc
-`docs/DALLAS-STOREFRONT-REQUIREMENTS.md` in **drivorata-tenant-claude**
-(`SF-1` to `SF-11`).
+Storefront work for DFW is in `docs/DFW-STOREFRONT-REQUIREMENTS.md` in DFW's
+own storefront repo, **drivorata-tenant-dfw-driving-school** (`DFW-0` to
+`DFW-9`). **drivorata-tenant-claude** stays All Ages (Houston) only; the two
+backend changes that reach it (FIX-5, FIX-6) are in its
+`docs/UPCOMING-BACKEND-CHANGES.md`.
 
 ## Client: DFW Driving School
 
@@ -703,11 +705,12 @@ name, copy, the Texas text, and fixed location content). The headless API
 
 **Required (decide with the client which path):**
 
-- **Path A, new storefront:** copy the tenant repo into a new repo for the
-  DFW Driving School, in its own Railway project (per that repo's `CLAUDE.md`).
-  Black and yellow theme, 3 locations, location → package → enroll flow, and
-  the teen and adult journey pages (STU-2). Turn hard-coded school content
-  into data loaded from the API, so the next school is configuration.
+- **Path A, new storefront:** DFW's own repo,
+  `drivorata-tenant-dfw-driving-school`, started from a copy of the All Ages
+  storefront, in its own Railway project. Black and yellow theme, 3
+  locations, location → package → enroll flow, and the teen and adult
+  journey pages (STU-2). Detailed in that repo's
+  `docs/DFW-STOREFRONT-REQUIREMENTS.md` (`DFW-0`).
 - **Path B, their existing site:** give their web developer an API key, the
   headless guide, and the student-auth flow from SCH-4.
 

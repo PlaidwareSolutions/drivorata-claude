@@ -1,7 +1,7 @@
-# Dallas school requirements: gaps to close
+# DFW Driving School (Dallas) requirements: gaps to close
 
 Status: draft for build, written 2026-11-28 from the discovery meeting with a
-Dallas driving school (3 locations) and a read of the code at commit `40ceeda`.
+Dallas-area driving school, **DFW Driving School** (3 locations), and a read of the code at commit `40ceeda`.
 
 This is the work list for making Drivorata meet that school's needs. Each item
 says what the code does today (with file references), what it must do, how we
@@ -11,6 +11,17 @@ ship before any second tenant gets logins.**
 Storefront work for these items is in the companion doc
 `docs/DALLAS-STOREFRONT-REQUIREMENTS.md` in **drivorata-tenant-claude**
 (`SF-1` to `SF-11`).
+
+## Client: DFW Driving School
+
+- Website: https://dfwdrivingschool.com/ (Texas-certified; their site references DPS road tests).
+- Current locations on their site (checked 2026-11-28):
+  - **Plano**: 2050 W. Spring Creek Pkwy, Suite 204, Plano TX 75023, (972) 845-7979.
+  - **Frisco East**: 11625 Custer Road, Suite 125, Frisco TX 75035, (972) 200-5600.
+  - A **third location** is being added (named in the meeting, not yet on the site).
+- Programs on their site: Teen Drivers Ed (full course), Teen behind-the-wheel only, Adult 6-hour permit class, Adult driving lessons, Adult in-car enrollment, DPS road test (Plano and Frisco), online classes, fast-track behind-the-wheel.
+- Today they use their own site pages for enrollment, "Drive Time Account Setup", pay online, and support requests (schedule a road test, schedule drive time, request a callback), plus a separate third-party scheduler.
+- Branding: black and yellow (from the meeting). The logo is an image; get the brand files from the client.
 
 ## How to use this doc
 
@@ -41,7 +52,7 @@ Storefront work for these items is in the companion doc
 | 1 | FIX-1 to FIX-6, TEST-1 | Things shown in the demo that don't work as described |
 | 2 | SCH-1 to SCH-3, STU-1 | P0: driving lesson scheduling and the one-screen student view |
 | 3 | SCH-4, STU-2, STU-3, FEE-1, DOC-1 | P1: self-scheduling, journeys, road test eligibility, fees, PDF forms |
-| 4 | SHOP-1, SCH-5, WEB-1 | P2: buying more, smarter scheduling, Dallas storefront |
+| 4 | SHOP-1, SCH-5, WEB-1 | P2: buying more, smarter scheduling, DFW Driving School storefront |
 | 5 | STATE-1 | Future: states other than Texas |
 
 ---
@@ -153,7 +164,7 @@ for school B's enrollment payments and credits.
 
 ### SEC-4: Enforce staff location scope
 
-**Priority:** P0 (the Dallas school has 3 locations and will scope staff to
+**Priority:** P0 (DFW Driving School has 3 locations and will scope staff to
 locations)
 
 **Today:** `tenant_members.location_scope` (`shared/schema.ts:218`) is saved
@@ -682,7 +693,7 @@ buffers are respected.
 
 **Depends on:** SCH-2, SCH-3.
 
-### WEB-1: Dallas storefront, or their own site through the API
+### WEB-1: DFW Driving School storefront, or their own site through the API
 
 **Priority:** P2 (separate repo)
 
@@ -693,7 +704,7 @@ name, copy, the Texas text, and fixed location content). The headless API
 **Required (decide with the client which path):**
 
 - **Path A, new storefront:** copy the tenant repo into a new repo for the
-  Dallas school, in its own Railway project (per that repo's `CLAUDE.md`).
+  DFW Driving School, in its own Railway project (per that repo's `CLAUDE.md`).
   Black and yellow theme, 3 locations, location → package → enroll flow, and
   the teen and adult journey pages (STU-2). Turn hard-coded school content
   into data loaded from the API, so the next school is configuration.
@@ -731,7 +742,7 @@ change.
 
 ---
 
-## Open questions for the Dallas school
+## Open questions for DFW Driving School
 
 | # | Question | Blocks |
 |---|---|---|

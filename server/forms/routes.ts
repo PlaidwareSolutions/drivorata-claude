@@ -4,7 +4,7 @@ import { storage } from "../storage";
 import { ROLE_GROUPS, requireTenantRole } from "../auth/tenant-access";
 import { filterToScope, inScope, scopeFor } from "../auth/location-scope";
 import { extractObjectPath, objectStorage } from "../object-storage";
-import { parseStudentKey } from "../lib/student-key";
+import { parseStudentKey, resolveStudentKey } from "../lib/student-key";
 import { FORM_SOURCES, formValues, isValidSource } from "./sources";
 import { MAX_TEMPLATE_BYTES, fillTemplate, inspectTemplate, mergeDocuments } from "./fill";
 
@@ -164,9 +164,10 @@ export function registerFormRoutes(app: Express, isAuthenticated: RequestHandler
     try {
       const tenantId = parseInt(req.params.tenantId);
       if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
-      const key = parseStudentKey(String(req.params.key));
+      const key = await resolveStudentKey(parseStudentKey(String(req.params.key)), (id) => storage.getStudent(tenantId, id));
+      if (!key) return res.status(404).json({ message: "Student not found" });
       const account = key.userId ? await storage.getUser(key.userId) : undefined;
-      const rows = filterToScope(await scopeFor(req, tenantId), await storage.getStudentEnrollments(tenantId, { userId: key.userId, email: key.email ?? account?.email ?? null }));
+      const rows = filterToScope(await scopeFor(req, tenantId), await storage.getStudentEnrollments(tenantId, { userId: key.userId, email: key.email ?? account?.email ?? null, studentId: key.studentId }));
       const offered: Record<number, Array<{ id: number; name: string; journeyStep: string | null }>> = {};
       for (const e of rows) offered[e.id] = (await offeredFor(tenantId, e.packageId)).map((t) => ({ id: t.id, name: t.name, journeyStep: t.journeyStep }));
       res.json({ offered, history: await storage.listFormGenerations(tenantId, rows.map((e) => e.id)) });

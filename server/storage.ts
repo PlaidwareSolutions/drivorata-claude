@@ -20,6 +20,7 @@ import {
   type OfferingWaitlist,
   type InsertOfferingWaitlist,
   type Enrollment,
+  type Student,
   type InsertEnrollment,
   type AuditEvent,
   type InsertAuditEvent,
@@ -101,6 +102,7 @@ import {
   scheduleOfferings,
   offeringWaitlist,
   enrollments,
+  students,
   auditEvents,
   media,
   contactSubmissions,
@@ -163,6 +165,7 @@ import { db } from "./db";
 import { generateReference } from "./payments/checkout-reference";
 import { PAYMENT_SECRET_COLUMNS, decryptSecret, encryptSecret, isEncrypted, mapSecrets, secretsKeyConfigured } from "./lib/secrets";
 import { isWithinAvailability, timeZoneResolver, type TimeZoneResolver } from "./lib/availability";
+import { ensureStudent, linkStudentUser } from "./lib/students";
 import { eq, and, or, ilike, inArray, isNotNull, isNull, ne, sql, desc, lt, count, type SQL } from "drizzle-orm";
 import {
   CartCheckoutError,
@@ -364,7 +367,8 @@ export interface IStorage {
   getEnrollments(tenantId: number, filters?: { status?: string; search?: string }): Promise<Enrollment[]>;
   getEnrollmentById(id: number, tenantId: number): Promise<Enrollment | undefined>;
   searchStudentEnrollments(tenantId: number, q: string, limit?: number): Promise<Enrollment[]>;
-  getStudentEnrollments(tenantId: number, key: { userId: string | null; email: string | null }): Promise<Enrollment[]>;
+  getStudentEnrollments(tenantId: number, key: { userId: string | null; email: string | null; studentId?: number | null }): Promise<Enrollment[]>;
+  getStudent(tenantId: number, id: number): Promise<Student | undefined>;
   createEnrollment(enrollment: InsertEnrollment): Promise<Enrollment>;
   updateEnrollment(id: number, tenantId: number, data: Partial<InsertEnrollment>): Promise<Enrollment>;
 
@@ -2053,8 +2057,10 @@ export class DatabaseStorage implements IStorage {
           // don't see "Not assigned" for offering-bound enrollments.
           const inheritedOfferingLocationId = offeringLocationByItem.get(item.id) ?? null;
           const resolvedLocationId = cart.locationId ?? inheritedOfferingLocationId ?? null;
+          const studentId = await ensureStudent(cart.tenantId, customer, tx);
           const [enr] = await tx.insert(enrollments).values({
             tenantId: cart.tenantId,
+            studentId,
             packageId: pkg.id,
             locationId: resolvedLocationId,
             firstName: customer.firstName,
@@ -2852,8 +2858,9 @@ export class DatabaseStorage implements IStorage {
   // STU-1: a student's enrollments. A signed-up student also gets the guest
   // enrollments made with their email before they had an account; a guest
   // (no account) is keyed by email alone.
-  async getStudentEnrollments(tenantId: number, key: { userId: string | null; email: string | null }): Promise<Enrollment[]> {
+  async getStudentEnrollments(tenantId: number, key: { userId: string | null; email: string | null; studentId?: number | null }): Promise<Enrollment[]> {
     const conds: SQL[] = [];
+    if (key.studentId) conds.push(eq(enrollments.studentId, key.studentId));
     if (key.userId) conds.push(eq(enrollments.userId, key.userId));
     if (key.email) conds.push(and(isNull(enrollments.userId), sql`LOWER(${enrollments.email}) = ${key.email.toLowerCase()}`)!);
     if (conds.length === 0) return [];
@@ -2862,18 +2869,27 @@ export class DatabaseStorage implements IStorage {
       .orderBy(desc(enrollments.createdAt));
   }
 
+  async getStudent(tenantId: number, id: number): Promise<Student | undefined> {
+    const [row] = await db.select().from(students).where(and(eq(students.id, id), eq(students.tenantId, tenantId)));
+    return row;
+  }
+
   async getEnrollmentById(id: number, tenantId: number): Promise<Enrollment | undefined> {
     const [enrollment] = await db.select().from(enrollments).where(and(eq(enrollments.id, id), eq(enrollments.tenantId, tenantId)));
     return enrollment;
   }
 
   async createEnrollment(enrollment: InsertEnrollment): Promise<Enrollment> {
-    const [created] = await db.insert(enrollments).values(enrollment).returning();
+    // MOD-1: every enrollment belongs to a student record.
+    const studentId = enrollment.studentId ?? await ensureStudent(enrollment.tenantId, enrollment);
+    const [created] = await db.insert(enrollments).values({ ...enrollment, studentId }).returning();
     return created;
   }
 
   async updateEnrollment(id: number, tenantId: number, data: Partial<InsertEnrollment>): Promise<Enrollment> {
     const [updated] = await db.update(enrollments).set({ ...data, updatedAt: new Date() }).where(and(eq(enrollments.id, id), eq(enrollments.tenantId, tenantId))).returning();
+    // MOD-1: an account created at activation is linked to the student.
+    if (updated?.studentId && data.userId) await linkStudentUser(updated.studentId, data.userId);
     return updated;
   }
 

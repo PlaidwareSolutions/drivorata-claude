@@ -134,6 +134,13 @@
       "when": 1795936815713,
       "tag": "0018_vehicle_purposes",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795995546870,
+      "tag": "0019_students",
+      "breakpoints": true
     }
   ]
 }

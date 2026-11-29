@@ -1,5 +1,5 @@
 import { users, type User, type UpsertUser } from "@shared/models/auth";
-import { tenantMembers, enrollments, instructorAvailability, scheduleSessions, bookings, media, auditEvents } from "@shared/schema";
+import { tenantMembers, enrollments, students, instructorAvailability, scheduleSessions, bookings, media, auditEvents } from "@shared/schema";
 import { db } from "../db";
 import { eq, and } from "drizzle-orm";
 
@@ -155,6 +155,7 @@ class AuthStorage implements IAuthStorage {
 
     await tx.update(tenantMembers).set({ invitedByUserId: newId }).where(eq(tenantMembers.invitedByUserId, oldId));
     await tx.update(enrollments).set({ userId: newId }).where(eq(enrollments.userId, oldId));
+    await tx.update(students).set({ userId: newId }).where(eq(students.userId, oldId));
     await tx.update(instructorAvailability).set({ instructorId: newId }).where(eq(instructorAvailability.instructorId, oldId));
     await tx.update(scheduleSessions).set({ instructorId: newId }).where(eq(scheduleSessions.instructorId, oldId));
     await tx.update(bookings).set({ userId: newId }).where(eq(bookings.userId, oldId));

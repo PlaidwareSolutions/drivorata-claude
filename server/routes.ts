@@ -99,7 +99,7 @@ import { classDateLines, loadEnrollmentContext } from "./enrollment-context";
 import { chargeLateChange, feesBlock, isLateChange, onAttendanceChange } from "./lib/fees";
 import { eligibilityFor, roadTestBlock, rulesFor, toYmd } from "./lib/road-test";
 import { journeyFor, syncJourney, syncJourneySoon, STEP_KEYS } from "./lib/journey";
-import { groupStudents, parseStudentKey } from "./lib/student-key";
+import { groupStudents, parseStudentKey, resolveStudentKey } from "./lib/student-key";
 import { sendAdminEnrollmentNotification, sendCheckoutOwnerNotification } from "./admin-enrollment-notifications";
 import { sendAdminContactNotification, sendContactConfirmationToSender, sendContactReplyEmail } from "./contact-message-notifications";
 import { getEffectiveSender } from "./email-service";
@@ -3302,10 +3302,11 @@ export async function registerRoutes(
       if (raw !== null && raw !== "" && !permitIssuedAt) return res.status(400).json({ message: "Use a date like 2026-05-31" });
       const today = new Date().toISOString().slice(0, 10);
       if (permitIssuedAt && permitIssuedAt > today) return res.status(400).json({ message: "The issue date can't be in the future" });
-      const key = parseStudentKey(String(req.params.key));
+      const key = await resolveStudentKey(parseStudentKey(String(req.params.key)), (id) => storage.getStudent(tenantId, id));
+      if (!key) return res.status(404).json({ message: "Student not found" });
       const scope = await scopeFor(req, tenantId);
       const account = key.userId ? await storage.getUser(key.userId) : undefined;
-      const rows = filterToScope(scope, await storage.getStudentEnrollments(tenantId, { userId: key.userId, email: key.email ?? account?.email ?? null }));
+      const rows = filterToScope(scope, await storage.getStudentEnrollments(tenantId, { userId: key.userId, email: key.email ?? account?.email ?? null, studentId: key.studentId }));
       if (rows.length === 0) return res.status(404).json({ message: "Student not found" });
       const userId = key.userId ?? rows.find((e) => e.userId)?.userId ?? null;
       const member = userId ? (await storage.getTenantMemberRoles(tenantId, userId)).find((m) => m.role === "student") : undefined;
@@ -3524,13 +3525,15 @@ export async function registerRoutes(
       if (!access) return;
       const moneyHidden = access.isInstructorOnly;
 
-      const key = parseStudentKey(String(req.params.userId));
+      const key = await resolveStudentKey(parseStudentKey(String(req.params.userId)), (id) => storage.getStudent(tenantId, id));
+      if (!key) return res.status(404).json({ message: "Student not found" });
       const targetUserId = key.userId;
       const account = targetUserId ? await storage.getUser(targetUserId) : undefined;
       // An account also owns guest enrollments made with its email.
       const ownedEnrollments = await storage.getStudentEnrollments(tenantId, {
         userId: targetUserId,
         email: key.email ?? account?.email ?? null,
+        studentId: key.studentId,
       });
       const scope = await scopeFor(req, tenantId);
       // SEC-4: a location-scoped staff member sees only in-scope enrollments.
@@ -3675,6 +3678,7 @@ export async function registerRoutes(
 
       res.json({
         studentKey: targetUserId ?? (key.email ? `email:${key.email}` : null),
+        studentId: key.studentId ?? studentEnrollments.find((e) => e.studentId)?.studentId ?? null,
         hasAccount: !!account,
         licence: membership ? {
           permitNumber: membership.permitNumber ?? null,

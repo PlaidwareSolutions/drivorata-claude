@@ -7,21 +7,35 @@
 import type { Enrollment } from "@shared/schema";
 
 const EMAIL_PREFIX = "email:";
+// MOD-1: a student record, "student:<id>".
+const STUDENT_PREFIX = "student:";
 
 export function studentKeyOf(e: Pick<Enrollment, "userId" | "email">): string {
   return e.userId ? e.userId : `${EMAIL_PREFIX}${e.email.trim().toLowerCase()}`;
 }
 
-export function parseStudentKey(key: string): { userId: string | null; email: string | null } {
+export interface ParsedStudentKey { userId: string | null; email: string | null; studentId?: number | null }
+
+export function parseStudentKey(key: string): ParsedStudentKey {
   if (key.startsWith(EMAIL_PREFIX)) {
     const email = key.slice(EMAIL_PREFIX.length).trim().toLowerCase();
     return { userId: null, email: email || null };
   }
+  if (key.startsWith(STUDENT_PREFIX)) {
+    const id = Number(key.slice(STUDENT_PREFIX.length));
+    return { userId: null, email: null, studentId: Number.isInteger(id) && id > 0 ? id : null };
+  }
   return { userId: key, email: null };
+}
+
+export function studentRecordKey(studentId: number): string {
+  return `${STUDENT_PREFIX}${studentId}`;
 }
 
 export interface StudentSearchResult {
   key: string;
+  /** MOD-1: the student record, when the enrollment has one. */
+  studentId: number | null;
   name: string;
   email: string;
   phone: string | null;
@@ -49,11 +63,13 @@ export function groupStudents(rows: Enrollment[], limit: number): StudentSearchR
       if (e.userId && !hit.hasAccount) hit.hasAccount = true;
       hit.phone ??= e.phone ?? null;
       hit.parentName ??= e.parentName ?? null;
+      hit.studentId ??= e.studentId ?? null;
       continue;
     }
     if (byKey.size >= limit) continue;
     byKey.set(key, {
       key,
+      studentId: e.studentId ?? null,
       name: `${e.firstName} ${e.lastName}`.trim(),
       email: e.email,
       phone: e.phone ?? null,
@@ -66,4 +82,19 @@ export function groupStudents(rows: Enrollment[], limit: number): StudentSearchR
     });
   }
   return Array.from(byKey.values());
+}
+
+/**
+ * MOD-1: turn a "student:<id>" key into the account and email the older
+ * lookups use; other keys pass through. Null when the student doesn't exist.
+ */
+export async function resolveStudentKey(
+  key: ParsedStudentKey,
+  getStudent: (id: number) => Promise<{ id: number; userId: string | null; email: string | null } | undefined>,
+): Promise<ParsedStudentKey | null> {
+  if (key.studentId === undefined) return key;
+  if (key.studentId === null) return null;
+  const s = await getStudent(key.studentId);
+  if (!s) return null;
+  return { userId: s.userId, email: s.email, studentId: s.id };
 }

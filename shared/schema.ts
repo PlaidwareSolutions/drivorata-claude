@@ -594,6 +594,38 @@ export interface SchedulingPreferences {
   latest?: string;
 }
 
+/**
+ * MOD-1: one record per student per school, with or without a login.
+ * Every enrollment points to one. Contact fields on the enrollment stay as
+ * the snapshot taken at purchase; screens read the student.
+ */
+export const students = pgTable(
+  "students",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: integer("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    userId: varchar("user_id").references(() => users.id, { onDelete: "set null" }),
+    firstName: varchar("first_name").notNull(),
+    lastName: varchar("last_name").notNull(),
+    // Lower-cased; one student per (school, email).
+    email: varchar("email"),
+    phone: varchar("phone"),
+    dateOfBirth: varchar("date_of_birth"),
+    permitIssuedAt: varchar("permit_issued_at", { length: 10 }),
+    createdAt: timestamp("created_at").defaultNow(),
+    updatedAt: timestamp("updated_at").defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("student_tenant_email_unique").on(table.tenantId, table.email),
+    index("student_tenant_user").on(table.tenantId, table.userId),
+  ]
+);
+
+export type Student = typeof students.$inferSelect;
+export type InsertStudent = typeof students.$inferInsert;
+
 export const enrollments = pgTable(
   "enrollments",
   {
@@ -602,6 +634,8 @@ export const enrollments = pgTable(
       .notNull()
       .references(() => tenants.id, { onDelete: "cascade" }),
     userId: varchar("user_id").references(() => users.id, { onDelete: "set null" }),
+    // MOD-1: the student this enrollment belongs to.
+    studentId: integer("student_id").references(() => students.id, { onDelete: "set null" }),
     packageId: integer("package_id")
       .references(() => packages.id, { onDelete: "cascade" }),
     onlineCourseId: integer("online_course_id")
@@ -656,6 +690,7 @@ export const enrollments = pgTable(
     index("enrollment_tenant_status").on(table.tenantId, table.status),
     index("enrollment_tenant_email").on(table.tenantId, table.email),
     index("enrollment_tenant_reference").on(table.tenantId, table.reference),
+    index("enrollment_student").on(table.studentId),
   ]
 );
 

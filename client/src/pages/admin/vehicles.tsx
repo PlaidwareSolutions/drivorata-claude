@@ -50,6 +50,7 @@ import { useLocation, useSearch } from "wouter";
 import type { Vehicle, Location } from "@shared/schema";
 import { useLocationFilter } from "@/lib/location-filter-context";
 import { LocationFilterIndicator } from "@/components/admin/location-filter-indicator";
+import { VehicleBlocksDialog } from "@/components/admin/vehicle-blocks-dialog";
 
 const vehicleSchema = z.object({
   name: z.string().min(1, "Name is required"),
@@ -236,6 +237,7 @@ export default function VehiclesPage() {
   const { selectedLocationId } = useLocationFilter();
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
+  const [blockingVehicle, setBlockingVehicle] = useState<Vehicle | null>(null);
   const [filterStatus, setFilterStatus] = useState<string>("all");
   const [filterLocationId, setFilterLocationId] = useState<string>("all");
   const search = useSearch();
@@ -509,6 +511,10 @@ export default function VehiclesPage() {
         </DialogContent>
       </Dialog>
 
+      {tenantId && (
+        <VehicleBlocksDialog tenantId={tenantId} vehicle={blockingVehicle} onOpenChange={(open) => { if (!open) setBlockingVehicle(null); }} />
+      )}
+
       {isLoading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {[1, 2].map((i) => (
@@ -530,6 +536,15 @@ export default function VehiclesPage() {
                 <CardTitle className="text-base">{v.name}</CardTitle>
                 <div className="flex items-center gap-1 flex-wrap">
                   {getStatusBadge(v.status)}
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    title="Unavailable times"
+                    onClick={() => setBlockingVehicle(v)}
+                    data-testid={`button-vehicle-blocks-${v.id}`}
+                  >
+                    <Wrench className="h-4 w-4" />
+                  </Button>
                   <Button
                     size="icon"
                     variant="ghost"

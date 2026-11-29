@@ -9,6 +9,7 @@ const bundleAllowlist = [
   "connect-pg-simple",
   "cors",
   "date-fns",
+  "date-fns-tz",
   "drizzle-orm",
   "drizzle-zod",
   "express",

@@ -40,7 +40,17 @@ import { BtwScheduler } from "@/components/admin/btw-scheduler";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
+interface ComponentProgress {
+  type: string;
+  label: string | null;
+  requiredHours: number;
+  bookedHours: number;
+  attendedHours: number;
+  remainingHours: number;
+}
+
 interface StudentDetailData {
+  progress?: Record<number, { credits: { classroom: number; drive: number }; components: ComponentProgress[] }>;
   enrollments: any[];
   bookings: any[];
   creditLedger: Record<number, any[]>;
@@ -48,6 +58,15 @@ interface StudentDetailData {
   packages: any[];
   locations: any[];
 }
+
+const COMPONENT_LABELS: Record<string, string> = {
+  IN_CLASS: "Classroom",
+  BTW_PRACTICE: "Driving practice",
+  BTW_OBSERVATION: "Observation",
+  ROAD_TEST: "Road test",
+  ONLINE_PERMIT: "Online permit course",
+  STUDY_GUIDE: "Study guide",
+};
 
 const statusLabels: Record<string, string> = {
   pending: "Pending",
@@ -411,8 +430,12 @@ export default function StudentDetailPage() {
             const credits = data.creditLedger[enrollment.id] || [];
             const totalClassroom = pkg?.creditClassroom ?? 0;
             const totalDrive = pkg?.creditDrive ?? 0;
-            const remainClassroom = enrollment.creditClassroom ?? 0;
-            const remainDrive = enrollment.creditDrive ?? 0;
+            // FIX-3: balances come from the credit ledger, not enrollment columns
+            // (which don't exist, so this always showed 0).
+            const progress = data.progress?.[enrollment.id];
+            const remainClassroom = progress?.credits.classroom ?? 0;
+            const remainDrive = progress?.credits.drive ?? 0;
+            const components = progress?.components ?? [];
 
             return (
               <Card key={enrollment.id} data-testid={`card-enrollment-${enrollment.id}`}>
@@ -460,6 +483,36 @@ export default function StudentDetailPage() {
                       </div>
                     )}
                   </div>
+
+                  {components.length > 0 && (
+                    <div data-testid={`table-hours-${enrollment.id}`}>
+                      <p className="text-xs font-medium text-muted-foreground mb-2">Hours</p>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-sm">
+                          <thead>
+                            <tr className="text-left text-muted-foreground">
+                              <th className="font-medium py-1 pr-3">Component</th>
+                              <th className="font-medium py-1 pr-3 text-right">Required</th>
+                              <th className="font-medium py-1 pr-3 text-right">Booked</th>
+                              <th className="font-medium py-1 pr-3 text-right">Attended</th>
+                              <th className="font-medium py-1 text-right">Remaining</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {components.map((c) => (
+                              <tr key={c.type} className="border-t" data-testid={`row-hours-${enrollment.id}-${c.type}`}>
+                                <td className="py-1 pr-3">{c.label || COMPONENT_LABELS[c.type] || c.type}</td>
+                                <td className="py-1 pr-3 text-right">{c.requiredHours}</td>
+                                <td className="py-1 pr-3 text-right">{c.bookedHours}</td>
+                                <td className="py-1 pr-3 text-right">{c.attendedHours}</td>
+                                <td className="py-1 text-right font-medium">{c.remainingHours}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
 
                   {credits.length > 0 && (
                     <div>

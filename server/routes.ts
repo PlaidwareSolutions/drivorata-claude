@@ -2610,7 +2610,20 @@ export async function registerRoutes(
         };
       });
 
+      // FIX-3: real hours per enrollment: credit balance by type, and per
+      // package component the required / booked / attended / remaining hours.
+      const progress: Record<number, { credits: { classroom: number; drive: number }; components: Awaited<ReturnType<typeof storage.getOutstandingComponents>>["components"] }> = {};
+      for (const enrollment of studentEnrollments) {
+        const [classroom, drive, outstanding] = await Promise.all([
+          storage.getCreditBalance(enrollment.id, "CLASSROOM"),
+          storage.getCreditBalance(enrollment.id, "DRIVE"),
+          storage.getOutstandingComponents(enrollment.id, tenantId),
+        ]);
+        progress[enrollment.id] = { credits: { classroom, drive }, components: outstanding.components };
+      }
+
       res.json({
+        progress,
         enrollments: moneyHidden ? studentEnrollments.map(e => stripEnrollmentMoney(e)) : studentEnrollments,
         bookings: bookingsWithCohort,
         creditLedger: creditEntries,

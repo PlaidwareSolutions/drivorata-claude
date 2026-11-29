@@ -152,6 +152,10 @@ import {
   type InsertFaq,
   studentCharges,
   type StudentCharge,
+  formTemplates,
+  formGenerations,
+  type FormTemplate,
+  type FormGeneration,
 } from "@shared/schema";
 import { db } from "./db";
 import { generateReference } from "./payments/checkout-reference";
@@ -461,6 +465,15 @@ export interface IStorage {
   updateBooking(id: number, tenantId: number, data: Partial<Booking>): Promise<Booking>;
   getSessionBookings(sessionId: number, tenantId: number): Promise<(Booking & { enrollment?: Enrollment })[]>;
   getCreditBalance(enrollmentId: number, type: string): Promise<number>;
+  // DOC-1
+  listFormTemplates(tenantId: number, opts?: { includeInactive?: boolean }): Promise<FormTemplate[]>;
+  getFormTemplate(id: number, tenantId: number): Promise<FormTemplate | undefined>;
+  createFormTemplate(row: typeof formTemplates.$inferInsert): Promise<FormTemplate>;
+  updateFormTemplate(id: number, tenantId: number, data: Partial<typeof formTemplates.$inferInsert>): Promise<FormTemplate | undefined>;
+  createFormGeneration(row: typeof formGenerations.$inferInsert): Promise<FormGeneration>;
+  listFormGenerations(tenantId: number, enrollmentIds: number[]): Promise<FormGeneration[]>;
+  getFormGeneration(id: number, tenantId: number): Promise<FormGeneration | undefined>;
+  setFormGenerationSigned(id: number, tenantId: number, fileUrl: string | null, by: string): Promise<FormGeneration | undefined>;
   // FEE-1
   listCharges(tenantId: number, filter?: { enrollmentIds?: number[]; status?: StudentCharge["status"] }): Promise<StudentCharge[]>;
   getCharge(id: number, tenantId: number): Promise<StudentCharge | undefined>;
@@ -3909,6 +3922,54 @@ export class DatabaseStorage implements IStorage {
    * all-ages) packages with both practice and observation, enough of each
    * left for its half, and enough drive credit for the whole lesson.
    */
+  // ---------------------------------------------------------------- DOC-1
+
+  async listFormTemplates(tenantId: number, opts: { includeInactive?: boolean } = {}): Promise<FormTemplate[]> {
+    const conds: SQL[] = [eq(formTemplates.tenantId, tenantId)];
+    if (!opts.includeInactive) conds.push(eq(formTemplates.active, true));
+    return db.select().from(formTemplates).where(and(...conds)).orderBy(formTemplates.name, formTemplates.id);
+  }
+
+  async getFormTemplate(id: number, tenantId: number): Promise<FormTemplate | undefined> {
+    const [row] = await db.select().from(formTemplates).where(and(eq(formTemplates.id, id), eq(formTemplates.tenantId, tenantId)));
+    return row;
+  }
+
+  async createFormTemplate(row: typeof formTemplates.$inferInsert): Promise<FormTemplate> {
+    const [created] = await db.insert(formTemplates).values(row).returning();
+    return created;
+  }
+
+  async updateFormTemplate(id: number, tenantId: number, data: Partial<typeof formTemplates.$inferInsert>): Promise<FormTemplate | undefined> {
+    const [row] = await db.update(formTemplates).set({ ...data, updatedAt: new Date() })
+      .where(and(eq(formTemplates.id, id), eq(formTemplates.tenantId, tenantId))).returning();
+    return row;
+  }
+
+  async createFormGeneration(row: typeof formGenerations.$inferInsert): Promise<FormGeneration> {
+    const [created] = await db.insert(formGenerations).values(row).returning();
+    return created;
+  }
+
+  async listFormGenerations(tenantId: number, enrollmentIds: number[]): Promise<FormGeneration[]> {
+    if (enrollmentIds.length === 0) return [];
+    return db.select().from(formGenerations)
+      .where(and(eq(formGenerations.tenantId, tenantId), inArray(formGenerations.enrollmentId, enrollmentIds)))
+      .orderBy(desc(formGenerations.createdAt), desc(formGenerations.id));
+  }
+
+  async getFormGeneration(id: number, tenantId: number): Promise<FormGeneration | undefined> {
+    const [row] = await db.select().from(formGenerations).where(and(eq(formGenerations.id, id), eq(formGenerations.tenantId, tenantId)));
+    return row;
+  }
+
+  async setFormGenerationSigned(id: number, tenantId: number, fileUrl: string | null, by: string): Promise<FormGeneration | undefined> {
+    const [row] = await db.update(formGenerations)
+      .set({ signedFileUrl: fileUrl, signedUploadedAt: fileUrl ? new Date() : null, signedUploadedBy: fileUrl ? by : null })
+      .where(and(eq(formGenerations.id, id), eq(formGenerations.tenantId, tenantId))).returning();
+    return row;
+  }
+
   // ---------------------------------------------------------------- FEE-1
 
   async listCharges(tenantId: number, filter: { enrollmentIds?: number[]; status?: StudentCharge["status"] } = {}): Promise<StudentCharge[]> {

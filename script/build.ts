@@ -14,6 +14,7 @@ const bundleAllowlist = [
   "drizzle-zod",
   "express",
   "express-session",
+  "pdf-lib",
   "pg",
   "stripe",
   "zod",

@@ -96,12 +96,14 @@ import { recordCashForCharges } from "./payments/complete-payment";
 import type { StudentCharge } from "@shared/schema";
 import { classDateLines, loadEnrollmentContext } from "./enrollment-context";
 import { chargeLateChange, feesBlock, isLateChange, onAttendanceChange } from "./lib/fees";
+import { eligibilityFor, roadTestBlock, rulesFor, toYmd } from "./lib/road-test";
 import { groupStudents, parseStudentKey } from "./lib/student-key";
 import { sendAdminEnrollmentNotification, sendCheckoutOwnerNotification } from "./admin-enrollment-notifications";
 import { sendAdminContactNotification, sendContactConfirmationToSender, sendContactReplyEmail } from "./contact-message-notifications";
 import { getEffectiveSender } from "./email-service";
 import { insertTenantEmailTemplateSchema } from "@shared/schema";
 import { registerPlatformRoutes } from "./platform-routes";
+import { registerFormRoutes } from "./forms/routes";
 import {
   generateEnrollmentPurchasePDF,
   type PdfEnrollment,
@@ -215,6 +217,7 @@ export async function registerRoutes(
   registerAuthRoutes(app);
   registerObjectStorageRoutes(app, { requireAuth: isAuthenticated });
   registerPlatformRoutes(app);
+  registerFormRoutes(app, isAuthenticated);
 
   async function requireAffiliate(req: any, res: Response, next: NextFunction) {
     const userId = req.user?.claims?.sub;
@@ -751,6 +754,17 @@ export async function registerRoutes(
       const isPlatformAdmin = pmResult && pmResult.role === "admin";
       if (!isTenantAdmin && !isPlatformAdmin) {
         return res.status(403).json({ message: "Forbidden" });
+      }
+      // STU-3: road test rules, merged over what's stored.
+      if (req.body.roadTestRules !== undefined && req.body.roadTestRules !== null) {
+        const parsedRules = z.object({
+          enforce: z.boolean(), requireHours: z.boolean(), blockOnOwed: z.boolean(),
+          minAge: z.number().int().min(0).max(99),
+          permitDaysUnder18: z.number().int().min(0).max(1000),
+          permitDaysAdult: z.number().int().min(0).max(1000),
+        }).partial().strict().safeParse(req.body.roadTestRules);
+        if (!parsedRules.success) return res.status(400).json({ message: "Invalid road test rules", errors: parsedRules.error.errors });
+        req.body.roadTestRules = { ...((await storage.getTenant(id))?.roadTestRules ?? {}), ...parsedRules.data };
       }
       // FEE-1 settings
       for (const k of ["noShowFeeCents", "lateChangeFeeCents"] as const) {
@@ -2208,6 +2222,10 @@ export async function registerRoutes(
       }
       const blocked = await feesBlock((await storage.getTenant(tenantId))!, enrollmentId);
       if (blocked) return res.status(402).json(blocked);
+      if (componentType === "ROAD_TEST") {
+        const refusal = await roadTestGate(req, tenantId, enrollmentId, true);
+        if (refusal) return res.status(409).json(refusal);
+      }
       const result = await storage.createBtwSessionAtomic({
         tenantId,
         enrollmentId,
@@ -2902,6 +2920,10 @@ export async function registerRoutes(
       const blocked = await feesBlock((await storage.getTenant(tenantId))!, enrollment.id);
       if (blocked) return res.status(402).json(blocked);
       const { creditType, creditAmount, componentType } = bookingTerms(session);
+      if (componentType === "ROAD_TEST") {
+        const refusal = await roadTestGate(req, tenantId, enrollment.id);
+        if (refusal) return res.status(409).json(refusal);
+      }
 
       const btwTypes = ["BTW_OBSERVATION", "BTW_PRACTICE", "ROAD_TEST"];
       const isBtwSession = btwTypes.includes(session.type) || (!!session.componentType && btwTypes.includes(session.componentType));
@@ -3026,6 +3048,77 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Failed to update attendance:", error);
       res.status(500).json({ message: "Failed to update attendance" });
+    }
+  });
+
+  // ===== STU-3: road test eligibility =====
+
+  /**
+   * Null when the road test may be booked. Admins may book anyway with
+   * `eligibilityOverride: "<why>"` in the body; the override is audited.
+   */
+  async function roadTestGate(req: any, tenantId: number, enrollmentId: number, callerIsAdmin?: boolean) {
+    const access = callerIsAdmin ? null : await getTenantAccess(tenantId, req.user.claims.sub);
+    const isAdmin = callerIsAdmin || !!access?.isAdmin;
+    const note = isAdmin && typeof req.body?.eligibilityOverride === "string" ? req.body.eligibilityOverride.trim().slice(0, 1000) : "";
+    const refusal = await roadTestBlock(tenantId, enrollmentId, null);
+    if (!refusal) return null;
+    if (!note) return { ...refusal, canOverride: isAdmin };
+    await storage.createAuditEvent({
+      tenantId,
+      actorUserId: req.user.claims.sub,
+      action: "road_test_eligibility_override",
+      targetType: "enrollment",
+      targetId: enrollmentId,
+      details: { note, outstanding: refusal.eligibility.outstanding.map((r) => r.code) },
+    } as any);
+    return null;
+  }
+
+  app.get("/api/tenants/:tenantId/enrollments/:id/road-test-eligibility", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ANY);
+      if (!access) return;
+      const enrollment = await storage.getEnrollmentById(parseInt(req.params.id), tenantId);
+      const allowed = enrollment && (access.isStaff ? inScope(await scopeFor(req, tenantId), enrollment.locationId) : ownsEnrollment(access, enrollment));
+      if (!enrollment || !allowed) return res.status(404).json({ message: "Enrollment not found" });
+      const e = await eligibilityFor(tenantId, enrollment.id);
+      if (access.isInstructorOnly) e!.amountOwedCents = 0;
+      res.json({ ...e, rules: rulesFor(await storage.getTenant(tenantId)) });
+    } catch (err) {
+      console.error("Failed to check road test eligibility:", err);
+      res.status(500).json({ message: "Failed to check eligibility" });
+    }
+  });
+
+  // The learner permit's issue date: on the student's membership, or on their
+  // enrollments when they have no account. `:key` as for the profile.
+  app.patch("/api/tenants/:tenantId/students/:key/permit", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
+      const raw = req.body?.permitIssuedAt;
+      const permitIssuedAt = raw === null || raw === "" ? null : toYmd(String(raw));
+      if (raw !== null && raw !== "" && !permitIssuedAt) return res.status(400).json({ message: "Use a date like 2026-05-31" });
+      const today = new Date().toISOString().slice(0, 10);
+      if (permitIssuedAt && permitIssuedAt > today) return res.status(400).json({ message: "The issue date can't be in the future" });
+      const key = parseStudentKey(String(req.params.key));
+      const scope = await scopeFor(req, tenantId);
+      const account = key.userId ? await storage.getUser(key.userId) : undefined;
+      const rows = filterToScope(scope, await storage.getStudentEnrollments(tenantId, { userId: key.userId, email: key.email ?? account?.email ?? null }));
+      if (rows.length === 0) return res.status(404).json({ message: "Student not found" });
+      const userId = key.userId ?? rows.find((e) => e.userId)?.userId ?? null;
+      const member = userId ? (await storage.getTenantMemberRoles(tenantId, userId)).find((m) => m.role === "student") : undefined;
+      if (member) {
+        await storage.updateTenantMember(member.id, tenantId, { permitIssuedAt } as any);
+      } else {
+        for (const e of rows) await storage.updateEnrollment(e.id, tenantId, { permitIssuedAt } as any);
+      }
+      res.json({ permitIssuedAt, storedOn: member ? "membership" : "enrollments" });
+    } catch (err) {
+      console.error("Failed to save permit date:", err);
+      res.status(500).json({ message: "Failed to save permit date" });
     }
   });
 
@@ -3356,6 +3449,14 @@ export async function registerRoutes(
         progress[enrollment.id] = { credits: { classroom, drive }, components: outstanding.components };
       }
 
+      // STU-3: road test readiness per enrollment.
+      const roadTest: Record<number, Awaited<ReturnType<typeof eligibilityFor>>> = {};
+      for (const enrollment of studentEnrollments) {
+        const e = await eligibilityFor(tenantId, enrollment.id);
+        if (e && moneyHidden) e.amountOwedCents = 0;
+        roadTest[enrollment.id] = e;
+      }
+
       // FEE-1: fees, separate from what packages cost.
       const charges = moneyHidden ? [] : await storage.listCharges(tenantId, { enrollmentIds: studentEnrollments.map((e) => e.id) });
       const feesOwedCents = charges.filter((c) => c.status === "OWED").reduce((n, c) => n + c.amountCents, 0);
@@ -3371,10 +3472,13 @@ export async function registerRoutes(
         licence: membership ? {
           permitNumber: membership.permitNumber ?? null,
           permitExpiry: membership.permitExpiry ?? null,
+          permitIssuedAt: membership.permitIssuedAt ?? null,
           licenseNumber: membership.licenseNumber ?? null,
           licenseExpiry: membership.licenseExpiry ?? null,
         } : null,
         progress,
+        roadTest,
+        permitIssuedAt: membership?.permitIssuedAt ?? studentEnrollments.find((e) => e.permitIssuedAt)?.permitIssuedAt ?? null,
         attendance,
         balance: moneyHidden ? null : { chargedCents, paidCents, owedCents: Math.max(0, chargedCents - paidCents), feesOwedCents },
         charges,
@@ -5321,6 +5425,10 @@ export async function registerRoutes(
       const blocked = await feesBlock((await storage.getTenant(tenantId))!, enrollment.id);
       if (blocked) return res.status(402).json(blocked);
       const { creditType, creditAmount, componentType } = bookingTerms(session);
+      if (componentType === "ROAD_TEST") {
+        const refusal = await roadTestGate(req, tenantId, enrollment.id);
+        if (refusal) return res.status(409).json(refusal);
+      }
 
       const btwTypes = ["BTW_OBSERVATION", "BTW_PRACTICE", "ROAD_TEST"];
       const isBtwSession = btwTypes.includes(session.type) || (!!session.componentType && btwTypes.includes(session.componentType));

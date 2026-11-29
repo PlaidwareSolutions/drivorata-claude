@@ -146,7 +146,7 @@ test("an account's profile includes guest enrollments made with the same email, 
   assert.equal(r.body.hasAccount, true);
   assert.equal(r.body.enrollments.length, 2);
   assert.ok(r.body.enrollments.some((e: any) => e.userId === null));
-  assert.deepEqual(r.body.licence, { permitNumber: "P-123", permitExpiry: "2032-01-31", licenseNumber: null, licenseExpiry: null });
+  assert.deepEqual(r.body.licence, { permitNumber: "P-123", permitExpiry: "2032-01-31", permitIssuedAt: null, licenseNumber: null, licenseExpiry: null });
 });
 
 test("profile access: instructors see no money; scope still applies", async () => {

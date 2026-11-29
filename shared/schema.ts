@@ -97,6 +97,21 @@ export const insertPlatformPlanSchema = createInsertSchema(platformPlans).omit({
 export type InsertPlatformPlan = z.infer<typeof insertPlatformPlanSchema>;
 export type PlatformPlan = typeof platformPlans.$inferSelect;
 
+/** STU-3: road test eligibility rules a school can change. */
+export interface RoadTestRules {
+  /** Refuse road test bookings for students who aren't eligible. */
+  enforce: boolean;
+  /** Every classroom, practice and observation hour in the package attended. */
+  requireHours: boolean;
+  minAge: number;
+  /** Days a student under 18 must have held the learner permit. */
+  permitDaysUnder18: number;
+  /** Same, for 18 and over (0 = none). */
+  permitDaysAdult: number;
+  /** Unpaid fees block the road test. */
+  blockOnOwed: boolean;
+}
+
 export const tenants = pgTable("tenants", {
   id: serial("id").primaryKey(),
   name: varchar("name").notNull(),
@@ -131,6 +146,8 @@ export const tenants = pgTable("tenants", {
   noShowForfeitsHours: boolean("no_show_forfeits_hours").notNull().default(true),
   // When true, owed charges block new bookings until paid or waived.
   feesBlockBooking: boolean("fees_block_booking").notNull().default(true),
+  // STU-3: road test eligibility rules; null = Texas defaults (server/lib/road-test.ts).
+  roadTestRules: jsonb("road_test_rules").$type<Partial<RoadTestRules>>(),
   staleCreditReminderEnabled: boolean("stale_credit_reminder_enabled").default(false),
   staleCreditReminderDays: integer("stale_credit_reminder_days").default(30),
   showPendingInterest: boolean("show_pending_interest").default(false),
@@ -158,7 +175,12 @@ export const tenants = pgTable("tenants", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
-export const insertTenantSchema = createInsertSchema(tenants).omit({
+export const insertTenantSchema = createInsertSchema(tenants, {
+  roadTestRules: z.object({
+    enforce: z.boolean(), requireHours: z.boolean(), blockOnOwed: z.boolean(),
+    minAge: z.number().int(), permitDaysUnder18: z.number().int(), permitDaysAdult: z.number().int(),
+  }).partial().nullable().optional(),
+}).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
@@ -244,6 +266,8 @@ export const tenantMembers = pgTable(
     licenseExpiry: varchar("license_expiry"),
     permitNumber: varchar("permit_number"),
     permitExpiry: varchar("permit_expiry"),
+    // STU-3: learner permit issue date (YYYY-MM-DD).
+    permitIssuedAt: varchar("permit_issued_at", { length: 10 }),
     profileCompleted: boolean("profile_completed").default(false),
     invitedByUserId: varchar("invited_by_user_id"),
     invitedAt: timestamp("invited_at"),
@@ -572,6 +596,9 @@ export const enrollments = pgTable(
     email: varchar("email").notNull(),
     phone: varchar("phone"),
     dateOfBirth: varchar("date_of_birth"),
+    // STU-3: permit issue date for a student with no account (YYYY-MM-DD);
+    // students with an account keep it on their membership.
+    permitIssuedAt: varchar("permit_issued_at", { length: 10 }),
     parentName: varchar("parent_name"),
     parentEmail: varchar("parent_email"),
     parentPhone: varchar("parent_phone"),
@@ -2049,3 +2076,60 @@ export const studentCharges = pgTable(
   ],
 );
 export type StudentCharge = typeof studentCharges.$inferSelect;
+
+// DOC-1: the school's own PDF forms, filled from student data.
+export interface FormFieldMapping {
+  /** AcroForm field name; when absent the value is drawn at page/x/y. */
+  pdfField?: string;
+  page?: number;
+  /** PDF points from the bottom-left of the page. */
+  x?: number;
+  y?: number;
+  size?: number;
+  /** Shrink text to fit this width (points); flat placement only. */
+  maxWidth?: number;
+  /** A data source key from server/forms/sources.ts, or "literal:<text>". */
+  source: string;
+}
+
+export const formTemplates = pgTable(
+  "form_templates",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: integer("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 200 }).notNull(),
+    description: text("description"),
+    /** /objects/uploads/<uuid> */
+    fileUrl: varchar("file_url").notNull(),
+    fields: jsonb("fields").$type<FormFieldMapping[]>().notNull().default(sql`'[]'::jsonb`),
+    /** Offer this form for enrollments in these packages (empty = all). */
+    packageIds: jsonb("package_ids").$type<number[]>().notNull().default(sql`'[]'::jsonb`),
+    /** STU-2 journey step key this form belongs to, if any. */
+    journeyStep: varchar("journey_step", { length: 60 }),
+    active: boolean("active").notNull().default(true),
+    createdBy: varchar("created_by"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [index("form_templates_tenant").on(table.tenantId)],
+);
+export type FormTemplate = typeof formTemplates.$inferSelect;
+
+export const formGenerations = pgTable(
+  "form_generations",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: integer("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+    enrollmentId: integer("enrollment_id").notNull().references(() => enrollments.id, { onDelete: "cascade" }),
+    templateIds: jsonb("template_ids").$type<number[]>().notNull(),
+    templateNames: jsonb("template_names").$type<string[]>().notNull(),
+    generatedBy: varchar("generated_by").notNull(),
+    /** The signed scan, uploaded afterwards. */
+    signedFileUrl: varchar("signed_file_url"),
+    signedUploadedAt: timestamp("signed_uploaded_at"),
+    signedUploadedBy: varchar("signed_uploaded_by"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [index("form_generations_enrollment").on(table.tenantId, table.enrollmentId)],
+);
+export type FormGeneration = typeof formGenerations.$inferSelect;

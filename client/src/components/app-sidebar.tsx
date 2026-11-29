@@ -44,6 +44,7 @@ import {
   Monitor,
   UserCircle,
   CreditCard,
+  FileText,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { useTenant } from "@/lib/tenant-context";
@@ -154,6 +155,7 @@ export function AppSidebar() {
     { title: "Online Courses", url: "/admin/online-courses", icon: Monitor, show: isAdmin },
     { title: "Enrollments", url: "/admin/enrollments", icon: GraduationCap, show: isAdmin },
     { title: "Payments", url: "/admin/payments", icon: CreditCard, show: isAdmin },
+    { title: "Forms", url: "/admin/forms", icon: FileText, show: isAdmin },
     { title: "Instructors", url: "/admin/instructor-availability", icon: Clock, show: isAdmin || isInstructor },
     { title: "Vehicles", url: "/admin/vehicles", icon: Car, show: isAdmin },
     { title: "Members", url: "/admin/members", icon: Users, show: isAdmin },

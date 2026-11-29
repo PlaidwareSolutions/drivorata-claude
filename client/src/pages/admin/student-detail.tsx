@@ -38,7 +38,8 @@ import {
 import { EnrollmentEmailActivity, type EnrollmentEmail } from "@/components/admin/enrollment-email-activity";
 import { IdCard, UserCheck, UserX, Wallet } from "lucide-react";
 import { BtwScheduler } from "@/components/admin/btw-scheduler";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { ObjectUploader } from "@/components/ObjectUploader";
+import { apiErrorMessage, apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
 interface ComponentProgress {
@@ -48,6 +49,15 @@ interface ComponentProgress {
   bookedHours: number;
   attendedHours: number;
   remainingHours: number;
+}
+
+interface RoadTestRequirement { code: string; label: string; detail: string }
+interface RoadTestEligibility {
+  eligible: boolean;
+  eligibleFrom: string | null;
+  completed: RoadTestRequirement[];
+  outstanding: RoadTestRequirement[];
+  amountOwedCents: number;
 }
 
 interface StudentChargeRow {
@@ -64,7 +74,9 @@ interface StudentChargeRow {
 interface StudentDetailData {
   studentKey?: string | null;
   hasAccount?: boolean;
-  licence?: { permitNumber: string | null; permitExpiry: string | null; licenseNumber: string | null; licenseExpiry: string | null } | null;
+  licence?: { permitNumber: string | null; permitExpiry: string | null; permitIssuedAt?: string | null; licenseNumber: string | null; licenseExpiry: string | null } | null;
+  permitIssuedAt?: string | null;
+  roadTest?: Record<number, RoadTestEligibility | null>;
   attendance?: { upcoming: number; attended: number; noShow: number; cancelled: number };
   balance?: { chargedCents: number; paidCents: number; owedCents: number; feesOwedCents?: number } | null;
   charges?: StudentChargeRow[];
@@ -436,6 +448,14 @@ export default function StudentDetailPage() {
               Not on file. The student adds these to their profile after creating a login.
             </p>
           )}
+          <PermitIssuedRow
+            tenantId={tenantId!}
+            studentKey={data.studentKey ?? userId!}
+            value={data.permitIssuedAt ?? null}
+            canEdit={canEditContact}
+            detailKey={["/api/tenants", tenantId, "students", userId, "detail"]}
+          />
+          <RoadTestReadiness data={data} />
         </CardContent>
       </Card>
 
@@ -686,7 +706,174 @@ export default function StudentDetailPage() {
             detailKey={["/api/tenants", tenantId, "students", userId, "detail"]}
           />
         )}
+
+        {canEditContact && (
+          <PrintFormsSection
+            tenantId={tenantId!}
+            studentKey={data.studentKey ?? userId!}
+            enrollments={data.enrollments.map((e: any) => ({ id: e.id, name: data.packages.find((p: any) => p.id === e.packageId)?.name ?? `Enrollment #${e.id}` }))}
+          />
+        )}
       </div>
+    </div>
+  );
+}
+
+/** DOC-1: print the school's forms filled for this student, and keep the signed scans. */
+function PrintFormsSection({ tenantId, studentKey, enrollments }: {
+  tenantId: number; studentKey: string; enrollments: Array<{ id: number; name: string }>;
+}) {
+  const { toast } = useToast();
+  const key = ["/api/tenants", tenantId, "students", studentKey, "forms"];
+  const { data } = useQuery<{
+    offered: Record<number, Array<{ id: number; name: string }>>;
+    history: Array<{ id: number; enrollmentId: number; templateNames: string[]; createdAt: string; signedFileUrl: string | null }>;
+  }>({
+    queryKey: key,
+    queryFn: async () => (await fetch(`/api/tenants/${tenantId}/students/${encodeURIComponent(studentKey)}/forms`, { credentials: "include" })).json(),
+  });
+  const [picked, setPicked] = useState<Record<number, number[]>>({});
+  const [printing, setPrinting] = useState<number | null>(null);
+  const print = async (enrollmentId: number) => {
+    const ids = picked[enrollmentId] ?? [];
+    if (ids.length === 0) return;
+    setPrinting(enrollmentId);
+    // Open the tab now so the browser doesn't treat it as a pop-up.
+    const tab = window.open("", "_blank");
+    try {
+      const res = await apiRequest("POST", `/api/tenants/${tenantId}/enrollments/${enrollmentId}/forms`, { templateIds: ids });
+      const problems = Number(res.headers.get("X-Form-Problems") || 0);
+      const blobUrl = URL.createObjectURL(await res.blob());
+      if (tab) tab.location.href = blobUrl; else window.location.href = blobUrl;
+      if (problems > 0) toast({ title: "Printed, with gaps", description: `${problems} mapped field(s) couldn't be filled. Check the form's mapping.` });
+      queryClient.invalidateQueries({ queryKey: key });
+    } catch (e) {
+      tab?.close();
+      toast({ title: "Couldn't fill the forms", description: apiErrorMessage(e), variant: "destructive" });
+    } finally {
+      setPrinting(null);
+    }
+  };
+  const attach = useMutation({
+    mutationFn: async ({ id, fileUrl }: { id: number; fileUrl: string }) => apiRequest("PUT", `/api/tenants/${tenantId}/form-generations/${id}/signed`, { fileUrl }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: key }); toast({ title: "Signed copy saved" }); },
+    onError: (e) => toast({ title: "Not saved", description: apiErrorMessage(e), variant: "destructive" }),
+  });
+  if (!data) return null;
+  const any = enrollments.some((e) => (data.offered[e.id] ?? []).length > 0);
+  return (
+    <section className="space-y-4" data-testid="section-forms">
+      <h2 className="text-lg font-semibold">Forms</h2>
+      {!any ? (
+        <p className="text-sm text-muted-foreground">No forms set up yet. Add them under Forms.</p>
+      ) : enrollments.filter((e) => (data.offered[e.id] ?? []).length > 0).map((e) => (
+        <Card key={e.id}>
+          <CardContent className="p-4 space-y-2">
+            {enrollments.length > 1 && <p className="text-sm font-medium">{e.name}</p>}
+            <div className="flex flex-wrap gap-3">
+              {data.offered[e.id].map((t) => (
+                <label key={t.id} className="flex items-center gap-1.5 text-sm">
+                  <input type="checkbox" data-testid={`checkbox-form-${e.id}-${t.id}`}
+                    checked={(picked[e.id] ?? []).includes(t.id)}
+                    onChange={(ev) => setPicked({ ...picked, [e.id]: ev.target.checked ? [...(picked[e.id] ?? []), t.id] : (picked[e.id] ?? []).filter((x) => x !== t.id) })} />
+                  {t.name}
+                </label>
+              ))}
+            </div>
+            <Button size="sm" onClick={() => print(e.id)} disabled={!(picked[e.id] ?? []).length || printing === e.id} data-testid={`button-print-forms-${e.id}`}>
+              {printing === e.id ? "Filling…" : "Print forms"}
+            </Button>
+          </CardContent>
+        </Card>
+      ))}
+      {data.history.length > 0 && (
+        <div className="space-y-1">
+          <p className="text-sm font-medium">Printed</p>
+          {data.history.map((h) => (
+            <div key={h.id} className="flex items-center gap-2 flex-wrap text-sm" data-testid={`row-form-history-${h.id}`}>
+              <span className="text-muted-foreground">{formatDate(h.createdAt)}</span>
+              <span className="mr-auto">{h.templateNames.join(", ")}</span>
+              {h.signedFileUrl ? (
+                <a href={h.signedFileUrl} target="_blank" rel="noreferrer" className="underline">Signed copy</a>
+              ) : (
+                <ObjectUploader onUploaded={(u: string) => attach.mutate({ id: h.id, fileUrl: u })}>
+                  <span data-testid={`button-upload-signed-${h.id}`}>Upload signed copy</span>
+                </ObjectUploader>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** STU-3: the learner permit's issue date, which starts the holding period. */
+function PermitIssuedRow({ tenantId, studentKey, value, canEdit, detailKey }: {
+  tenantId: number; studentKey: string; value: string | null; canEdit: boolean; detailKey: unknown[];
+}) {
+  const { toast } = useToast();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value ?? "");
+  const save = useMutation({
+    mutationFn: async () => apiRequest("PATCH", `/api/tenants/${tenantId}/students/${encodeURIComponent(studentKey)}/permit`, { permitIssuedAt: draft || null }),
+    onSuccess: () => { setEditing(false); queryClient.invalidateQueries({ queryKey: detailKey }); toast({ title: "Permit date saved" }); },
+    onError: (e: any) => toast({ title: "Not saved", description: apiErrorMessage(e), variant: "destructive" }),
+  });
+  return (
+    <div className="mt-3 flex items-center gap-2 flex-wrap text-sm" data-testid="row-permit-issued">
+      <span className="text-muted-foreground">Permit issued:</span>
+      {editing ? (
+        <>
+          <Input type="date" value={draft} onChange={(e) => setDraft(e.target.value)} className="h-8 w-[160px]" data-testid="input-permit-issued" />
+          <Button size="sm" onClick={() => save.mutate()} disabled={save.isPending} data-testid="button-permit-issued-save">Save</Button>
+          <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
+        </>
+      ) : (
+        <>
+          <span className="font-medium" data-testid="text-permit-issued">{value ? formatDob(value) : "Not on file"}</span>
+          {canEdit && (
+            <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => { setDraft(value ?? ""); setEditing(true); }} data-testid="button-permit-issued-edit">
+              <Pencil className="h-3.5 w-3.5" />
+            </Button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** STU-3: one line per enrollment with a road test: ready, or what's left. */
+function RoadTestReadiness({ data }: { data: StudentDetailData }) {
+  const rows = data.enrollments.filter((e: any) =>
+    data.roadTest?.[e.id] && data.progress?.[e.id]?.components.some((c) => c.type === "ROAD_TEST"));
+  if (rows.length === 0) return null;
+  const packageName = (e: any) => data.packages.find((p: any) => p.id === e.packageId)?.name ?? `Enrollment #${e.id}`;
+  return (
+    <div className="mt-4 space-y-2" data-testid="section-road-test">
+      <p className="text-sm font-medium">Road test</p>
+      {rows.map((e: any) => {
+        const r = data.roadTest![e.id]!;
+        return (
+          <div key={e.id} className="rounded-md border p-3 text-sm" data-testid={`road-test-${e.id}`}>
+            <div className="flex items-center gap-2 flex-wrap">
+              <Badge variant={r.eligible ? "default" : "outline"} data-testid={`badge-road-test-${e.id}`}>{r.eligible ? "Eligible" : "Not eligible yet"}</Badge>
+              {rows.length > 1 && <span className="text-muted-foreground">{packageName(e)}</span>}
+              {!r.eligible && r.eligibleFrom && <span className="text-muted-foreground">Eligible from {formatDob(r.eligibleFrom)} if the rest is done</span>}
+            </div>
+            {r.outstanding.length > 0 && (
+              <ul className="mt-2 space-y-0.5">
+                {r.outstanding.map((x) => (
+                  <li key={x.code} className="text-destructive">{x.label}: {x.detail}</li>
+                ))}
+              </ul>
+            )}
+            {r.completed.length > 0 && (
+              <p className="mt-1 text-xs text-muted-foreground">Done: {r.completed.map((x) => x.label.toLowerCase()).join(", ")}</p>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

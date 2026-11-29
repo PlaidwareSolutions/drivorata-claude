@@ -587,6 +587,25 @@ export const enrollmentStatusEnum = pgEnum("enrollment_status", [
   "awaiting_approval",
 ]);
 
+// MOD-3: where the student is in the course, kept apart from what they paid.
+// Both are derived from `status` by the enrollments_derive_state trigger
+// (migrations/0020_enrollment_stage.sql) on every insert and status update,
+// so no write path can let them drift. See shared/enrollment-state.ts.
+export const enrollmentStageEnum = pgEnum("enrollment_stage", [
+  "applied",
+  "approved",
+  "in_progress",
+  "completed",
+  "cancelled",
+]);
+export const enrollmentPaymentStateEnum = pgEnum("enrollment_payment_state", [
+  "unpaid",
+  "partly_paid",
+  "paid",
+  "refunded",
+  "expired",
+]);
+
 /** SCH-2: days (0 = Sunday) and an "HH:MM" earliest start / latest end, in location time. */
 export interface SchedulingPreferences {
   daysOfWeek?: number[];
@@ -656,6 +675,9 @@ export const enrollments = pgTable(
     parentEmail: varchar("parent_email"),
     parentPhone: varchar("parent_phone"),
     status: enrollmentStatusEnum("status").notNull().default("pending"),
+    // MOD-3: set by the database from `status`; never written by the app.
+    stage: enrollmentStageEnum("stage").notNull().default("applied"),
+    paymentState: enrollmentPaymentStateEnum("payment_state").notNull().default("unpaid"),
     notes: text("notes"),
     classroomHoursCompleted: integer("classroom_hours_completed").default(0),
     drivingHoursCompleted: integer("driving_hours_completed").default(0),
@@ -691,6 +713,7 @@ export const enrollments = pgTable(
     index("enrollment_tenant_email").on(table.tenantId, table.email),
     index("enrollment_tenant_reference").on(table.tenantId, table.reference),
     index("enrollment_student").on(table.studentId),
+    index("enrollment_tenant_stage").on(table.tenantId, table.stage),
   ]
 );
 
@@ -707,6 +730,8 @@ export const insertEnrollmentSchema = createInsertSchema(enrollments, {
   createdAt: true,
   updatedAt: true,
   activatedAt: true,
+  stage: true,
+  paymentState: true,
 });
 export type InsertEnrollment = z.infer<typeof insertEnrollmentSchema>;
 export type Enrollment = typeof enrollments.$inferSelect;

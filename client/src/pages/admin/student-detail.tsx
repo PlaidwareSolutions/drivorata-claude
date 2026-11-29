@@ -714,6 +714,14 @@ export default function StudentDetailPage() {
           />
         )}
 
+        {data.balance && data.enrollments.length > 0 && (
+          <AddOnsSection
+            tenantId={tenantId!}
+            enrollments={data.enrollments.map((e: any) => ({ id: e.id, name: data.packages.find((p: any) => p.id === e.packageId)?.name ?? `Enrollment #${e.id}` }))}
+            detailKey={["/api/tenants", tenantId, "students", userId, "detail"]}
+          />
+        )}
+
         {canEditContact && (
           <PrintFormsSection
             tenantId={tenantId!}
@@ -915,6 +923,87 @@ const CHARGE_LABELS: Record<StudentChargeRow["type"], string> = {
   LATE_RESCHEDULE: "Late reschedule",
   MANUAL: "Charge",
 };
+
+/** SHOP-1: extra hours bought for an enrollment, and selling one at the desk. */
+function AddOnsSection({ tenantId, enrollments, detailKey }: {
+  tenantId: number; enrollments: Array<{ id: number; name: string }>; detailKey: unknown[];
+}) {
+  return (
+    <section className="space-y-3" data-testid="section-add-ons">
+      <h2 className="text-lg font-semibold">Extra hours</h2>
+      {enrollments.map((e) => (
+        <AddOnsFor key={e.id} tenantId={tenantId} enrollment={e} detailKey={detailKey} showName={enrollments.length > 1} />
+      ))}
+    </section>
+  );
+}
+
+function AddOnsFor({ tenantId, enrollment, detailKey, showName }: {
+  tenantId: number; enrollment: { id: number; name: string }; detailKey: unknown[]; showName: boolean;
+}) {
+  const { toast } = useToast();
+  const key = [`/api/tenants/${tenantId}/enrollments/${enrollment.id}/add-ons`];
+  const { data } = useQuery<{
+    addOns: Array<{ packageId: number; name: string; priceCents: number }>;
+    purchased: Array<{ id: number; packageName: string; amountCents: number; appliedAt: string | null }>;
+  }>({ queryKey: key });
+  const [selling, setSelling] = useState<{ packageId: number; name: string; priceCents: number } | null>(null);
+  const [receiver, setReceiver] = useState("");
+  const sell = useMutation({
+    mutationFn: async () => apiRequest("POST", `/api/tenants/${tenantId}/enrollments/${enrollment.id}/add-ons/record-cash`, {
+      packageId: selling!.packageId, receiverName: receiver || undefined,
+    }),
+    onSuccess: () => {
+      toast({ title: "Hours added", description: `${selling!.name} is on ${enrollment.name}.` });
+      setSelling(null); setReceiver("");
+      queryClient.invalidateQueries({ queryKey: key });
+      queryClient.invalidateQueries({ queryKey: detailKey });
+    },
+    onError: (e) => toast({ title: "Not recorded", description: apiErrorMessage(e), variant: "destructive" }),
+  });
+  const offers = data?.addOns ?? [];
+  const bought = data?.purchased ?? [];
+  if (offers.length === 0 && bought.length === 0) return null;
+  return (
+    <Card data-testid={`card-add-ons-${enrollment.id}`}>
+      <CardContent className="p-4 space-y-2 text-sm">
+        {showName && <p className="font-medium">{enrollment.name}</p>}
+        {bought.map((b) => (
+          <div key={b.id} className="flex gap-2 text-muted-foreground" data-testid={`row-add-on-${b.id}`}>
+            <span className="mr-auto">{b.packageName}</span>
+            <span>{money(b.amountCents)}</span>
+            {b.appliedAt && <span>{formatDate(b.appliedAt)}</span>}
+          </div>
+        ))}
+        {offers.length > 0 && (
+          <div className="flex flex-wrap gap-2 pt-1">
+            {offers.map((o) => (
+              <Button key={o.packageId} size="sm" variant="outline" onClick={() => setSelling(o)} data-testid={`button-sell-add-on-${enrollment.id}-${o.packageId}`}>
+                Sell {o.name} ({money(o.priceCents)})
+              </Button>
+            ))}
+          </div>
+        )}
+      </CardContent>
+      <Dialog open={!!selling} onOpenChange={(o) => !o && setSelling(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Took {selling ? money(selling.priceCents) : ""} cash for {selling?.name}</DialogTitle>
+            <DialogDescription>The hours are added to {enrollment.name} right away.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1">
+            <Label>Received by (optional)</Label>
+            <Input value={receiver} onChange={(e) => setReceiver(e.target.value)} placeholder="Front desk" />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSelling(null)}>Cancel</Button>
+            <Button onClick={() => sell.mutate()} disabled={sell.isPending} data-testid="button-confirm-sell-add-on">Record cash sale</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Card>
+  );
+}
 
 /** FEE-1: fees owed, paid and waived, with waive / add / take cash. */
 function FeesSection({ tenantId, charges, enrollments, detailKey }: {

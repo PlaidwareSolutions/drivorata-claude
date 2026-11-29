@@ -210,6 +210,7 @@ export default function StudentBookingsPage() {
 
         {tenantId && <StudentJourneys tenantId={tenantId} />}
         {tenantId && <FeesOwedBanner tenantId={tenantId} />}
+        {tenantId && <BuyMore tenantId={tenantId} />}
 
         <TabsContent value="available">
           {enrollmentsLoading ? (
@@ -591,6 +592,73 @@ function StudentJourneys({ tenantId }: { tenantId: number }) {
           title={names.size > 1 ? j.studentName ?? "Progress" : "Your progress"} />
       ))}
     </div>
+  );
+}
+
+/** SHOP-1: buy more hours (or a road test) for an enrollment I already have. */
+function BuyMore({ tenantId }: { tenantId: number }) {
+  const { data } = useQuery<{ journeys: JourneyView[] }>({ queryKey: ["/api/tenants", tenantId, "student", "journeys"] });
+  const journeys = data?.journeys ?? [];
+  const params = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
+  return (
+    <>
+      {params.get("addOnPaid") && (
+        <Card className="mb-6" data-testid="banner-add-on-paid">
+          <CardContent className="p-4 text-sm">Thanks. Your hours are added as soon as the payment is confirmed, usually within a minute.</CardContent>
+        </Card>
+      )}
+      {journeys.map((j) => (
+        <BuyMoreCard key={j.enrollmentId} tenantId={tenantId} journey={j} showName={journeys.length > 1} />
+      ))}
+    </>
+  );
+}
+
+function BuyMoreCard({ tenantId, journey, showName }: { tenantId: number; journey: JourneyView; showName: boolean }) {
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false);
+  const { data } = useQuery<{ addOns: Array<{ packageId: number; name: string; description: string | null; priceCents: number }> }>({
+    queryKey: [`/api/tenants/${tenantId}/student/add-ons?enrollmentId=${journey.enrollmentId}`],
+  });
+  const buy = useMutation({
+    mutationFn: async (packageId: number) =>
+      (await apiRequest("POST", `/api/tenants/${tenantId}/student/add-ons/checkout`, { enrollmentId: journey.enrollmentId, packageId })).json(),
+    onSuccess: (r: { redirectUrl: string }) => { window.location.href = r.redirectUrl; },
+    onError: (e: any) => toast({ title: "Can't pay online", description: e?.message, variant: "destructive" }),
+  });
+  const addOns = data?.addOns ?? [];
+  if (addOns.length === 0) return null;
+  const money = (c: number) => `$${(c / 100).toFixed(2)}`;
+  const hint = journey.suggestion;
+  const who = showName && journey.studentName ? journey.studentName : "";
+  if (!hint && !open) {
+    return (
+      <div className="mb-4 text-sm">
+        <Button variant="ghost" size="sm" className="px-2 h-7 text-primary" onClick={() => setOpen(true)} data-testid={`button-buy-more-${journey.enrollmentId}`}>
+          Buy more hours{who ? ` for ${who}` : ""}
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <Card className="mb-6" data-testid={`card-buy-more-${journey.enrollmentId}`}>
+      <CardContent className="p-4 space-y-3 text-sm">
+        <p className="font-medium">{hint ? hint.message : "Buy more"}{who ? ` (${who})` : ""}</p>
+        {addOns.map((a) => (
+          <div key={a.packageId} className="flex items-center gap-3 flex-wrap">
+            <span className="mr-auto">
+              {a.name}
+              {a.description && <span className="block text-xs text-muted-foreground">{a.description}</span>}
+            </span>
+            <span className="tabular-nums">{money(a.priceCents)}</span>
+            <Button size="sm" variant={hint?.packageId === a.packageId ? "default" : "outline"} disabled={buy.isPending}
+              onClick={() => buy.mutate(a.packageId)} data-testid={`button-buy-add-on-${journey.enrollmentId}-${a.packageId}`}>
+              Buy
+            </Button>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
   );
 }
 

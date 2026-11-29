@@ -107,6 +107,7 @@ function itemsOf(p: PaymentRow): Array<{ label: string; date: string }> {
     }));
   }
   if (p.metadataJson?.kind === "charges") return [{ label: "Fees (no-show / late change)", date: "" }];
+  if (p.metadataJson?.kind === "add_on") return [{ label: "Add-on for an existing enrollment", date: "" }];
   const name = p.enrollment?.packageSnapshotJson?.name || p.metadataJson?.packageName || p.metadataJson?.onlineCourseName;
   return name ? [{ label: name, date: "" }] : [];
 }

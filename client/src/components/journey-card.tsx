@@ -30,6 +30,8 @@ export interface JourneyView {
   summary: string;
   studentName?: string;
   packageName?: string | null;
+  /** SHOP-1: out of hours of some kind, and an add-on gives more. */
+  suggestion?: { packageId: number; name: string; priceCents: number; message: string } | null;
 }
 
 function StepIcon({ status }: { status: JourneyStepView["status"] }) {

@@ -59,6 +59,17 @@ export async function completeProviderPayment(
     return { completed: true, enrollmentIds: [], chargeIds: paid.map((c) => c.id) };
   }
 
+  // SHOP-1: hours bought for an existing enrollment.
+  const meta = won.metadataJson as { kind?: unknown; addOnId?: unknown } | null;
+  if (meta?.kind === "add_on") {
+    const { applyAddOn, addOnIdOf } = await import("../shop/add-ons");
+    const addOnId = addOnIdOf(meta);
+    const applied = addOnId ? await applyAddOn(won.tenantId, addOnId, won.id) : false;
+    if (!applied) console.error(`[Payments] payment ${won.id} is for add-on ${addOnId}, which was already applied or not found`);
+    const enrollmentId = Number((meta as any).enrollmentId);
+    return { completed: true, enrollmentIds: Number.isInteger(enrollmentId) ? [enrollmentId] : [] };
+  }
+
   // A Stripe Checkout page stays payable for 24h, but the expiry job gives up
   // on a single-package enrollment after expireAfterHours. Paying late must
   // still enrol the customer, so bring the enrollment back first.

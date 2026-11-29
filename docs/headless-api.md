@@ -1006,3 +1006,32 @@ POST /api/public/tenant/:slug/student/lessons/:bookingId/cancel   { "reason"?: "
 ```
 
 A cancelled lesson that came from a published slot reopens the slot.
+
+### 5.5 Buy more hours (SHOP-1)
+
+A signed-in student can buy an add-on (extra driving hours, a road test) for an
+enrollment they already have. What's offered follows the same add-on rules as
+the cart's upsells (the add-on's parent packages, location prices), and only
+for enrollments that are confirmed, active, in progress, awaiting approval or
+completed. Paying adds the hours to that same enrollment; it doesn't create a
+new one.
+
+```
+GET  /api/public/tenant/:slug/student/add-ons?enrollmentId=812
+→ { "enrollmentId": 812,
+    "addOns": [ { "packageId": 77, "name": "2 more driving hours", "description": null, "priceCents": 9000,
+                  "components": [ { "type": "BTW_PRACTICE", "hours": 2 } ], "creditDrive": 2, "creditClassroom": 0 } ],
+    "purchased": [ { "id": 5, "packageName": "…", "components": […], "amountCents": 9000, "appliedAt": "…" } ] }
+
+POST /api/public/tenant/:slug/student/add-ons/checkout
+     { "enrollmentId": 812, "packageId": 77, "successUrl"?: "https://…", "cancelUrl"?: "https://…" }
+→ 200 { "redirectUrl": "https://checkout.stripe.com/…", "paymentId", "addOnId", "amountCents" }
+→ 404 { "code": "ADD_ON_NOT_AVAILABLE" }            // not offered for this enrollment
+→ 400 { "code": "PAYMENT_PROVIDER_NOT_CONFIGURED" } // no card processor: send them to the office
+→ 400 { "code": "INVALID_DATA" }                    // return URLs must be https
+```
+
+Send the student to `redirectUrl`. The hours appear once the payment is
+confirmed (usually within a minute of returning to `successUrl`), so refetch
+`/student/enrollments` or `/student/slots` after a short wait. Without
+`successUrl`/`cancelUrl` the student comes back to `/site/:slug`.

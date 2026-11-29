@@ -154,6 +154,7 @@ import {
   type StudentCharge,
   formTemplates,
   formGenerations,
+  enrollmentAddOns,
   type FormTemplate,
   type FormGeneration,
 } from "@shared/schema";
@@ -3765,10 +3766,25 @@ export class DatabaseStorage implements IStorage {
       return null;
     }
 
-    const out: Array<{ type: string; label: string | null; requiredHours: number; bookedHours: number; attendedHours: number; remainingHours: number }> = [];
+    // SHOP-1: hours bought later add to the package's.
+    const addOns = await db.select().from(enrollmentAddOns).where(and(
+      eq(enrollmentAddOns.enrollmentId, enrollmentId), eq(enrollmentAddOns.tenantId, tenantId), eq(enrollmentAddOns.status, "APPLIED"),
+    ));
+    const merged = new Map<string, { type: string; label: string | null; hours: number }>();
     for (const c of comps) {
+      const m = merged.get(c.type);
+      if (m) m.hours += c.hours ?? 0; else merged.set(c.type, { type: c.type, label: c.label, hours: c.hours ?? 0 });
+    }
+    for (const a of addOns) {
+      for (const c of a.components) {
+        const m = merged.get(c.type);
+        if (m) m.hours += c.hours; else merged.set(c.type, { type: c.type, label: null, hours: c.hours });
+      }
+    }
+    const out: Array<{ type: string; label: string | null; requiredHours: number; bookedHours: number; attendedHours: number; remainingHours: number }> = [];
+    for (const c of Array.from(merged.values())) {
       const type = c.type;
-      const required = c.hours ?? 0;
+      const required = c.hours;
       let booked = 0;
       let attended = 0;
       for (const b of allBookings) {

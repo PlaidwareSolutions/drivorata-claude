@@ -2205,3 +2205,30 @@ export const studentPortalTokens = pgTable(
   ],
 );
 export type StudentPortalToken = typeof studentPortalTokens.$inferSelect;
+
+// SHOP-1: hours (or a road test) a student bought later for an existing
+// enrollment. PENDING until paid; APPLIED adds the hours to the enrollment's
+// requirements and grants the credits on that same enrollment.
+export interface AddOnComponent { type: string; hours: number }
+export const enrollmentAddOns = pgTable(
+  "enrollment_add_ons",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: integer("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+    enrollmentId: integer("enrollment_id").notNull().references(() => enrollments.id, { onDelete: "cascade" }),
+    packageId: integer("package_id").notNull(),
+    packageName: varchar("package_name").notNull(),
+    components: jsonb("components").$type<AddOnComponent[]>().notNull(),
+    creditDrive: integer("credit_drive").notNull().default(0),
+    creditClassroom: integer("credit_classroom").notNull().default(0),
+    amountCents: integer("amount_cents").notNull(),
+    /** PENDING, APPLIED or CANCELLED. */
+    status: varchar("status", { length: 12 }).notNull().default("PENDING"),
+    paymentId: integer("payment_id"),
+    createdBy: varchar("created_by").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    appliedAt: timestamp("applied_at"),
+  },
+  (table) => [index("enrollment_add_ons_enrollment").on(table.tenantId, table.enrollmentId)],
+);
+export type EnrollmentAddOn = typeof enrollmentAddOns.$inferSelect;

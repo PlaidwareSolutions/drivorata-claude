@@ -11,6 +11,7 @@ import {
   stripEnrollmentMoney,
   stripPackageMoney,
 } from "./auth/tenant-access";
+import { locationScopeGuard, scopeFor, filterToScope, inScope, allowedLocationIds } from "./auth/location-scope";
 import { getClientIp, getRequestBaseUrl, platformBaseUrl } from "./lib/request";
 import { syncPortalHostname } from "./cloudflare/portal-hostnames";
 import { registerObjectStorageRoutes, objectStorage, extractObjectPath } from "./object-storage";
@@ -69,7 +70,7 @@ import {
   type CartCheckoutErrorBody,
 } from "@shared/api-errors";
 import { db } from "./db";
-import { eq, and, gte, count, desc, sql, inArray, isNull } from "drizzle-orm";
+import { eq, and, or, gte, count, desc, sql, inArray, isNull, type SQL } from "drizzle-orm";
 import { purgePreviewData } from "./demo-data";
 import { affiliates as affiliatesTable, sessionActivityLog } from "@shared/schema";
 import { createStripeCheckoutSession, testStripeConnection } from "./payments/stripe-adapter";
@@ -341,6 +342,9 @@ export async function registerRoutes(
   });
 
   app.use("/api", resolveTenantMiddleware, loadUserRole);
+  // SEC-4: staff limited to some locations can't open or change rows at
+  // other locations, whatever the route (list routes filter separately).
+  app.use("/api/tenants/:tenantId", locationScopeGuard);
 
   app.get("/api/tenants", isAuthenticated, async (req: any, res) => {
     try {
@@ -450,9 +454,20 @@ export async function registerRoutes(
       weekEnd.setDate(weekEnd.getDate() + 7);
 
       const locationId = req.query.locationId ? parseInt(req.query.locationId as string) : null;
-      const locFilter = locationId ? eq(enrollments.locationId, locationId) : undefined;
-      const sessLocFilter = locationId ? eq(scheduleSessions.locationId, locationId) : undefined;
-      const vehLocFilter = locationId ? eq(vehicles.locationId, locationId) : undefined;
+      // SEC-4: a location-scoped office manager's counts cover only their locations.
+      const scope = access ? allowedLocationIds(access) : null;
+      if (locationId && !inScope(scope, locationId)) {
+        return res.status(403).json({ message: "That location is outside your access" });
+      }
+      const scopeIds = !locationId && scope ? Array.from(scope) : null;
+      const locCond = (col: any): SQL | undefined => {
+        if (locationId) return eq(col, locationId);
+        if (!scopeIds) return undefined;
+        return scopeIds.length > 0 ? or(inArray(col, scopeIds), isNull(col)) : isNull(col);
+      };
+      const locFilter = locCond(enrollments.locationId);
+      const sessLocFilter = locCond(scheduleSessions.locationId);
+      const vehLocFilter = locCond(vehicles.locationId);
 
       const enrollWhere = locFilter
         ? and(eq(enrollments.tenantId, tenantId), locFilter)
@@ -464,7 +479,9 @@ export async function registerRoutes(
 
       const [enrollmentCount] = await db.select({ count: count() }).from(enrollments).where(enrollWhere);
       const [memberCount] = await db.select({ count: count() }).from(tenantMembers).where(eq(tenantMembers.tenantId, tenantId));
-      const [locationCount] = await db.select({ count: count() }).from(locations).where(eq(locations.tenantId, tenantId));
+      const [locationCount] = await db.select({ count: count() }).from(locations).where(
+        scope ? and(eq(locations.tenantId, tenantId), inArray(locations.id, scope.size ? Array.from(scope) : [-1])) : eq(locations.tenantId, tenantId)
+      );
       const [packageCount] = await db.select({ count: count() }).from(packages).where(eq(packages.tenantId, tenantId));
       const [vehicleCount] = await db.select({ count: count() }).from(vehicles).where(
         vehLocFilter ? and(eq(vehicles.tenantId, tenantId), vehLocFilter) : eq(vehicles.tenantId, tenantId)
@@ -1585,7 +1602,7 @@ export async function registerRoutes(
     try {
       const tenantId = parseInt(req.params.tenantId);
       if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF))) return;
-      const list = await storage.getVehicles(tenantId);
+      const list = filterToScope(await scopeFor(req, tenantId), await storage.getVehicles(tenantId));
       res.json(list);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch vehicles" });
@@ -1645,7 +1662,7 @@ export async function registerRoutes(
       const tenantId = parseInt(req.params.tenantId);
       if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF))) return;
       const instructorId = req.query.instructorId as string | undefined;
-      const blocks = await storage.getInstructorAvailability(tenantId, instructorId);
+      const blocks = filterToScope(await scopeFor(req, tenantId), await storage.getInstructorAvailability(tenantId, instructorId));
       res.json(blocks);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch availability" });
@@ -1712,7 +1729,7 @@ export async function registerRoutes(
       if (req.query.from) filters.from = new Date(req.query.from);
       if (req.query.to) filters.to = new Date(req.query.to);
       if (req.query.status) filters.status = req.query.status;
-      const list = await storage.getScheduleSessions(tenantId, filters);
+      const list = filterToScope(await scopeFor(req, tenantId), await storage.getScheduleSessions(tenantId, filters));
       res.json(list);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch sessions" });
@@ -2213,7 +2230,12 @@ export async function registerRoutes(
       if (req.query.enrollmentId) filters.enrollmentId = parseInt(req.query.enrollmentId);
       if (req.query.userId) filters.userId = req.query.userId;
       if (req.query.status) filters.status = req.query.status;
-      const list = await storage.getBookings(tenantId, filters);
+      let list = await storage.getBookings(tenantId, filters);
+      const scope = await scopeFor(req, tenantId);
+      if (scope) {
+        const sessionLoc = new Map((await storage.getScheduleSessions(tenantId, {})).map(s => [s.id, s.locationId]));
+        list = filterToScope(scope, list, b => sessionLoc.get(b.sessionId));
+      }
       res.json(list);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch bookings" });
@@ -2377,12 +2399,22 @@ export async function registerRoutes(
       const targetUserId = req.params.userId;
 
       const allEnrollments = await storage.getEnrollments(tenantId, {});
-      const studentEnrollments = allEnrollments.filter(e => e.userId === targetUserId);
-
-      const studentBookings = await storage.getBookings(tenantId, { userId: targetUserId });
+      const scope = await scopeFor(req, tenantId);
+      const ownedEnrollments = allEnrollments.filter(e => e.userId === targetUserId);
+      // SEC-4: a location-scoped staff member sees only in-scope enrollments.
+      const studentEnrollments = filterToScope(scope, ownedEnrollments);
+      if (ownedEnrollments.length > 0 && studentEnrollments.length === 0) {
+        return res.status(404).json({ message: "Student not found" });
+      }
 
       const sessions = await storage.getScheduleSessions(tenantId, {});
       const sessionMap = new Map(sessions.map(s => [s.id, s]));
+
+      const studentBookings = filterToScope(
+        scope,
+        await storage.getBookings(tenantId, { userId: targetUserId }),
+        b => sessionMap.get(b.sessionId)?.locationId,
+      );
 
       // An instructor may open only students booked into a session they teach.
       if (access.isInstructorOnly) {
@@ -2506,7 +2538,7 @@ export async function registerRoutes(
       if (req.query.from) filters.from = new Date(req.query.from);
       if (req.query.to) filters.to = new Date(req.query.to);
       if (req.query.status) filters.status = req.query.status;
-      const list = await storage.getScheduleSessions(tenantId, filters);
+      const list = filterToScope(await scopeFor(req, tenantId), await storage.getScheduleSessions(tenantId, filters));
       res.json(list);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch instructor sessions" });
@@ -3356,7 +3388,7 @@ export async function registerRoutes(
     try {
       const tenantId = parseInt(req.params.tenantId);
       if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF))) return;
-      const offerings = await storage.getScheduleOfferings(tenantId);
+      const offerings = filterToScope(await scopeFor(req, tenantId), await storage.getScheduleOfferings(tenantId));
       const ids = offerings.map((o) => o.id);
       const counts: Record<number, number> = {};
       if (ids.length > 0) {
@@ -4067,7 +4099,7 @@ export async function registerRoutes(
       const filters: { status?: string; search?: string } = {};
       if (req.query.status) filters.status = req.query.status;
       if (req.query.search) filters.search = req.query.search;
-      const enrollmentList = await storage.getEnrollments(tenantId, filters);
+      const enrollmentList = filterToScope(await scopeFor(req, tenantId), await storage.getEnrollments(tenantId, filters));
       res.json(enrollmentList);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch enrollments" });
@@ -6971,13 +7003,24 @@ export async function registerRoutes(
       }
       // include=context adds the customer, items (class + date) and the
       // enrollment, for the admin Payments page.
+      const scope = await scopeFor(req, tenantId);
       if (req.query.include === "context") {
-        return res.json(await storage.listPaymentsWithContext(tenantId));
+        const withContext = await storage.listPaymentsWithContext(tenantId);
+        return res.json(filterToScope(scope, withContext, p => p.enrollment?.locationId));
       }
       const filters: any = {};
       if (req.query.status) filters.status = req.query.status;
       if (req.query.provider) filters.provider = req.query.provider;
-      const paymentsList = await storage.getPaymentsByTenant(tenantId, filters);
+      let paymentsList = await storage.getPaymentsByTenant(tenantId, filters);
+      if (scope) {
+        // A payment's location is its enrollment's (or its cart's first enrollment's).
+        const enrs = await storage.getEnrollments(tenantId, {});
+        const byId = new Map(enrs.map(e => [e.id, e.locationId]));
+        const byCart = new Map<string, number | null>();
+        for (const e of enrs) if (e.cartId && !byCart.has(e.cartId)) byCart.set(e.cartId, e.locationId);
+        paymentsList = filterToScope(scope, paymentsList, p =>
+          p.enrollmentId ? byId.get(p.enrollmentId) : p.cartId ? byCart.get(p.cartId) : null);
+      }
       res.json(paymentsList);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch payments" });

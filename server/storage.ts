@@ -148,6 +148,7 @@ import {
 import { db } from "./db";
 import { generateReference } from "./payments/checkout-reference";
 import { PAYMENT_SECRET_COLUMNS, decryptSecret, encryptSecret, isEncrypted, mapSecrets, secretsKeyConfigured } from "./lib/secrets";
+import { isWithinAvailability, timeZoneResolver, type TimeZoneResolver } from "./lib/availability";
 import { eq, and, or, ilike, inArray, isNotNull, isNull, ne, sql, desc, lt, count, type SQL } from "drizzle-orm";
 import {
   CartCheckoutError,
@@ -414,6 +415,7 @@ export interface IStorage {
   // Phase 2: Sessions
   getScheduleSessions(tenantId: number, filters?: { type?: string; instructorId?: string; locationId?: number; from?: Date; to?: Date; status?: string }): Promise<ScheduleSession[]>;
   getScheduleSession(id: number, tenantId: number): Promise<ScheduleSession | undefined>;
+  getTimeZoneResolver(tenantId: number): Promise<TimeZoneResolver>;
   createScheduleSession(session: InsertScheduleSession): Promise<ScheduleSession>;
   createScheduleSessions(sessions: InsertScheduleSession[]): Promise<ScheduleSession[]>;
   updateScheduleSession(id: number, tenantId: number, data: Partial<InsertScheduleSession>): Promise<ScheduleSession>;
@@ -3282,6 +3284,13 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(scheduleSessions).where(and(...conditions)).orderBy(scheduleSessions.startAt);
   }
 
+  // FIX-1: maps a locationId to its IANA zone (location -> school's first
+  // location -> tenant.timezone -> America/Chicago).
+  async getTimeZoneResolver(tenantId: number): Promise<TimeZoneResolver> {
+    const [locs, tenant] = await Promise.all([this.getLocations(tenantId), this.getTenant(tenantId)]);
+    return timeZoneResolver(locs, (tenant as any)?.timezone ?? null);
+  }
+
   async getScheduleSession(id: number, tenantId: number): Promise<ScheduleSession | undefined> {
     const [s] = await db.select().from(scheduleSessions).where(and(eq(scheduleSessions.id, id), eq(scheduleSessions.tenantId, tenantId)));
     return s;
@@ -3627,16 +3636,11 @@ export class DatabaseStorage implements IStorage {
 
     const availability = await this.getInstructorAvailability(params.tenantId, params.instructorId);
     if (availability.length > 0) {
-      const dow = params.startAt.getDay();
-      const dayBlocks = availability.filter((a: any) => a.dayOfWeek === dow);
-      const inWindow = dayBlocks.some((b: any) => {
-        const [sh, sm] = String(b.startTime).split(":").map(Number);
-        const [eh, em] = String(b.endTime).split(":").map(Number);
-        const winStart = new Date(params.startAt); winStart.setHours(sh, sm || 0, 0, 0);
-        const winEnd = new Date(params.startAt); winEnd.setHours(eh, em || 0, 0, 0);
-        return winStart <= params.startAt && winEnd >= params.endAt;
-      });
-      if (!inWindow) return { ok: false, reason: "Requested time is outside the instructor's availability windows." };
+      // FIX-1: blocks are wall-clock times at their location, not server time.
+      const tzFor = await this.getTimeZoneResolver(params.tenantId);
+      if (!isWithinAvailability(availability, params.startAt, params.endAt, tzFor)) {
+        return { ok: false, reason: "Requested time is outside the instructor's availability windows." };
+      }
     }
 
     const hours = Math.max(1, Math.round((params.endAt.getTime() - params.startAt.getTime()) / 3600000));
@@ -3735,16 +3739,10 @@ export class DatabaseStorage implements IStorage {
 
       const newAvailability = await this.getInstructorAvailability(params.tenantId, instructorId);
       if (newAvailability.length > 0) {
-        const dow = params.newStartAt.getDay();
-        const dayBlocks = newAvailability.filter((a: any) => a.dayOfWeek === dow);
-        const inWindow = dayBlocks.some((b: any) => {
-          const [sh, sm] = String(b.startTime).split(":").map(Number);
-          const [eh, em] = String(b.endTime).split(":").map(Number);
-          const winStart = new Date(params.newStartAt); winStart.setHours(sh, sm || 0, 0, 0);
-          const winEnd = new Date(params.newStartAt); winEnd.setHours(eh, em || 0, 0, 0);
-          return winStart <= params.newStartAt && winEnd >= params.newEndAt;
-        });
-        if (!inWindow) return { ok: false, reason: "New time is outside the instructor's availability windows." };
+        const tzFor = await this.getTimeZoneResolver(params.tenantId);
+        if (!isWithinAvailability(newAvailability, params.newStartAt, params.newEndAt, tzFor)) {
+          return { ok: false, reason: "New time is outside the instructor's availability windows." };
+        }
       }
 
       const vId = params.newVehicleId !== undefined ? params.newVehicleId : original.vehicleId;

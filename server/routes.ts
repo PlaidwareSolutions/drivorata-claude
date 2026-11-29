@@ -11,6 +11,7 @@ import {
   stripEnrollmentMoney,
   stripPackageMoney,
 } from "./auth/tenant-access";
+import { expandAvailabilityWindows, formatSessionTime } from "./lib/availability";
 import { locationScopeGuard, scopeFor, filterToScope, inScope, allowedLocationIds } from "./auth/location-scope";
 import { getClientIp, getRequestBaseUrl, platformBaseUrl } from "./lib/request";
 import { syncPortalHostname } from "./cloudflare/portal-hostnames";
@@ -2014,12 +2015,14 @@ export async function registerRoutes(
         actorUserId: req.user.claims.sub,
       });
       if (!result.ok) return res.status(result.gate ? 409 : 400).json(result);
+      // FIX-1: show the time in the location's zone, not the server's (UTC).
+      const whenText = formatSessionTime(startAt, (await storage.getTimeZoneResolver(tenantId))(locationId ? Number(locationId) : null));
       const enr = await storage.getEnrollmentById(enrollmentId, tenantId);
       if (enr?.userId) {
         await notifyUser(
           enr.userId,
           `${componentType.replace("_", " ")} scheduled`,
-          `Your ${componentType.replace("_", " ").toLowerCase()} session is scheduled for ${new Date(startAt).toLocaleString()}.`,
+          `Your ${componentType.replace("_", " ").toLowerCase()} session is scheduled for ${whenText}.`,
           `/student/sessions`,
         );
       }
@@ -2028,7 +2031,7 @@ export async function registerRoutes(
           const { sendEmail } = await import("./email-service");
           const componentLabel = componentType.replace("_", " ").toLowerCase();
           const subject = `${componentType.replace("_", " ")} confirmation`;
-          const body = `Hi ${enr.firstName},\n\nYour ${componentLabel} session is scheduled for ${new Date(startAt).toLocaleString()}.\n\nWe'll see you then.`;
+          const body = `Hi ${enr.firstName},\n\nYour ${componentLabel} session is scheduled for ${whenText}.\n\nWe'll see you then.`;
           await sendEmail({
             tenantId,
             to: enr.email,
@@ -2074,25 +2077,10 @@ export async function registerRoutes(
           }
         }
       }
-      const windows: Array<{ startAt: string; endAt: string }> = [];
-      const cursor = new Date(from);
-      cursor.setHours(0, 0, 0, 0);
-      const end = new Date(to);
-      while (cursor <= end) {
-        const dow = cursor.getDay();
-        const dayBlocks = availability.filter((a: any) => a.dayOfWeek === dow);
-        for (const blk of dayBlocks) {
-          const [sh, sm] = String(blk.startTime).split(":").map(Number);
-          const [eh, em] = String(blk.endTime).split(":").map(Number);
-          const winStart = new Date(cursor);
-          winStart.setHours(sh, sm || 0, 0, 0);
-          const winEnd = new Date(cursor);
-          winEnd.setHours(eh, em || 0, 0, 0);
-          if (winEnd <= winStart) continue;
-          windows.push({ startAt: winStart.toISOString(), endAt: winEnd.toISOString() });
-        }
-        cursor.setDate(cursor.getDate() + 1);
-      }
+      // FIX-1: expand blocks in each block's location time zone (DST-safe).
+      const tzFor = await storage.getTimeZoneResolver(tenantId);
+      const windows = expandAvailabilityWindows(availability, from, to, tzFor)
+        .map((w) => ({ startAt: w.startAt.toISOString(), endAt: w.endAt.toISOString() }));
       res.json({ windows, busy });
     } catch (err) {
       console.error("Failed to load slots:", err);
@@ -2128,7 +2116,8 @@ export async function registerRoutes(
 
       const { sendEmail } = await import("./email-service");
       const subjectDefault = `Your session has been rescheduled`;
-      const bodyDefault = `Your driving school session has been rescheduled to ${new Date(newStartAt).toLocaleString()}. Please update your calendar.`;
+      const newTz = (await storage.getTimeZoneResolver(tenantId))(result.newSession?.locationId ?? null);
+      const bodyDefault = `Your driving school session has been rescheduled to ${formatSessionTime(newStartAt, newTz)}. Please update your calendar.`;
       const subject = emailSubject || subjectDefault;
       const body = emailBody || bodyDefault;
       const emailResults: any[] = [];
@@ -2168,7 +2157,7 @@ export async function registerRoutes(
           await notifyUser(
             enr.userId,
             "Your session was rescheduled",
-            `New time: ${new Date(newStartAt).toLocaleString()}`,
+            `New time: ${formatSessionTime(newStartAt, newTz)}`,
             `/student/sessions`,
           );
         }

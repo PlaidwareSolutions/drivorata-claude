@@ -114,6 +114,9 @@ export const tenants = pgTable("tenants", {
   email: varchar("email"),
   timezone: varchar("timezone").default("America/Chicago"),
   cancellationWindowHours: integer("cancellation_window_hours").default(24),
+  // FIX-2: when true, availability and time off an instructor enters
+  // themselves wait for an admin's approval before they count.
+  instructorChangesNeedApproval: boolean("instructor_changes_need_approval").notNull().default(false),
   staleCreditReminderEnabled: boolean("stale_credit_reminder_enabled").default(false),
   staleCreditReminderDays: integer("stale_credit_reminder_days").default(30),
   showPendingInterest: boolean("show_pending_interest").default(false),
@@ -855,6 +858,13 @@ export const availabilityTypeEnum = pgEnum("availability_type", [
   "BOTH",
 ]);
 
+// FIX-2: PENDING rows are an instructor's own changes waiting for approval
+// (only when the school turns approval on); only ACTIVE rows count.
+export const availabilityStatusEnum = pgEnum("availability_status", [
+  "ACTIVE",
+  "PENDING",
+]);
+
 export const instructorAvailability = pgTable("instructor_availability", {
   id: serial("id").primaryKey(),
   tenantId: integer("tenant_id")
@@ -869,6 +879,7 @@ export const instructorAvailability = pgTable("instructor_availability", {
   startTime: varchar("start_time").notNull(),
   endTime: varchar("end_time").notNull(),
   type: availabilityTypeEnum("type").notNull().default("BOTH"),
+  status: availabilityStatusEnum("status").notNull().default("ACTIVE"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -878,6 +889,30 @@ export const insertInstructorAvailabilitySchema = createInsertSchema(instructorA
 });
 export type InsertInstructorAvailability = z.infer<typeof insertInstructorAvailabilitySchema>;
 export type InstructorAvailability = typeof instructorAvailability.$inferSelect;
+
+// FIX-2: date-specific time off. Slot finding and booking checks treat an
+// ACTIVE row as busy.
+export const instructorTimeOff = pgTable(
+  "instructor_time_off",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: integer("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    instructorId: varchar("instructor_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    startAt: timestamp("start_at").notNull(),
+    endAt: timestamp("end_at").notNull(),
+    reason: text("reason"),
+    status: availabilityStatusEnum("status").notNull().default("ACTIVE"),
+    createdByUserId: varchar("created_by_user_id"),
+    createdAt: timestamp("created_at").defaultNow(),
+  },
+  (table) => [index("time_off_instructor_start").on(table.tenantId, table.instructorId, table.startAt)],
+);
+export type InstructorTimeOff = typeof instructorTimeOff.$inferSelect;
+export type InsertInstructorTimeOff = typeof instructorTimeOff.$inferInsert;
 
 export const sessionTypeEnum = pgEnum("session_type", [
   "CLASSROOM",

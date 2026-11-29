@@ -1658,12 +1658,42 @@ export async function registerRoutes(
 
   // ===== Phase 2: Instructor Availability =====
 
+  // FIX-2: instructors manage their own availability and time off; admins
+  // and office managers manage anyone's. With the school setting
+  // instructorChangesNeedApproval on, an instructor's own new or edited rows
+  // are PENDING (ignored by slot finding and booking checks) until approved.
+  const availabilityPatchSchema = z.object({
+    instructorId: z.string().min(1).optional(),
+    locationId: z.number().int().nullable().optional(),
+    dayOfWeek: z.number().int().min(0).max(6).optional(),
+    startTime: z.string().regex(/^\d{1,2}:\d{2}$/).optional(),
+    endTime: z.string().regex(/^\d{1,2}:\d{2}$/).optional(),
+    type: z.enum(["CLASSROOM", "DRIVE", "BOTH"]).optional(),
+  });
+  const timeOffSchema = z.object({
+    instructorId: z.string().min(1).optional(),
+    startAt: z.coerce.date(),
+    endAt: z.coerce.date(),
+    reason: z.string().max(500).nullable().optional(),
+  });
+
+  async function instructorChangeStatus(tenantId: number, isInstructorOnly: boolean): Promise<"ACTIVE" | "PENDING"> {
+    if (!isInstructorOnly) return "ACTIVE";
+    const tenant = await storage.getTenant(tenantId);
+    return tenant?.instructorChangesNeedApproval ? "PENDING" : "ACTIVE";
+  }
+
   app.get("/api/tenants/:tenantId/availability", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
-      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF))) return;
-      const instructorId = req.query.instructorId as string | undefined;
-      const blocks = filterToScope(await scopeFor(req, tenantId), await storage.getInstructorAvailability(tenantId, instructorId));
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF);
+      if (!access) return;
+      // An instructor sees only their own blocks.
+      const instructorId = access.isInstructorOnly ? access.userId : (req.query.instructorId as string | undefined);
+      const blocks = filterToScope(
+        await scopeFor(req, tenantId),
+        await storage.getInstructorAvailability(tenantId, instructorId, { includePending: true }),
+      );
       res.json(blocks);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch availability" });
@@ -1673,11 +1703,20 @@ export async function registerRoutes(
   app.post("/api/tenants/:tenantId/availability", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
-      const member = await storage.getTenantMember(tenantId, req.user.claims.sub);
-      if (!member || !["tenant_admin", "office_manager", "platform_admin"].includes(member.role)) {
-        return res.status(403).json({ message: "Forbidden" });
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF);
+      if (!access) return;
+      const body = { ...req.body };
+      if (access.isInstructorOnly) {
+        if (body.instructorId && body.instructorId !== access.userId) {
+          return res.status(403).json({ message: "Instructors can only add their own availability" });
+        }
+        body.instructorId = access.userId;
       }
-      const data = insertInstructorAvailabilitySchema.parse({ ...req.body, tenantId });
+      const data = insertInstructorAvailabilitySchema.parse({
+        ...body,
+        tenantId,
+        status: await instructorChangeStatus(tenantId, access.isInstructorOnly),
+      });
       const block = await storage.createInstructorAvailability(data);
       res.status(201).json(block);
     } catch (error: any) {
@@ -1689,13 +1728,21 @@ export async function registerRoutes(
   app.patch("/api/tenants/:tenantId/availability/:id", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
-      const member = await storage.getTenantMember(tenantId, req.user.claims.sub);
-      if (!member || !["tenant_admin", "office_manager", "platform_admin"].includes(member.role)) {
-        return res.status(403).json({ message: "Forbidden" });
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF);
+      if (!access) return;
+      const id = parseInt(req.params.id);
+      const existing = await storage.getInstructorAvailabilityBlock(id, tenantId);
+      if (!existing) return res.status(404).json({ message: "Availability block not found" });
+      const data: Record<string, unknown> = availabilityPatchSchema.parse(req.body ?? {});
+      if (access.isInstructorOnly) {
+        if (existing.instructorId !== access.userId) return res.status(403).json({ message: "Forbidden" });
+        if (data.instructorId && data.instructorId !== access.userId) return res.status(403).json({ message: "Forbidden" });
+        data.status = await instructorChangeStatus(tenantId, true);
       }
-      const block = await storage.updateInstructorAvailability(parseInt(req.params.id), tenantId, req.body);
+      const block = await storage.updateInstructorAvailability(id, tenantId, data as any);
       res.json(block);
-    } catch (error) {
+    } catch (error: any) {
+      if (error?.name === "ZodError") return res.status(400).json({ message: "Invalid data", errors: error.errors });
       res.status(500).json({ message: "Failed to update availability block" });
     }
   });
@@ -1703,14 +1750,123 @@ export async function registerRoutes(
   app.delete("/api/tenants/:tenantId/availability/:id", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
-      const member = await storage.getTenantMember(tenantId, req.user.claims.sub);
-      if (!member || !["tenant_admin", "office_manager", "platform_admin"].includes(member.role)) {
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF);
+      if (!access) return;
+      const id = parseInt(req.params.id);
+      const existing = await storage.getInstructorAvailabilityBlock(id, tenantId);
+      if (!existing) return res.status(404).json({ message: "Availability block not found" });
+      if (access.isInstructorOnly && existing.instructorId !== access.userId) {
         return res.status(403).json({ message: "Forbidden" });
       }
-      await storage.deleteInstructorAvailability(parseInt(req.params.id), tenantId);
+      await storage.deleteInstructorAvailability(id, tenantId);
       res.json({ message: "Availability block deleted" });
     } catch (error) {
       res.status(500).json({ message: "Failed to delete availability block" });
+    }
+  });
+
+  app.post("/api/tenants/:tenantId/availability/:id/approve", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
+      const id = parseInt(req.params.id);
+      if (!(await storage.getInstructorAvailabilityBlock(id, tenantId))) return res.status(404).json({ message: "Availability block not found" });
+      res.json(await storage.updateInstructorAvailability(id, tenantId, { status: "ACTIVE" } as any));
+    } catch (error) {
+      res.status(500).json({ message: "Failed to approve availability block" });
+    }
+  });
+
+  app.get("/api/tenants/:tenantId/time-off", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF);
+      if (!access) return;
+      const instructorId = access.isInstructorOnly ? access.userId : (req.query.instructorId as string | undefined);
+      const from = req.query.from ? new Date(String(req.query.from)) : undefined;
+      const to = req.query.to ? new Date(String(req.query.to)) : undefined;
+      res.json(await storage.getInstructorTimeOff(tenantId, { instructorId, from, to, includePending: true }));
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch time off" });
+    }
+  });
+
+  app.post("/api/tenants/:tenantId/time-off", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF);
+      if (!access) return;
+      const data = timeOffSchema.parse(req.body ?? {});
+      if (access.isInstructorOnly && data.instructorId && data.instructorId !== access.userId) {
+        return res.status(403).json({ message: "Instructors can only add their own time off" });
+      }
+      const instructorId = access.isInstructorOnly ? access.userId : data.instructorId;
+      if (!instructorId) return res.status(400).json({ message: "instructorId is required" });
+      if (data.endAt <= data.startAt) return res.status(400).json({ message: "endAt must be after startAt" });
+      const row = await storage.createInstructorTimeOff({
+        tenantId,
+        instructorId,
+        startAt: data.startAt,
+        endAt: data.endAt,
+        reason: data.reason ?? null,
+        status: await instructorChangeStatus(tenantId, access.isInstructorOnly),
+        createdByUserId: access.userId,
+      });
+      res.status(201).json(row);
+    } catch (error: any) {
+      if (error?.name === "ZodError") return res.status(400).json({ message: "Invalid data", errors: error.errors });
+      res.status(500).json({ message: "Failed to create time off" });
+    }
+  });
+
+  app.patch("/api/tenants/:tenantId/time-off/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF);
+      if (!access) return;
+      const id = parseInt(req.params.id);
+      const existing = await storage.getInstructorTimeOffById(id, tenantId);
+      if (!existing) return res.status(404).json({ message: "Time off not found" });
+      if (access.isInstructorOnly && existing.instructorId !== access.userId) return res.status(403).json({ message: "Forbidden" });
+      const data = timeOffSchema.partial().parse(req.body ?? {});
+      if (access.isInstructorOnly && data.instructorId && data.instructorId !== access.userId) return res.status(403).json({ message: "Forbidden" });
+      const startAt = data.startAt ?? existing.startAt;
+      const endAt = data.endAt ?? existing.endAt;
+      if (endAt <= startAt) return res.status(400).json({ message: "endAt must be after startAt" });
+      const update: Record<string, unknown> = { ...data };
+      if (access.isInstructorOnly) update.status = await instructorChangeStatus(tenantId, true);
+      res.json(await storage.updateInstructorTimeOff(id, tenantId, update as any));
+    } catch (error: any) {
+      if (error?.name === "ZodError") return res.status(400).json({ message: "Invalid data", errors: error.errors });
+      res.status(500).json({ message: "Failed to update time off" });
+    }
+  });
+
+  app.delete("/api/tenants/:tenantId/time-off/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF);
+      if (!access) return;
+      const id = parseInt(req.params.id);
+      const existing = await storage.getInstructorTimeOffById(id, tenantId);
+      if (!existing) return res.status(404).json({ message: "Time off not found" });
+      if (access.isInstructorOnly && existing.instructorId !== access.userId) return res.status(403).json({ message: "Forbidden" });
+      await storage.deleteInstructorTimeOff(id, tenantId);
+      res.json({ message: "Time off deleted" });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to delete time off" });
+    }
+  });
+
+  app.post("/api/tenants/:tenantId/time-off/:id/approve", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
+      const id = parseInt(req.params.id);
+      if (!(await storage.getInstructorTimeOffById(id, tenantId))) return res.status(404).json({ message: "Time off not found" });
+      res.json(await storage.updateInstructorTimeOff(id, tenantId, { status: "ACTIVE" }));
+    } catch (error) {
+      res.status(500).json({ message: "Failed to approve time off" });
     }
   });
 
@@ -2064,7 +2220,7 @@ export async function registerRoutes(
       const vehicleId = req.query.vehicleId ? Number(req.query.vehicleId) : null;
       const availability = await storage.getInstructorAvailability(tenantId, instructorId);
       const sessions = await storage.getScheduleSessions(tenantId, { instructorId, from, to });
-      type BusyBlock = { source: "instructor" | "vehicle"; startAt: Date | string; endAt: Date | string };
+      type BusyBlock = { source: "instructor" | "vehicle" | "time_off"; startAt: Date | string; endAt: Date | string };
       const busy: BusyBlock[] = sessions
         .filter((s) => s.status !== "CANCELLED")
         .map((s) => ({ source: "instructor", startAt: s.startAt, endAt: s.endAt }));
@@ -2078,6 +2234,10 @@ export async function registerRoutes(
       }
       // FIX-1: expand blocks in each block's location time zone (DST-safe).
       const tzFor = await storage.getTimeZoneResolver(tenantId);
+      // FIX-2: approved time off is busy.
+      for (const t of await storage.getInstructorTimeOff(tenantId, { instructorId, from, to })) {
+        busy.push({ source: "time_off", startAt: t.startAt, endAt: t.endAt });
+      }
       const windows = expandAvailabilityWindows(availability, from, to, tzFor)
         .map((w) => ({ startAt: w.startAt.toISOString(), endAt: w.endAt.toISOString() }));
       res.json({ windows, busy });

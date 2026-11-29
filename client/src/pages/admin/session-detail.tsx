@@ -25,6 +25,7 @@ import { useState } from "react";
 import { CancelRescheduleDialog } from "@/components/admin/cancel-reschedule-dialog";
 import { SessionActivityLog } from "@/components/admin/session-activity-log";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { studentProfileHref } from "@/lib/student-profile";
 
 interface SessionDetailData {
   session: any;
@@ -415,9 +416,9 @@ export default function SessionDetailPage() {
                             <Avatar className="h-8 w-8">
                               <AvatarFallback className="text-xs">{initials}</AvatarFallback>
                             </Avatar>
-                            {booking.userId ? (
+                            {studentProfileHref({ userId: booking.userId, email: booking.enrollment?.email }) ? (
                               <Link
-                                href={`/admin/students/${booking.userId}`}
+                                href={studentProfileHref({ userId: booking.userId, email: booking.enrollment?.email })!}
                                 className="text-sm font-medium hover:underline text-foreground"
                                 data-testid={`link-roster-student-${booking.id}`}
                               >

@@ -46,6 +46,7 @@ import { useLocationFilter } from "@/lib/location-filter-context";
 import { LocationFilterIndicator } from "@/components/admin/location-filter-indicator";
 import { UnconfirmedCardPaymentsPanel, useUnconfirmedCardPayments } from "@/components/admin/unconfirmed-card-payments";
 import { EnrollmentEmailActivity, type EnrollmentEmail } from "@/components/admin/enrollment-email-activity";
+import { studentProfileHref } from "@/lib/student-profile";
 import { EnrollmentRefundButton } from "@/components/admin/enrollment-refund";
 
 type Enrollment = {
@@ -1670,9 +1671,9 @@ export default function EnrollmentsPage() {
                               </AvatarFallback>
                             </Avatar>
                             <div className="min-w-0">
-                              {enrollment.userId ? (
+                              {studentProfileHref(enrollment) ? (
                                 <Link
-                                  href={`/admin/students/${enrollment.userId}`}
+                                  href={studentProfileHref(enrollment)!}
                                   className="text-sm font-medium hover:underline text-foreground"
                                   data-testid={`link-student-detail-${enrollment.id}`}
                                 >

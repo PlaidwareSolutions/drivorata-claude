@@ -35,7 +35,8 @@ import {
   Users,
   Pencil,
 } from "lucide-react";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { EnrollmentEmailActivity, type EnrollmentEmail } from "@/components/admin/enrollment-email-activity";
+import { IdCard, UserCheck, UserX, Wallet } from "lucide-react";
 import { BtwScheduler } from "@/components/admin/btw-scheduler";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -50,6 +51,12 @@ interface ComponentProgress {
 }
 
 interface StudentDetailData {
+  studentKey?: string | null;
+  hasAccount?: boolean;
+  licence?: { permitNumber: string | null; permitExpiry: string | null; licenseNumber: string | null; licenseExpiry: string | null } | null;
+  attendance?: { upcoming: number; attended: number; noShow: number; cancelled: number };
+  balance?: { chargedCents: number; paidCents: number; owedCents: number } | null;
+  emails?: Record<number, EnrollmentEmail[]>;
   progress?: Record<number, { credits: { classroom: number; drive: number }; components: ComponentProgress[] }>;
   enrollments: any[];
   bookings: any[];
@@ -71,6 +78,7 @@ const COMPONENT_LABELS: Record<string, string> = {
 const statusLabels: Record<string, string> = {
   pending: "Pending",
   pending_payment: "Awaiting Payment",
+  awaiting_approval: "Awaiting Approval",
   confirmed: "Confirmed",
   active: "Confirmed",
   in_progress: "In Progress",
@@ -181,6 +189,16 @@ function resolveContact(enrollments: any[]): ContactFields & { sourceEnrollmentI
   };
 }
 
+function safeDecode(v: string): string {
+  try {
+    return decodeURIComponent(v);
+  } catch {
+    return v;
+  }
+}
+
+const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+
 function formatTime(dateStr: string): string {
   return new Date(dateStr).toLocaleTimeString("en-US", {
     hour: "numeric",
@@ -233,7 +251,8 @@ export default function StudentDetailPage() {
   const { currentTenant, hasAnyRole } = useTenant();
   const tenantId = currentTenant?.tenant.id;
   const [, params] = useRoute("/admin/students/:userId");
-  const userId = params?.userId;
+  // STU-1: a user id, or "email:<address>" for a guest-checkout student.
+  const userId = params?.userId ? safeDecode(params.userId) : undefined;
   const { toast } = useToast();
   const canEditContact = hasAnyRole("tenant_admin", "office_manager");
   const [editOpen, setEditOpen] = useState(false);
@@ -241,7 +260,7 @@ export default function StudentDetailPage() {
   const { data, isLoading } = useQuery<StudentDetailData>({
     queryKey: ["/api/tenants", tenantId, "students", userId, "detail"],
     queryFn: async () => {
-      const res = await fetch(`/api/tenants/${tenantId}/students/${userId}/detail`, { credentials: "include" });
+      const res = await fetch(`/api/tenants/${tenantId}/students/${encodeURIComponent(userId!)}/detail`, { credentials: "include" });
       if (!res.ok) throw new Error("Failed to fetch student detail");
       return res.json();
     },
@@ -311,6 +330,9 @@ export default function StudentDetailPage() {
           </h1>
           <p className="text-sm text-muted-foreground" data-testid="text-student-detail-email">{student.email}</p>
         </div>
+        {data.hasAccount === false && (
+          <Badge variant="outline" data-testid="badge-guest-student" title="Checked out as a guest; no login yet">Guest (no login)</Badge>
+        )}
       </div>
 
       <Card className="mb-6" data-testid="card-student-contact">
@@ -380,50 +402,44 @@ export default function StudentDetailPage() {
         />
       )}
 
-      <div className="flex items-center gap-4 mb-6 flex-wrap">
-        <Card className="flex-1 min-w-[140px]">
-          <CardContent className="p-4 flex items-center gap-3">
-            <GraduationCap className="h-5 w-5 text-muted-foreground shrink-0" />
-            <div>
-              <p className="text-xs text-muted-foreground">Enrollments</p>
-              <p className="text-xl font-bold" data-testid="text-stat-enrollments">{data.enrollments.length}</p>
+      <Card className="mb-6" data-testid="card-student-licence">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base flex items-center gap-2">
+            <IdCard className="h-4 w-4 text-muted-foreground" />
+            Permit and licence
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {data.licence ? (
+            <div className="grid gap-2 sm:grid-cols-2">
+              <ContactRow icon={IdCard} label="Permit"
+                value={[data.licence.permitNumber, data.licence.permitExpiry ? `expires ${formatDob(data.licence.permitExpiry)}` : null].filter(Boolean).join(", ")}
+                testId="text-student-permit" />
+              <ContactRow icon={IdCard} label="Licence"
+                value={[data.licence.licenseNumber, data.licence.licenseExpiry ? `expires ${formatDob(data.licence.licenseExpiry)}` : null].filter(Boolean).join(", ")}
+                testId="text-student-licence" />
             </div>
-          </CardContent>
-        </Card>
-        <Card className="flex-1 min-w-[140px]">
-          <CardContent className="p-4 flex items-center gap-3">
-            <Calendar className="h-5 w-5 text-muted-foreground shrink-0" />
-            <div>
-              <p className="text-xs text-muted-foreground">Bookings</p>
-              <p className="text-xl font-bold" data-testid="text-stat-bookings">{data.bookings.length}</p>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="flex-1 min-w-[140px]">
-          <CardContent className="p-4 flex items-center gap-3">
-            <CreditCard className="h-5 w-5 text-muted-foreground shrink-0" />
-            <div>
-              <p className="text-xs text-muted-foreground">Payments</p>
-              <p className="text-xl font-bold" data-testid="text-stat-payments">{data.payments.length}</p>
-            </div>
-          </CardContent>
-        </Card>
+          ) : (
+            <p className="text-sm text-muted-foreground italic" data-testid="text-student-licence-none">
+              Not on file. The student adds these to their profile after creating a login.
+            </p>
+          )}
+        </CardContent>
+      </Card>
+
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
+        <StatCard icon={GraduationCap} label="Enrollments" value={data.enrollments.length} testId="text-stat-enrollments" />
+        <StatCard icon={Calendar} label="Upcoming" value={data.attendance?.upcoming ?? 0} testId="text-stat-upcoming" />
+        <StatCard icon={UserCheck} label="Attended" value={data.attendance?.attended ?? 0} testId="text-stat-attended" />
+        <StatCard icon={UserX} label="No-shows" value={data.attendance?.noShow ?? 0} testId="text-stat-no-shows" />
+        {data.balance && (
+          <StatCard icon={Wallet} label="Balance owed" value={money(data.balance.owedCents)} testId="text-stat-balance" />
+        )}
       </div>
 
-      <Tabs defaultValue="enrollments" className="space-y-4">
-        <TabsList data-testid="tabs-student-detail">
-          <TabsTrigger value="enrollments" data-testid="tab-enrollments">
-            Enrollments ({data.enrollments.length})
-          </TabsTrigger>
-          <TabsTrigger value="bookings" data-testid="tab-bookings">
-            Bookings ({data.bookings.length})
-          </TabsTrigger>
-          <TabsTrigger value="payments" data-testid="tab-payments">
-            Payments ({data.payments.length})
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="enrollments" className="space-y-4">
+      <div className="space-y-8">
+        <section className="space-y-4" data-testid="section-enrollments">
+          <h2 className="text-lg font-semibold">Enrollments ({data.enrollments.length})</h2>
           {data.enrollments.map((enrollment: any) => {
             const pkg = packageMap.get(enrollment.packageId);
             const loc = locationMap.get(enrollment.locationId);
@@ -446,6 +462,7 @@ export default function StudentDetailPage() {
                     </CardTitle>
                     <p className="text-sm text-muted-foreground mt-1">
                       {loc?.name || "No location"} | Enrolled {formatDate(enrollment.createdAt)}
+                      {enrollment.approvedAt && <> | Approved {formatDate(enrollment.approvedAt)}</>}
                     </p>
                   </div>
                   <Badge
@@ -552,106 +569,47 @@ export default function StudentDetailPage() {
                   )}
 
                   {tenantId && <BtwScheduler tenantId={tenantId} enrollmentId={enrollment.id} />}
+
+                  {tenantId && data.emails?.[enrollment.id] && (
+                    <EnrollmentEmailActivity
+                      tenantId={tenantId}
+                      enrollmentId={enrollment.id}
+                      emails={data.emails[enrollment.id]}
+                      detailsQueryKey={["/api/tenants", tenantId, "students", userId, "detail"]}
+                    />
+                  )}
                 </CardContent>
               </Card>
             );
           })}
-        </TabsContent>
+        </section>
 
-        <TabsContent value="bookings">
-          {data.bookings.length === 0 ? (
-            <Card>
-              <CardContent className="py-12 text-center text-muted-foreground">
-                <Calendar className="h-10 w-10 mx-auto mb-3 opacity-50" />
-                <p className="text-base font-medium">No bookings yet</p>
-              </CardContent>
-            </Card>
-          ) : (
-            <Card>
-              <CardContent className="p-0">
-                <div className="overflow-x-auto">
-                  <table className="w-full" data-testid="table-student-bookings">
-                    <thead>
-                      <tr className="border-b text-left text-sm text-muted-foreground">
-                        <th className="px-4 py-3 font-medium">Session</th>
-                        <th className="px-4 py-3 font-medium">Type</th>
-                        <th className="px-4 py-3 font-medium hidden md:table-cell">Date & Time</th>
-                        <th className="px-4 py-3 font-medium hidden md:table-cell">Location</th>
-                        <th className="px-4 py-3 font-medium">Status</th>
-                        <th className="px-4 py-3 font-medium hidden lg:table-cell">Booked</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.bookings.map((booking: any) => {
-                        const session = booking.session;
-                        const loc = session ? locationMap.get(session.locationId) : null;
-                        return (
-                          <tr
-                            key={booking.id}
-                            className="border-b last:border-b-0"
-                            data-testid={`row-booking-${booking.id}`}
-                          >
-                            <td className="px-4 py-3">
-                              {session ? (
-                                <Link
-                                  href={
-                                    booking.packageId && booking.offeringId
-                                      ? `/admin/packages/${booking.packageId}/cohorts/${booking.offeringId}/sessions/${session.id}`
-                                      : `/admin/sessions/${session.id}`
-                                  }
-                                  className="text-sm font-medium hover:underline text-foreground"
-                                  data-testid={`link-session-${session.id}`}
-                                >
-                                  Session #{session.id}
-                                </Link>
-                              ) : (
-                                <span className="text-sm text-muted-foreground">Session #{booking.sessionId}</span>
-                              )}
-                            </td>
-                            <td className="px-4 py-3">
-                              <Badge variant="outline" className="text-xs">
-                                {session?.type || "N/A"}
-                              </Badge>
-                            </td>
-                            <td className="px-4 py-3 hidden md:table-cell">
-                              {session ? (
-                                <div>
-                                  <p className="text-sm">{formatDate(session.startAt)}</p>
-                                  <p className="text-xs text-muted-foreground">
-                                    {formatTime(session.startAt)} - {formatTime(session.endAt)}
-                                  </p>
-                                </div>
-                              ) : (
-                                <span className="text-sm text-muted-foreground">--</span>
-                              )}
-                            </td>
-                            <td className="px-4 py-3 hidden md:table-cell">
-                              <span className="text-sm text-muted-foreground">
-                                {loc?.name || "--"}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3">
-                              <Badge variant={getBookingBadgeVariant(booking.status)}>
-                                {bookingStatusLabels[booking.status] || booking.status}
-                              </Badge>
-                            </td>
-                            <td className="px-4 py-3 hidden lg:table-cell">
-                              <span className="text-xs text-muted-foreground">
-                                {booking.createdAt ? formatDate(booking.createdAt) : "--"}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </CardContent>
-            </Card>
-          )}
-        </TabsContent>
+        <section className="space-y-4" data-testid="section-lessons">
+          <h2 className="text-lg font-semibold">Lessons and classes</h2>
+          {(() => {
+            const now = Date.now();
+            const upcoming = data.bookings
+              .filter((b: any) => b.status === "BOOKED" && b.session && new Date(b.session.startAt).getTime() >= now)
+              .sort((a: any, b: any) => new Date(a.session.startAt).getTime() - new Date(b.session.startAt).getTime());
+            const past = data.bookings.filter((b: any) => !upcoming.includes(b));
+            return (
+              <>
+                <BookingsTable title="Upcoming" rows={upcoming} locationMap={locationMap} testId="table-student-upcoming" empty="Nothing booked." />
+                <BookingsTable title="Past and cancelled" rows={past} locationMap={locationMap} testId="table-student-bookings" empty="No past lessons yet." />
+              </>
+            );
+          })()}
+        </section>
 
-        <TabsContent value="payments">
+        {data.balance && (
+        <section className="space-y-4" data-testid="section-payments">
+          <h2 className="text-lg font-semibold">Payments</h2>
+          <p className="text-sm text-muted-foreground" data-testid="text-balance-summary">
+            Charged {money(data.balance.chargedCents)} · Paid {money(data.balance.paidCents)} ·{" "}
+            <span className={data.balance.owedCents > 0 ? "text-destructive font-medium" : "font-medium"}>
+              Owed {money(data.balance.owedCents)}
+            </span>
+          </p>
           {data.payments.length === 0 ? (
             <Card>
               <CardContent className="py-12 text-center text-muted-foreground">
@@ -688,7 +646,7 @@ export default function StudentDetailPage() {
                             </span>
                           </td>
                           <td className="px-4 py-3">
-                            <Badge variant={payment.status === "completed" ? "default" : "outline"}>
+                            <Badge variant={payment.status === "COMPLETED" ? "default" : "outline"}>
                               {payment.status || "unknown"}
                             </Badge>
                           </td>
@@ -705,8 +663,124 @@ export default function StudentDetailPage() {
               </CardContent>
             </Card>
           )}
-        </TabsContent>
-      </Tabs>
+        </section>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function StatCard({ icon: Icon, label, value, testId }: { icon: any; label: string; value: string | number; testId: string }) {
+  return (
+    <Card>
+      <CardContent className="p-4 flex items-center gap-3">
+        <Icon className="h-5 w-5 text-muted-foreground shrink-0" />
+        <div>
+          <p className="text-xs text-muted-foreground">{label}</p>
+          <p className="text-xl font-bold" data-testid={testId}>{value}</p>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function BookingsTable({
+  title,
+  rows,
+  locationMap,
+  testId,
+  empty,
+}: {
+  title: string;
+  rows: any[];
+  locationMap: Map<any, any>;
+  testId: string;
+  empty: string;
+}) {
+  return (
+    <div className="space-y-2">
+      <h3 className="text-sm font-medium text-muted-foreground">{title} ({rows.length})</h3>
+      {rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground italic">{empty}</p>
+      ) : (
+        <Card>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full" data-testid={testId}>
+                <thead>
+                  <tr className="border-b text-left text-sm text-muted-foreground">
+                    <th className="px-4 py-3 font-medium">Session</th>
+                    <th className="px-4 py-3 font-medium">Type</th>
+                    <th className="px-4 py-3 font-medium">Date & Time</th>
+                    <th className="px-4 py-3 font-medium hidden md:table-cell">Instructor</th>
+                    <th className="px-4 py-3 font-medium hidden md:table-cell">Vehicle</th>
+                    <th className="px-4 py-3 font-medium hidden lg:table-cell">Location</th>
+                    <th className="px-4 py-3 font-medium">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((booking: any) => {
+                    const session = booking.session;
+                    const loc = session ? locationMap.get(session.locationId) : null;
+                    return (
+                      <tr key={booking.id} className="border-b last:border-b-0" data-testid={`row-booking-${booking.id}`}>
+                        <td className="px-4 py-3">
+                          {session ? (
+                            <Link
+                              href={
+                                booking.packageId && booking.offeringId
+                                  ? `/admin/packages/${booking.packageId}/cohorts/${booking.offeringId}/sessions/${session.id}`
+                                  : `/admin/sessions/${session.id}`
+                              }
+                              className="text-sm font-medium hover:underline text-foreground"
+                              data-testid={`link-session-${session.id}`}
+                            >
+                              Session #{session.id}
+                            </Link>
+                          ) : (
+                            <span className="text-sm text-muted-foreground">Session #{booking.sessionId}</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          <Badge variant="outline" className="text-xs">
+                            {COMPONENT_LABELS[booking.componentType] || session?.type || "N/A"}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-3">
+                          {session ? (
+                            <div>
+                              <p className="text-sm">{formatDate(session.startAt)}</p>
+                              <p className="text-xs text-muted-foreground">
+                                {formatTime(session.startAt)} - {formatTime(session.endAt)}
+                              </p>
+                            </div>
+                          ) : (
+                            <span className="text-sm text-muted-foreground">--</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 hidden md:table-cell text-sm" data-testid={`text-booking-instructor-${booking.id}`}>
+                          {booking.instructorName || <span className="text-muted-foreground">--</span>}
+                        </td>
+                        <td className="px-4 py-3 hidden md:table-cell text-sm" data-testid={`text-booking-vehicle-${booking.id}`}>
+                          {booking.vehicleName || <span className="text-muted-foreground">--</span>}
+                        </td>
+                        <td className="px-4 py-3 hidden lg:table-cell">
+                          <span className="text-sm text-muted-foreground">{loc?.name || "--"}</span>
+                        </td>
+                        <td className="px-4 py-3">
+                          <Badge variant={getBookingBadgeVariant(booking.status)}>
+                            {bookingStatusLabels[booking.status] || booking.status}
+                          </Badge>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

@@ -355,6 +355,8 @@ export interface IStorage {
 
   getEnrollments(tenantId: number, filters?: { status?: string; search?: string }): Promise<Enrollment[]>;
   getEnrollmentById(id: number, tenantId: number): Promise<Enrollment | undefined>;
+  searchStudentEnrollments(tenantId: number, q: string, limit?: number): Promise<Enrollment[]>;
+  getStudentEnrollments(tenantId: number, key: { userId: string | null; email: string | null }): Promise<Enrollment[]>;
   createEnrollment(enrollment: InsertEnrollment): Promise<Enrollment>;
   updateEnrollment(id: number, tenantId: number, data: Partial<InsertEnrollment>): Promise<Enrollment>;
 
@@ -2790,6 +2792,45 @@ export class DatabaseStorage implements IStorage {
       );
     }
     return db.select().from(enrollments).where(and(...conditions)).orderBy(desc(enrollments.createdAt));
+  }
+
+  // STU-1: enrollments whose student or parent matches a name, email or
+  // phone fragment. Phone matching ignores punctuation.
+  async searchStudentEnrollments(tenantId: number, q: string, limit = 200): Promise<Enrollment[]> {
+    const text = q.trim().toLowerCase();
+    if (!text) return [];
+    const term = `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const digits = text.replace(/\D/g, "");
+    const matches: SQL[] = [
+      sql`LOWER(${enrollments.firstName} || ' ' || ${enrollments.lastName}) LIKE ${term}`,
+      sql`LOWER(${enrollments.lastName} || ' ' || ${enrollments.firstName}) LIKE ${term}`,
+      sql`LOWER(${enrollments.lastName} || ', ' || ${enrollments.firstName}) LIKE ${term}`,
+      sql`LOWER(${enrollments.email}) LIKE ${term}`,
+      sql`LOWER(COALESCE(${enrollments.parentName}, '')) LIKE ${term}`,
+      sql`LOWER(COALESCE(${enrollments.parentEmail}, '')) LIKE ${term}`,
+    ];
+    if (digits.length >= 4) {
+      const dterm = `%${digits}%`;
+      matches.push(sql`regexp_replace(COALESCE(${enrollments.phone}, ''), '\\D', '', 'g') LIKE ${dterm}`);
+      matches.push(sql`regexp_replace(COALESCE(${enrollments.parentPhone}, ''), '\\D', '', 'g') LIKE ${dterm}`);
+    }
+    return db.select().from(enrollments)
+      .where(and(eq(enrollments.tenantId, tenantId), or(...matches)))
+      .orderBy(desc(enrollments.createdAt))
+      .limit(limit);
+  }
+
+  // STU-1: a student's enrollments. A signed-up student also gets the guest
+  // enrollments made with their email before they had an account; a guest
+  // (no account) is keyed by email alone.
+  async getStudentEnrollments(tenantId: number, key: { userId: string | null; email: string | null }): Promise<Enrollment[]> {
+    const conds: SQL[] = [];
+    if (key.userId) conds.push(eq(enrollments.userId, key.userId));
+    if (key.email) conds.push(and(isNull(enrollments.userId), sql`LOWER(${enrollments.email}) = ${key.email.toLowerCase()}`)!);
+    if (conds.length === 0) return [];
+    return db.select().from(enrollments)
+      .where(and(eq(enrollments.tenantId, tenantId), or(...conds)))
+      .orderBy(desc(enrollments.createdAt));
   }
 
   async getEnrollmentById(id: number, tenantId: number): Promise<Enrollment | undefined> {

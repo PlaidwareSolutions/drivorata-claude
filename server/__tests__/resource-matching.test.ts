@@ -157,8 +157,10 @@ test("suggestions never offer a busy, blocked or unavailable instructor or car",
   assert.ok(slots.filter((x) => x.startAt === local("11:00").toISOString()).every((x) => x.vehicleId === car3));
   // Nothing in the afternoon: those blocks are classroom-only or at Frisco.
   assert.ok(slots.every((x) => new Date(x.startAt) < local("12:00")));
-  // Sorted by start.
-  assert.deepEqual(slots.map((x) => x.startAt), [...slots.map((x) => x.startAt)].sort());
+  // SCH-5: ranked best first by default; order=soonest is plain time order.
+  const soonest = (await suggest("admin", { ...morning, locationId: s.loc1, order: "soonest" })).body.slots;
+  assert.deepEqual(soonest.map((x: any) => x.startAt), [...soonest.map((x: any) => x.startAt)].sort());
+  assert.ok(slots.every((x, i) => i === 0 || slots[i - 1].score >= x.score), "best first");
 });
 
 test("suggestions respect the student's own lessons, remaining hours and preferences", async () => {

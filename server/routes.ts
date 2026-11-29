@@ -13,7 +13,8 @@ import {
 } from "./auth/tenant-access";
 import { expandAvailabilityWindows, formatSessionTime } from "./lib/availability";
 import { suggestSlots } from "./lib/slot-suggestions";
-import { checkDrivingDrop, checkPairJoin, loadDrivingResources, studentBusy } from "./scheduling/driving";
+import { purposeProblem } from "@shared/vehicles";
+import { checkDrivingDrop, checkPairJoin, loadDrivingResources, studentBusy, vehiclesFor } from "./scheduling/driving";
 import { locationScopeGuard, scopeFor, filterToScope, inScope, allowedLocationIds } from "./auth/location-scope";
 import { getClientIp, getRequestBaseUrl, platformBaseUrl } from "./lib/request";
 import { syncPortalHostname } from "./cloudflare/portal-hostnames";
@@ -1726,7 +1727,9 @@ export async function registerRoutes(
       if (!member || !["tenant_admin", "office_manager", "platform_admin"].includes(member.role)) {
         return res.status(403).json({ message: "Forbidden" });
       }
-      const vehicle = await storage.updateVehicle(parseInt(req.params.id), tenantId, req.body);
+      const parsed = insertVehicleSchema.partial().omit({ tenantId: true }).safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.errors });
+      const vehicle = await storage.updateVehicle(parseInt(req.params.id), tenantId, parsed.data);
       res.json(vehicle);
     } catch (error) {
       res.status(500).json({ message: "Failed to update vehicle" });
@@ -2000,6 +2003,13 @@ export async function registerRoutes(
       if (baseData.type === "DRIVE" && !baseData.vehicleId) {
         return res.status(400).json({ message: "Drive sessions require a vehicle" });
       }
+      // SCH-5: the car must be one used for this kind of session.
+      if (baseData.vehicleId) {
+        const car = await storage.getVehicle(baseData.vehicleId, tenantId);
+        if (!car) return res.status(400).json({ message: "Vehicle not found" });
+        const wrong = purposeProblem(car, baseData.type);
+        if (wrong) return res.status(409).json({ message: wrong, code: "VEHICLE_WRONG_PURPOSE" });
+      }
 
       const weeks = recurrenceWeeks && recurrenceWeeks > 1 ? Math.min(Number(recurrenceWeeks), 52) : 1;
       const occurrences: Array<{ startAt: Date; endAt: Date }> = [];
@@ -2094,6 +2104,11 @@ export async function registerRoutes(
         const vehicleId = updateData.vehicleId !== undefined ? updateData.vehicleId : existing.vehicleId;
         const startAt = updateData.startAt || existing.startAt;
         const endAt = updateData.endAt || existing.endAt;
+        if (vehicleId && (updateData.vehicleId !== undefined || updateData.type !== undefined)) {
+          const car = await storage.getVehicle(vehicleId, tenantId);
+          const wrong = car ? purposeProblem(car, updateData.type ?? existing.type) : "Vehicle not found";
+          if (wrong) return res.status(409).json({ message: wrong, code: "VEHICLE_WRONG_PURPOSE" });
+        }
         if (instructorId || vehicleId) {
           const conflict = await storage.checkSessionConflict(instructorId || null, vehicleId || null, new Date(startAt), new Date(endAt), sessionId, tenantId);
           if (conflict) {
@@ -2366,9 +2381,12 @@ export async function registerRoutes(
     to: z.coerce.date().optional(),
     durationMin: z.coerce.number().int().min(15).max(480).default(60),
     stepMin: z.coerce.number().int().refine((n) => [15, 30, 60].includes(n), "15, 30 or 60").default(15),
-    componentType: z.enum(["BTW_PRACTICE", "BTW_OBSERVATION", "ROAD_TEST"]).default("BTW_PRACTICE"),
+    componentType: z.enum(["BTW_PRACTICE", "BTW_OBSERVATION", "ROAD_TEST", "BTW_PAIR"]).default("BTW_PRACTICE"),
     instructorId: z.string().optional(),
     limit: z.coerce.number().int().min(1).max(500).default(50),
+    // SCH-5: "best" ranks the student's previous instructor and lessons next
+    // to the instructor's others first; "soonest" is plain time order.
+    order: z.enum(["best", "soonest"]).default("best"),
     days: z.string().regex(/^[0-6](,[0-6])*$/).optional(),
     earliest: HHMM.optional(),
     latest: HHMM.optional(),
@@ -2413,9 +2431,42 @@ export async function registerRoutes(
         ? { daysOfWeek: q.days?.split(",").map(Number), earliest: q.earliest, latest: q.latest }
         : enrollment?.schedulingPreferences ?? null;
 
+      // SCH-5: the instructor of the student's latest driving lesson.
+      let previousInstructorId: string | null = null;
+      if (enrollment) {
+        const mine = (await storage.getBookings(tenantId, { enrollmentId: enrollment.id }))
+          .filter((b) => b.status === "BOOKED" || b.status === "ATTENDED");
+        let latest: { at: number; instructorId: string } | null = null;
+        for (const b of mine) {
+          const sess = await storage.getScheduleSession(b.sessionId, tenantId);
+          if (!sess?.instructorId || sess.type === "CLASSROOM") continue;
+          const at = new Date(sess.startAt).getTime();
+          if (at <= now.getTime() && (!latest || at > latest.at)) latest = { at, instructorId: sess.instructorId };
+        }
+        previousInstructorId = latest?.instructorId ?? null;
+      }
+
+      // SCH-5: fill the free seat of an existing pair lesson before opening a new one.
+      const pairSeats: Array<{ sessionId: number; startAt: string; endAt: string; instructorId: string | null; instructorName: string | null; vehicleId: number | null }> = [];
+      if (q.componentType === "BTW_PAIR") {
+        for (const sess of sessions) {
+          if (sess.type !== "BTW_PAIR" || sess.status !== "SCHEDULED" || sess.locationId !== locationId) continue;
+          if (new Date(sess.startAt) < now || new Date(sess.startAt) < from) continue;
+          if ((sess.bookedCount ?? 0) >= (sess.capacity ?? 2)) continue;
+          if (enrollment && !(await checkPairJoin({ tenantId, sessionId: sess.id, enrollmentId: enrollment.id })).ok) continue;
+          pairSeats.push({
+            sessionId: sess.id, startAt: new Date(sess.startAt).toISOString(), endAt: new Date(sess.endAt).toISOString(),
+            instructorId: sess.instructorId, instructorName: sess.instructorId ? instructors.find((i) => i.id === sess.instructorId)?.name ?? null : null,
+            vehicleId: sess.vehicleId,
+          });
+        }
+        pairSeats.sort((a, b) => a.startAt.localeCompare(b.startAt));
+      }
+
       const slots = suggestSlots({
         from, to, durationMin: q.durationMin, stepMin: q.stepMin, limit: q.limit, notBefore: now,
-        instructors, vehicles: vehicleList, studentBusy: busyStudent, preferences, timeZone,
+        instructors, vehicles: vehiclesFor(vehicleList, q.componentType), studentBusy: busyStudent, preferences, timeZone,
+        preferInstructorId: previousInstructorId, order: q.order,
       });
       res.json({
         locationId,
@@ -2424,6 +2475,8 @@ export async function registerRoutes(
         componentType: q.componentType,
         remainingHours,
         preferences,
+        previousInstructorId,
+        pairSeats,
         slots,
       });
     } catch (err) {

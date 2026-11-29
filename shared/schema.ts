@@ -933,10 +933,17 @@ export const vehicles = pgTable("vehicles", {
   color: varchar("color"),
   status: vehicleStatusEnum("status").notNull().default("ACTIVE"),
   notes: text("notes"),
+  // SCH-5: LESSON, PAIR, ROAD_TEST (shared/vehicles.ts); all by default.
+  purposes: jsonb("purposes").$type<string[]>().notNull().default(sql`'["LESSON","PAIR","ROAD_TEST"]'::jsonb`),
+  // SCH-5: minutes kept free before and after each session (cleaning, travel).
+  bufferMinutes: integer("buffer_minutes").notNull().default(0),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
-export const insertVehicleSchema = createInsertSchema(vehicles).omit({
+export const insertVehicleSchema = createInsertSchema(vehicles, {
+  purposes: z.array(z.enum(["LESSON", "PAIR", "ROAD_TEST"])).min(1, "Pick at least one use").optional(),
+  bufferMinutes: z.number().int().min(0).max(240).optional(),
+}).omit({
   id: true,
   createdAt: true,
 });

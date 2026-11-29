@@ -7,7 +7,7 @@ import { feesBlock, chargeLateChange, isLateChange } from "../lib/fees";
 import { roadTestBlock } from "../lib/road-test";
 import { fitsPreferences } from "../lib/slot-suggestions";
 import type { TimeWindow } from "../lib/availability";
-import { checkDrivingDrop, checkPairJoin, loadDrivingResources, studentBusy } from "../scheduling/driving";
+import { checkDrivingDrop, checkPairJoin, loadDrivingResources, studentBusy, vehiclesFor } from "../scheduling/driving";
 
 // SCH-4: the school publishes driving slots; students book them.
 //
@@ -50,6 +50,10 @@ export async function publishSlots(tenantId: number, r: PublishRequest): Promise
   if (to.getTime() - from.getTime() > MAX_PUBLISH_DAYS * 86400000) throw new SlotError(400, `Publish at most ${MAX_PUBLISH_DAYS} days at a time.`);
 
   const res = await loadDrivingResources(tenantId, r.locationId, from, to);
+  // SCH-5: no point publishing road tests when no car here is used for them.
+  if (vehiclesFor(res.vehicles, r.componentType).length === 0) {
+    throw new SlotError(400, r.componentType === "ROAD_TEST" ? "No active car at this location is used for road tests." : "No active car at this location is used for this kind of lesson.", "NO_VEHICLE");
+  }
   const chosen = res.instructors.filter((i) => !r.instructorIds?.length || r.instructorIds.includes(i.id));
   if (chosen.length === 0) throw new SlotError(400, "None of those instructors teach driving at this location.");
   const existing = await db.select().from(publishedSlots).where(and(
@@ -197,7 +201,7 @@ export async function studentSlots(tenantId: number, enrollment: Enrollment, opt
     if (r.status === "OPEN") {
       // Still free: the instructor has nothing else then, and a car is free.
       if (overlaps(inst.busy, r.startAt, r.endAt)) continue;
-      if (!res.vehicles.some((v) => !overlaps(v.busy, r.startAt, r.endAt))) continue;
+      if (!vehiclesFor(res.vehicles, type).some((v) => !overlaps(v.busy, r.startAt, r.endAt))) continue;
       out.push({ id: r.id, kind: "SLOT", componentType: type, startAt: r.startAt.toISOString(), endAt: r.endAt.toISOString(), hours, instructorId: r.instructorId, instructorName: inst.name, locationId: r.locationId, sessionId: null });
     } else if (type === "BTW_PAIR" && r.sessionId) {
       const session = res.sessions.find((s) => s.id === r.sessionId);
@@ -207,6 +211,8 @@ export async function studentSlots(tenantId: number, enrollment: Enrollment, opt
       out.push({ id: r.id, kind: "PAIR_SEAT", componentType: type, startAt: r.startAt.toISOString(), endAt: r.endAt.toISOString(), hours, instructorId: r.instructorId, instructorName: inst.name, locationId: r.locationId, sessionId: session.id });
     }
   }
+  // SCH-5: free seats in pair lessons first, so pairs fill before new ones open.
+  out.sort((a, b) => Number(b.kind === "PAIR_SEAT") - Number(a.kind === "PAIR_SEAT") || a.startAt.localeCompare(b.startAt));
   return { ...base, slots: out };
 }
 

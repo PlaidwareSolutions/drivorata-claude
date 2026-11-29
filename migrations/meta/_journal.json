@@ -127,6 +127,13 @@
       "when": 1795935887094,
       "tag": "0017_enrollment_add_ons",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795936815713,
+      "tag": "0018_vehicle_purposes",
+      "breakpoints": true
     }
   ]
 }

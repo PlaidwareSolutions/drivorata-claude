@@ -46,6 +46,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Car, Plus, Pencil, Trash2, MapPin, Wrench, XCircle } from "lucide-react";
 import { useState, useEffect } from "react";
+import { VEHICLE_PURPOSES, VEHICLE_PURPOSE_LABELS, type VehiclePurpose } from "@shared/vehicles";
 import { useLocation, useSearch } from "wouter";
 import type { Vehicle, Location } from "@shared/schema";
 import { useLocationFilter } from "@/lib/location-filter-context";
@@ -62,6 +63,9 @@ const vehicleSchema = z.object({
   locationId: z.union([z.coerce.number().int(), z.literal(""), z.nan()]).optional(),
   status: z.enum(["ACTIVE", "MAINTENANCE", "INACTIVE"]).default("ACTIVE"),
   notes: z.string().optional().or(z.literal("")),
+  // SCH-5
+  purposes: z.array(z.enum(["LESSON", "PAIR", "ROAD_TEST"])).min(1, "Pick at least one use"),
+  bufferMinutes: z.coerce.number().int().min(0, "0 or more").max(240, "At most 240"),
 });
 
 type VehicleFormValues = z.infer<typeof vehicleSchema>;
@@ -76,6 +80,8 @@ const defaultFormValues: VehicleFormValues = {
   locationId: "",
   status: "ACTIVE",
   notes: "",
+  purposes: ["LESSON", "PAIR", "ROAD_TEST"],
+  bufferMinutes: 0,
 };
 
 function VehicleFormFields({ form, locations }: { form: ReturnType<typeof useForm<VehicleFormValues>>; locations: Location[] }) {
@@ -215,6 +221,43 @@ function VehicleFormFields({ form, locations }: { form: ReturnType<typeof useFor
       />
       <FormField
         control={form.control}
+        name="purposes"
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>Used for</FormLabel>
+            <div className="flex flex-wrap gap-4">
+              {VEHICLE_PURPOSES.map((p) => (
+                <label key={p} className="flex items-center gap-1.5 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={field.value?.includes(p) ?? false}
+                    onChange={(e) => field.onChange(e.target.checked ? [...(field.value ?? []), p] : (field.value ?? []).filter((x: string) => x !== p))}
+                    data-testid={`checkbox-vehicle-purpose-${p}`}
+                  />
+                  {VEHICLE_PURPOSE_LABELS[p]}
+                </label>
+              ))}
+            </div>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+      <FormField
+        control={form.control}
+        name="bufferMinutes"
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>Buffer between sessions (minutes)</FormLabel>
+            <FormControl>
+              <Input type="number" min={0} max={240} step={5} {...field} data-testid="input-vehicle-buffer" />
+            </FormControl>
+            <p className="text-xs text-muted-foreground">Kept free before and after each lesson, for cleaning or travel.</p>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+      <FormField
+        control={form.control}
         name="notes"
         render={({ field }) => (
           <FormItem>
@@ -294,6 +337,8 @@ export default function VehiclesPage() {
         locationId: editingVehicle.locationId ?? "",
         status: editingVehicle.status ?? "ACTIVE",
         notes: editingVehicle.notes ?? "",
+        purposes: (editingVehicle.purposes?.length ? editingVehicle.purposes : ["LESSON", "PAIR", "ROAD_TEST"]) as VehicleFormValues["purposes"],
+        bufferMinutes: editingVehicle.bufferMinutes ?? 0,
       });
     }
   }, [editingVehicle, editForm]);
@@ -604,6 +649,10 @@ export default function VehiclesPage() {
                     <MapPin className="h-3 w-3 shrink-0" /> {getLocationName(v.locationId)}
                   </p>
                 )}
+                <p className="text-sm text-muted-foreground" data-testid={`text-purposes-${v.id}`}>
+                  {(v.purposes?.length ? v.purposes : VEHICLE_PURPOSES).map((p) => VEHICLE_PURPOSE_LABELS[p as VehiclePurpose] ?? p).join(", ")}
+                  {(v.bufferMinutes ?? 0) > 0 ? ` · ${v.bufferMinutes} min buffer` : ""}
+                </p>
                 {v.notes && (
                   <p className="text-sm text-muted-foreground" data-testid={`text-notes-${v.id}`}>
                     {v.notes}

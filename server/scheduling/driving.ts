@@ -10,6 +10,7 @@ import { expandAvailabilityWindows, type TimeWindow, type TimeZoneResolver } fro
 import type { InstructorCandidate, VehicleCandidate } from "../lib/slot-suggestions";
 import { feesBlock } from "../lib/fees";
 import { roadTestBlock } from "../lib/road-test";
+import { purposeProblem, vehicleFits } from "@shared/vehicles";
 
 export type DrivingComponent = "BTW_PRACTICE" | "BTW_OBSERVATION" | "ROAD_TEST" | "BTW_PAIR";
 
@@ -41,10 +42,15 @@ export async function loadDrivingResources(
   opts: { instructorId?: string; excludeSessionId?: number } = {},
 ): Promise<DrivingResources> {
   const tzFor = await storage.getTimeZoneResolver(tenantId);
+  const cars = (await storage.getVehicles(tenantId))
+    .filter((v) => v.status === "ACTIVE" && (v.locationId == null || v.locationId === locationId));
+  // SCH-5: a car's sessions just outside the range still count through its buffer.
+  const maxBuf = Math.max(0, ...cars.map((v) => v.bufferMinutes ?? 0)) * 60000;
   // Sessions starting up to a day before `from` can still overlap it.
-  const sessions = (await storage.getScheduleSessions(tenantId, { from: new Date(from.getTime() - 86400000), to }))
+  const nearby = (await storage.getScheduleSessions(tenantId, { from: new Date(from.getTime() - 86400000 - maxBuf), to: new Date(to.getTime() + maxBuf) }))
     .filter((x) => x.status !== "CANCELLED" && x.id !== opts.excludeSessionId
-      && new Date(x.startAt) < to && new Date(x.endAt) > from);
+      && new Date(x.startAt) < new Date(to.getTime() + maxBuf) && new Date(x.endAt) > new Date(from.getTime() - maxBuf));
+  const sessions = nearby.filter((x) => new Date(x.startAt) < to && new Date(x.endAt) > from);
 
   const members = await storage.getTenantMembers(tenantId);
   const memberName = (userId: string | null | undefined) => {
@@ -73,32 +79,54 @@ export async function loadDrivingResources(
       && (a.type === "DRIVE" || a.type === "BOTH"));
     if (blocks.length === 0) continue;
     const off = timeOff.filter((t) => t.instructorId === id).map((t) => win(t.startAt, t.endAt));
+    const lessons = sessions.filter((x) => x.instructorId === id).map((x) => win(x.startAt, x.endAt));
     instructors.push({
       id,
       name: memberName(id) || id,
       windows: expandAvailabilityWindows(blocks, from, to, tzFor),
       timeOff: off,
-      busy: [...sessions.filter((x) => x.instructorId === id).map((x) => win(x.startAt, x.endAt)), ...off],
+      lessons,
+      busy: [...lessons, ...off],
     });
   }
   instructors.sort((a, b) => a.name.localeCompare(b.name));
 
   // Active cars at this location (cars with no location can go anywhere),
-  // this location's own cars first.
+  // this location's own cars first. SCH-5: each session keeps the car busy
+  // for its buffer before and after, and `purposes` says what it's used for
+  // (see vehiclesFor).
   const blocks = await storage.getVehicleBlocks(tenantId, { from, to });
-  const vehicles: VehicleCandidate[] = (await storage.getVehicles(tenantId))
-    .filter((v) => v.status === "ACTIVE" && (v.locationId == null || v.locationId === locationId))
-    .sort((a, b) => Number(b.locationId === locationId) - Number(a.locationId === locationId) || a.id - b.id)
-    .map((v) => ({
-      id: v.id,
-      name: v.name,
-      busy: [
-        ...sessions.filter((x) => x.vehicleId === v.id).map((x) => win(x.startAt, x.endAt)),
-        ...blocks.filter((b) => b.vehicleId === v.id).map((b) => win(b.startAt, b.endAt)),
-      ],
-    }));
+  const vehicles: VehicleCandidate[] = cars
+    .sort((a, b) => Number(b.locationId === locationId) - Number(a.locationId === locationId)
+      || a.id - b.id)
+    .map((v) => {
+      const buf = (v.bufferMinutes ?? 0) * 60000;
+      return {
+        id: v.id,
+        name: v.name,
+        purposes: v.purposes ?? null,
+        bufferMinutes: v.bufferMinutes ?? 0,
+        busy: [
+          ...nearby.filter((x) => x.vehicleId === v.id)
+            .map((x) => win(new Date(new Date(x.startAt).getTime() - buf), new Date(new Date(x.endAt).getTime() + buf))),
+          ...blocks.filter((b) => b.vehicleId === v.id).map((b) => win(b.startAt, b.endAt)),
+        ],
+      };
+    });
 
   return { timeZone: tzFor(locationId), tzFor, sessions, instructors, vehicles, memberName };
+}
+
+/**
+ * SCH-5: the cars that may take this kind of lesson. For a lesson, cars that
+ * also do road tests go after the others, so road-test cars stay free when
+ * another car will do.
+ */
+export function vehiclesFor(vehicles: VehicleCandidate[], componentType: string): VehicleCandidate[] {
+  const fit = vehicles.filter((v) => vehicleFits(v, componentType));
+  if (componentType === "ROAD_TEST") return fit;
+  const keepsRoadTests = (v: VehicleCandidate) => Number(!!v.purposes?.includes("ROAD_TEST"));
+  return fit.map((v, i) => ({ v, i })).sort((a, b) => keepsRoadTests(a.v) - keepsRoadTests(b.v) || a.i - b.i).map((x) => x.v);
 }
 
 /** Lessons the enrollment is already booked into (to avoid double-booking the student). */
@@ -116,6 +144,7 @@ export type DropProblemCode =
   | "INSTRUCTOR_TIME_OFF"
   | "OUTSIDE_AVAILABILITY"
   | "VEHICLE_BUSY"
+  | "VEHICLE_WRONG_PURPOSE"
   | "VEHICLE_UNAVAILABLE"
   | "NO_VEHICLE"
   | "STUDENT_BUSY"
@@ -178,20 +207,24 @@ export async function checkDrivingDrop(params: {
     }
   }
 
-  // Car: the requested one if it's usable, else the first free one.
-  const free = res.vehicles.filter((v) => !overlaps(v.busy, startAt, endAt));
+  // Car: the requested one if it's usable, else the first free one that's
+  // used for this kind of lesson (SCH-5).
+  const free = vehiclesFor(res.vehicles, params.componentType).filter((v) => !overlaps(v.busy, startAt, endAt));
   let vehicle = free[0] ?? null;
   if (params.vehicleId) {
     const asked = res.vehicles.find((v) => v.id === params.vehicleId);
+    const wrong = asked ? purposeProblem(asked, params.componentType) : null;
     if (!asked) {
       problems.push({ code: "VEHICLE_UNAVAILABLE", message: "That car isn't active at this location." });
+    } else if (wrong) {
+      problems.push({ code: "VEHICLE_WRONG_PURPOSE", message: wrong });
     } else if (overlaps(asked.busy, startAt, endAt)) {
       problems.push({ code: "VEHICLE_BUSY", message: `${asked.name} is in use or blocked then.` });
     } else {
       vehicle = asked;
     }
   } else if (!vehicle) {
-    problems.push({ code: "NO_VEHICLE", message: "No car is free at that time." });
+    problems.push({ code: "NO_VEHICLE", message: params.componentType === "ROAD_TEST" ? "No road-test car is free at that time." : "No car is free at that time." });
   }
 
   if (params.enrollmentId) {

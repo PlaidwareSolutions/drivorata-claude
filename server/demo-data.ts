@@ -10,6 +10,7 @@ import {
   instructorAvailability,
   scheduleSessions,
   enrollments,
+  students,
   payments,
   creditLedger,
   bookings,
@@ -17,6 +18,7 @@ import {
   promotions,
 } from "@shared/schema";
 import { eq, and, inArray, sql } from "drizzle-orm";
+import { ensureStudent } from "./lib/students";
 
 function daysFromNow(days: number): Date {
   const d = new Date();
@@ -447,9 +449,14 @@ export async function applyDemoData(tenantId: number): Promise<void> {
   const insertedEnrollments: any[] = [];
   for (const ed of enrollmentDefs) {
     const createdAt = daysFromNow(-ed.daysAgo);
+    const studentId = await ensureStudent(tenantId, {
+      firstName: ed.student.firstName!, lastName: ed.student.lastName!,
+      email: ed.student.email!, userId: ed.student.id,
+    });
     const [enr] = await db.insert(enrollments).values({
       tenantId,
       userId: ed.student.id,
+      studentId,
       packageId: ed.pkg.id,
       locationId: ed.locId,
       firstName: ed.student.firstName!,
@@ -636,6 +643,7 @@ export async function purgePreviewData(tenantId: number): Promise<void> {
     await tx.delete(creditLedger).where(eq(creditLedger.tenantId, tenantId));
     await tx.delete(payments).where(eq(payments.tenantId, tenantId));
     await tx.delete(enrollments).where(eq(enrollments.tenantId, tenantId));
+    await tx.delete(students).where(eq(students.tenantId, tenantId));
     await tx.delete(scheduleSessions).where(eq(scheduleSessions.tenantId, tenantId));
     await tx.delete(instructorAvailability).where(eq(instructorAvailability.tenantId, tenantId));
     await tx.delete(vehicles).where(eq(vehicles.tenantId, tenantId));

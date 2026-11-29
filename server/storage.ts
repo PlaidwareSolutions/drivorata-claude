@@ -148,7 +148,7 @@ import {
 import { db } from "./db";
 import { generateReference } from "./payments/checkout-reference";
 import { PAYMENT_SECRET_COLUMNS, decryptSecret, encryptSecret, isEncrypted, mapSecrets, secretsKeyConfigured } from "./lib/secrets";
-import { eq, and, or, ilike, inArray, isNotNull, isNull, sql, desc, lt, count, type SQL } from "drizzle-orm";
+import { eq, and, or, ilike, inArray, isNotNull, isNull, ne, sql, desc, lt, count, type SQL } from "drizzle-orm";
 import {
   CartCheckoutError,
   CartCheckoutErrorCode,
@@ -735,7 +735,12 @@ export class DatabaseStorage implements IStorage {
     const members = await db
       .select()
       .from(tenantMembers)
-      .where(and(eq(tenantMembers.tenantId, tenantId), eq(tenantMembers.userId, userId)));
+      .where(and(
+        eq(tenantMembers.tenantId, tenantId),
+        eq(tenantMembers.userId, userId),
+        // A disabled membership grants nothing (SEC-1).
+        ne(tenantMembers.status, "DISABLED"),
+      ));
     if (members.length === 0) return undefined;
     if (members.length === 1) return members[0];
     return members.sort((a, b) => getRolePriority(a.role) - getRolePriority(b.role))[0];

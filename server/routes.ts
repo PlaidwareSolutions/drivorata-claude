@@ -91,6 +91,7 @@ import { handleInboundEmailWebhook } from "./inbound-email-webhook";
 import { activateEnrollment, activateCart, confirmEnrollmentManually, approveEnrollment } from "./payments/activation-service";
 import { sendEnrollmentReceived, sendEnrollmentReceivedForCart, sendPaymentReceived, fireAndForget, TEMPLATE_DEFS, type EnrollmentEmailKey } from "./enrollment-emails";
 import { classDateLines, loadEnrollmentContext } from "./enrollment-context";
+import { groupStudents, parseStudentKey } from "./lib/student-key";
 import { sendAdminEnrollmentNotification, sendCheckoutOwnerNotification } from "./admin-enrollment-notifications";
 import { sendAdminContactNotification, sendContactConfirmationToSender, sendContactReplyEmail } from "./contact-message-notifications";
 import { getEffectiveSender } from "./email-service";
@@ -2565,6 +2566,26 @@ export async function registerRoutes(
 
   // ===== Student Detail (admin view) =====
 
+  // STU-1: header search. Name, email, phone or parent name; one row per
+  // student (account or guest), location-scoped.
+  app.get("/api/tenants/:tenantId/students/search", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
+      const q = String(req.query.q ?? "").trim().slice(0, 100);
+      if (q.length < 2) return res.json({ results: [] });
+      const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? "10")) || 10, 1), 50);
+      const scope = await scopeFor(req, tenantId);
+      const rows = filterToScope(scope, await storage.searchStudentEnrollments(tenantId, q));
+      res.json({ results: groupStudents(rows, limit) });
+    } catch (error) {
+      console.error("Failed to search students:", error);
+      res.status(500).json({ message: "Failed to search students" });
+    }
+  });
+
+  // STU-1: the one-screen profile. `:userId` is a user id, or
+  // "email:<address>" for a guest-checkout student without an account.
   app.get("/api/tenants/:tenantId/students/:userId/detail", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
@@ -2572,23 +2593,34 @@ export async function registerRoutes(
       if (!access) return;
       const moneyHidden = access.isInstructorOnly;
 
-      const targetUserId = req.params.userId;
-
-      const allEnrollments = await storage.getEnrollments(tenantId, {});
+      const key = parseStudentKey(String(req.params.userId));
+      const targetUserId = key.userId;
+      const account = targetUserId ? await storage.getUser(targetUserId) : undefined;
+      // An account also owns guest enrollments made with its email.
+      const ownedEnrollments = await storage.getStudentEnrollments(tenantId, {
+        userId: targetUserId,
+        email: key.email ?? account?.email ?? null,
+      });
       const scope = await scopeFor(req, tenantId);
-      const ownedEnrollments = allEnrollments.filter(e => e.userId === targetUserId);
       // SEC-4: a location-scoped staff member sees only in-scope enrollments.
       const studentEnrollments = filterToScope(scope, ownedEnrollments);
       if (ownedEnrollments.length > 0 && studentEnrollments.length === 0) {
         return res.status(404).json({ message: "Student not found" });
       }
+      const enrollmentIds = new Set(studentEnrollments.map((e) => e.id));
 
       const sessions = await storage.getScheduleSessions(tenantId, {});
       const sessionMap = new Map(sessions.map(s => [s.id, s]));
 
+      // Bookings on the student's account or on any of their enrollments.
+      const bookingRows = new Map<number, Awaited<ReturnType<typeof storage.getBookings>>[number]>();
+      if (targetUserId) for (const b of await storage.getBookings(tenantId, { userId: targetUserId })) bookingRows.set(b.id, b);
+      for (const id of Array.from(enrollmentIds)) {
+        for (const b of await storage.getBookings(tenantId, { enrollmentId: id })) bookingRows.set(b.id, b);
+      }
       const studentBookings = filterToScope(
         scope,
-        await storage.getBookings(tenantId, { userId: targetUserId }),
+        Array.from(bookingRows.values()),
         b => sessionMap.get(b.sessionId)?.locationId,
       );
 
@@ -2598,20 +2630,65 @@ export async function registerRoutes(
         if (!teachesStudent) return res.status(403).json({ message: "Forbidden" });
       }
 
-      const enrichedBookings = studentBookings.map(b => ({
-        ...b,
-        session: sessionMap.get(b.sessionId) || null,
-      }));
+      const [members, vehicleList] = await Promise.all([storage.getTenantMembers(tenantId), storage.getVehicles(tenantId)]);
+      const personName = (userId: string | null | undefined) => {
+        if (!userId) return null;
+        const m = members.find((x) => x.userId === userId && x.role === "instructor") || members.find((x) => x.userId === userId);
+        if (!m) return null;
+        return [m.firstName || m.user?.firstName, m.lastName || m.user?.lastName].filter(Boolean).join(" ") || m.user?.email || null;
+      };
+      const vehicleName = new Map(vehicleList.map((v) => [v.id, v.name]));
+
+      const enrichedBookings = studentBookings.map(b => {
+        const session = sessionMap.get(b.sessionId) || null;
+        return {
+          ...b,
+          session,
+          instructorName: personName(session?.instructorId),
+          vehicleName: session?.vehicleId ? vehicleName.get(session.vehicleId) ?? null : null,
+        };
+      }).sort((a, b) => new Date(b.session?.startAt ?? b.createdAt ?? 0).getTime() - new Date(a.session?.startAt ?? a.createdAt ?? 0).getTime());
 
       const creditEntries: Record<number, any[]> = {};
       for (const enrollment of studentEnrollments) {
         creditEntries[enrollment.id] = await storage.getCreditsByEnrollment(enrollment.id, tenantId);
       }
 
-      const payments: any[] = [];
+      // Cart purchases keep their payment on the cart; one payment can cover
+      // several of the student's enrollments, so dedupe by id.
+      const paymentRows = new Map<number, any>();
+      const emails: Record<number, any[]> = {};
       for (const enrollment of studentEnrollments) {
-        const ep = await storage.getPaymentsByEnrollment(enrollment.id, tenantId);
-        payments.push(...ep.map(p => ({ ...p, enrollmentId: enrollment.id })));
+        const ctx = await loadEnrollmentContext(enrollment.id, tenantId);
+        const ep = ctx?.payments.length ? ctx.payments : await storage.getPaymentsByEnrollment(enrollment.id, tenantId);
+        for (const p of ep) if (!paymentRows.has(p.id)) paymentRows.set(p.id, { ...p, enrollmentId: p.enrollmentId ?? enrollment.id });
+        if (!moneyHidden) {
+          const list = await storage.listEmailsForEnrollment(tenantId, enrollment.id, ep.map((p) => p.id));
+          emails[enrollment.id] = list.map((e) => ({
+            id: e.id, kind: e.kind, recipientEmail: e.recipientEmail, subject: e.subject, status: e.status,
+            errorMsg: e.errorMsg, deliveryStatus: e.deliveryStatus, deliveryUpdatedAt: e.deliveryUpdatedAt,
+            providerMessageId: e.providerMessageId, sentAt: e.sentAt, createdAt: e.createdAt,
+          }));
+        }
+      }
+      const payments = Array.from(paymentRows.values());
+
+      // Balance owed: what live enrollments cost, less completed payments.
+      const LIVE = new Set(["pending", "pending_payment", "awaiting_approval", "confirmed", "active", "in_progress", "completed"]);
+      const chargedCents = studentEnrollments
+        .filter((e) => LIVE.has(e.status))
+        .reduce((sum, e) => sum + (e.priceSnapshotCents ?? 0), 0);
+      const paidCents = payments
+        .filter((p) => p.status === "COMPLETED")
+        .reduce((sum, p) => sum + (p.amountCents ?? 0), 0);
+
+      const now = Date.now();
+      const attendance = { upcoming: 0, attended: 0, noShow: 0, cancelled: 0 };
+      for (const b of enrichedBookings) {
+        if (b.status === "ATTENDED") attendance.attended++;
+        else if (b.status === "NO_SHOW") attendance.noShow++;
+        else if (b.status === "CANCELLED") attendance.cancelled++;
+        else if (b.status === "BOOKED" && b.session && new Date(b.session.startAt).getTime() >= now) attendance.upcoming++;
       }
 
       const packages = await storage.getPackages(tenantId);
@@ -2641,12 +2718,28 @@ export async function registerRoutes(
         progress[enrollment.id] = { credits: { classroom, drive }, components: outstanding.components };
       }
 
+      // Permit and licence live on the student's membership row.
+      const membership = targetUserId
+        ? members.find((m) => m.userId === targetUserId && m.role === "student") || members.find((m) => m.userId === targetUserId)
+        : undefined;
+
       res.json({
+        studentKey: targetUserId ?? (key.email ? `email:${key.email}` : null),
+        hasAccount: !!account,
+        licence: membership ? {
+          permitNumber: membership.permitNumber ?? null,
+          permitExpiry: membership.permitExpiry ?? null,
+          licenseNumber: membership.licenseNumber ?? null,
+          licenseExpiry: membership.licenseExpiry ?? null,
+        } : null,
         progress,
+        attendance,
+        balance: moneyHidden ? null : { chargedCents, paidCents, owedCents: Math.max(0, chargedCents - paidCents) },
         enrollments: moneyHidden ? studentEnrollments.map(e => stripEnrollmentMoney(e)) : studentEnrollments,
         bookings: bookingsWithCohort,
         creditLedger: creditEntries,
         payments: moneyHidden ? [] : payments,
+        emails,
         packages: moneyHidden ? packages.map(p => stripPackageMoney(p)) : packages,
         locations,
       });

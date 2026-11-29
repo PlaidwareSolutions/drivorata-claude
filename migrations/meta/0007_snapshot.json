@@ -1,5 +1,5 @@
 {
-  "id": "2dd1d96f-24cc-4ae9-a9ee-1d6121083c3f",
+  "id": "89734560-6c38-4bf8-937b-2a7605f4a013",
   "prevId": "ea2ec83a-7dee-4c63-84c0-a73320623a44",
   "version": "7",
   "dialect": "postgresql",
@@ -1765,18 +1765,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "approved_at": {
-          "name": "approved_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "approved_by_user_id": {
-          "name": "approved_by_user_id",
-          "type": "varchar",
-          "primaryKey": false,
-          "notNull": false
-        },
         "confirmation_email_sent_at": {
           "name": "confirmation_email_sent_at",
           "type": "timestamp",
@@ -2088,6 +2076,14 @@
           "notNull": true,
           "default": "'BOTH'"
         },
+        "status": {
+          "name": "status",
+          "type": "availability_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'ACTIVE'"
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp",
@@ -2135,6 +2131,131 @@
             "id"
           ],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.instructor_time_off": {
+      "name": "instructor_time_off",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "serial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "instructor_id": {
+          "name": "instructor_id",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "start_at": {
+          "name": "start_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "end_at": {
+          "name": "end_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "availability_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'ACTIVE'"
+        },
+        "created_by_user_id": {
+          "name": "created_by_user_id",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "time_off_instructor_start": {
+          "name": "time_off_instructor_start",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "instructor_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "start_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "instructor_time_off_tenant_id_tenants_id_fk": {
+          "name": "instructor_time_off_tenant_id_tenants_id_fk",
+          "tableFrom": "instructor_time_off",
+          "tableTo": "tenants",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "instructor_time_off_instructor_id_users_id_fk": {
+          "name": "instructor_time_off_instructor_id_users_id_fk",
+          "tableFrom": "instructor_time_off",
+          "tableTo": "users",
+          "columnsFrom": [
+            "instructor_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -6375,8 +6496,8 @@
           "notNull": false,
           "default": 24
         },
-        "require_enrollment_approval": {
-          "name": "require_enrollment_approval",
+        "instructor_changes_need_approval": {
+          "name": "instructor_changes_need_approval",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -6968,6 +7089,14 @@
         "inactive"
       ]
     },
+    "public.availability_status": {
+      "name": "availability_status",
+      "schema": "public",
+      "values": [
+        "ACTIVE",
+        "PENDING"
+      ]
+    },
     "public.availability_type": {
       "name": "availability_type",
       "schema": "public",
@@ -7059,8 +7188,7 @@
         "pending_payment",
         "active",
         "expired",
-        "refunded",
-        "awaiting_approval"
+        "refunded"
       ]
     },
     "public.faq_category": {

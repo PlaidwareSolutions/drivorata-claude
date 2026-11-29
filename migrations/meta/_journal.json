@@ -71,6 +71,13 @@
       "when": 1795921654706,
       "tag": "0009_vehicle_blocks",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795922709469,
+      "tag": "0010_package_lesson_duration",
+      "breakpoints": true
     }
   ]
 }

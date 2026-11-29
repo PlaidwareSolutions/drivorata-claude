@@ -3912,6 +3912,21 @@ export class DatabaseStorage implements IStorage {
         eq(bookings.status, "BOOKED"),
       ));
 
+      const oldHours = Math.max(1, Math.ceil((new Date(original.endAt).getTime() - new Date(original.startAt).getTime()) / 3600000));
+      const newHours = Math.max(1, Math.ceil((params.newEndAt.getTime() - params.newStartAt.getTime()) / 3600000));
+      const hoursDelta = newHours - oldHours;
+      // SCH-1: a longer lesson (drag to resize) needs the extra hours.
+      if (hoursDelta > 0) {
+        for (const b of activeBookings) {
+          if (!b.creditType || !b.creditAmount || b.creditAmount <= 0) continue;
+          const [row] = await tx.select({ total: sql<number>`coalesce(sum(${creditLedger.delta}), 0)::int` }).from(creditLedger)
+            .where(and(eq(creditLedger.enrollmentId, b.enrollmentId), eq(creditLedger.type, b.creditType as any)));
+          if ((row?.total ?? 0) < hoursDelta) {
+            return { ok: false, reason: `Not enough hours: needs ${hoursDelta}h more, ${row?.total ?? 0}h left.` };
+          }
+        }
+      }
+
       const [newSession] = await tx.insert(scheduleSessions).values({
         tenantId: params.tenantId,
         instructorId,
@@ -3929,21 +3944,6 @@ export class DatabaseStorage implements IStorage {
         enrollmentId: original.enrollmentId,
         rescheduledFromSessionId: original.id,
       }).returning();
-
-      const oldHours = Math.max(1, Math.ceil((new Date(original.endAt).getTime() - new Date(original.startAt).getTime()) / 3600000));
-      const newHours = Math.max(1, Math.ceil((params.newEndAt.getTime() - params.newStartAt.getTime()) / 3600000));
-      const hoursDelta = newHours - oldHours;
-      // SCH-1: a longer lesson (drag to resize) needs the extra hours.
-      if (hoursDelta > 0) {
-        for (const b of activeBookings) {
-          if (!b.creditType || !b.creditAmount || b.creditAmount <= 0) continue;
-          const [row] = await tx.select({ total: sql<number>`coalesce(sum(${creditLedger.delta}), 0)::int` }).from(creditLedger)
-            .where(and(eq(creditLedger.enrollmentId, b.enrollmentId), eq(creditLedger.type, b.creditType as any)));
-          if ((row?.total ?? 0) < hoursDelta) {
-            return { ok: false, reason: `Not enough hours: needs ${hoursDelta}h more, ${row?.total ?? 0}h left.` };
-          }
-        }
-      }
 
       for (const b of activeBookings) {
         const updates: any = { sessionId: newSession.id };

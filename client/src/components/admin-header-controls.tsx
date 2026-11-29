@@ -13,6 +13,7 @@ import { useLocation } from "wouter";
 const LOCATION_FILTER_ROUTES: Array<string | RegExp> = [
   /^\/admin\/?$/,
   /^\/admin\/calendar(\/.*)?$/,
+  /^\/admin\/driving(\/.*)?$/,
   /^\/admin\/enrollments(\/.*)?$/,
   /^\/admin\/vehicles(\/.*)?$/,
   /^\/admin\/my-sessions(\/.*)?$/,

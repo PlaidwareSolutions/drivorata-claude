@@ -260,6 +260,7 @@ export default function PackageDetailPage() {
           : [],
         classroomHoursRequired: pkg.classroomHoursRequired ?? 0,
         driveHoursRequired: pkg.driveHoursRequired ?? 0,
+        lessonDurationMinutes: pkg.lessonDurationMinutes ?? null,
         requiresPermit: pkg.requiresPermit ?? false,
         ageMin: pkg.ageMin ?? null,
         ageMax: pkg.ageMax ?? null,

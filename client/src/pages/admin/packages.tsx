@@ -71,6 +71,11 @@ const packageSchema = z.object({
   upsellParentPackageIds: z.array(z.number()).default([]),
   classroomHoursRequired: z.coerce.number().min(0).default(0),
   driveHoursRequired: z.coerce.number().min(0).default(0),
+  // SCH-1: usual driving lesson length; blank = 60 minutes.
+  lessonDurationMinutes: z.preprocess(
+    (v) => (v === "" || v == null ? null : Number(v)),
+    z.number().int().min(15).max(480).nullable(),
+  ).optional(),
   requiresPermit: z.boolean().default(false),
   ageMin: z.coerce.number().min(0).nullable().optional(),
   ageMax: z.coerce.number().min(0).nullable().optional(),
@@ -110,6 +115,7 @@ const defaultFormValues: PackageFormValues = {
   upsellParentPackageIds: [],
   classroomHoursRequired: 0,
   driveHoursRequired: 0,
+  lessonDurationMinutes: null,
   requiresPermit: false,
   ageMin: null,
   ageMax: null,
@@ -755,6 +761,29 @@ export function PackageFormFields({
           )}
         />
       </div>
+
+      <FormField
+        control={form.control}
+        name="lessonDurationMinutes"
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>Driving lesson length (minutes)</FormLabel>
+            <FormControl>
+              <Input
+                type="number"
+                min={15}
+                step={15}
+                placeholder="60"
+                value={field.value == null ? "" : String(field.value)}
+                onChange={(e) => field.onChange(e.target.value === "" ? null : e.target.value)}
+                data-testid="input-lesson-duration"
+              />
+            </FormControl>
+            <p className="text-xs text-muted-foreground">Used when a student is dragged onto the driving calendar. Leave blank for 1 hour.</p>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
 
       <div className="grid grid-cols-2 gap-4">
         <FormField

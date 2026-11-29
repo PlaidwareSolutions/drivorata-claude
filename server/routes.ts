@@ -2,6 +2,16 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage, getRolePriority } from "./storage";
 import { setupAuth, isAuthenticated, registerAuthRoutes } from "./auth";
+import {
+  ROLE_GROUPS,
+  requireTenantRole,
+  getTenantAccess,
+  canActOnEnrollment,
+  ownsEnrollment,
+  stripEnrollmentMoney,
+  stripPackageMoney,
+} from "./auth/tenant-access";
+import { locationScopeGuard, scopeFor, filterToScope, inScope, allowedLocationIds } from "./auth/location-scope";
 import { getClientIp, getRequestBaseUrl, platformBaseUrl } from "./lib/request";
 import { syncPortalHostname } from "./cloudflare/portal-hostnames";
 import { registerObjectStorageRoutes, objectStorage, extractObjectPath } from "./object-storage";
@@ -60,7 +70,7 @@ import {
   type CartCheckoutErrorBody,
 } from "@shared/api-errors";
 import { db } from "./db";
-import { eq, and, gte, count, desc, sql, inArray, isNull } from "drizzle-orm";
+import { eq, and, or, gte, count, desc, sql, inArray, isNull, type SQL } from "drizzle-orm";
 import { purgePreviewData } from "./demo-data";
 import { affiliates as affiliatesTable, sessionActivityLog } from "@shared/schema";
 import { createStripeCheckoutSession, testStripeConnection } from "./payments/stripe-adapter";
@@ -332,6 +342,9 @@ export async function registerRoutes(
   });
 
   app.use("/api", resolveTenantMiddleware, loadUserRole);
+  // SEC-4: staff limited to some locations can't open or change rows at
+  // other locations, whatever the route (list routes filter separately).
+  app.use("/api/tenants/:tenantId", locationScopeGuard);
 
   app.get("/api/tenants", isAuthenticated, async (req: any, res) => {
     try {
@@ -399,9 +412,16 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/tenants/:id", isAuthenticated, async (req, res) => {
+  app.get("/api/tenants/:id", isAuthenticated, async (req: any, res) => {
     try {
-      const tenant = await storage.getTenant(parseInt(req.params.id as string));
+      const id = parseInt(req.params.id as string);
+      const userId = req.user.claims.sub;
+      const access = await getTenantAccess(id, userId);
+      if (!access) {
+        const [pm] = await db.select().from(platformMembers).where(and(eq(platformMembers.userId, userId), eq(platformMembers.active, true)));
+        if (!pm) return res.status(403).json({ message: "Forbidden" });
+      }
+      const tenant = await storage.getTenant(id);
       if (!tenant) return res.status(404).json({ message: "Tenant not found" });
       res.json(tenant);
     } catch (error) {
@@ -414,11 +434,15 @@ export async function registerRoutes(
       const tenantId = parseInt(req.params.tenantId);
       const userId = req.user.claims.sub;
 
-      const member = await storage.getTenantMember(tenantId, userId);
+      const access = await getTenantAccess(tenantId, userId);
       const [pmResult] = await db.select().from(platformMembers).where(and(eq(platformMembers.userId, userId), eq(platformMembers.active, true)));
-      if (!member && !pmResult) {
+      if (!access && !pmResult) {
         return res.status(403).json({ message: "Access denied" });
       }
+      // School-wide numbers (revenue, recent enrollees' names and emails,
+      // member counts) are for admins only. Instructors and students get
+      // just their own `instructor` / `student` sections (SEC-1).
+      const schoolWide = !!pmResult || !!access?.isAdmin;
 
       const now = new Date();
       const thirtyDaysAgo = new Date();
@@ -430,9 +454,20 @@ export async function registerRoutes(
       weekEnd.setDate(weekEnd.getDate() + 7);
 
       const locationId = req.query.locationId ? parseInt(req.query.locationId as string) : null;
-      const locFilter = locationId ? eq(enrollments.locationId, locationId) : undefined;
-      const sessLocFilter = locationId ? eq(scheduleSessions.locationId, locationId) : undefined;
-      const vehLocFilter = locationId ? eq(vehicles.locationId, locationId) : undefined;
+      // SEC-4: a location-scoped office manager's counts cover only their locations.
+      const scope = access ? allowedLocationIds(access) : null;
+      if (locationId && !inScope(scope, locationId)) {
+        return res.status(403).json({ message: "That location is outside your access" });
+      }
+      const scopeIds = !locationId && scope ? Array.from(scope) : null;
+      const locCond = (col: any): SQL | undefined => {
+        if (locationId) return eq(col, locationId);
+        if (!scopeIds) return undefined;
+        return scopeIds.length > 0 ? or(inArray(col, scopeIds), isNull(col)) : isNull(col);
+      };
+      const locFilter = locCond(enrollments.locationId);
+      const sessLocFilter = locCond(scheduleSessions.locationId);
+      const vehLocFilter = locCond(vehicles.locationId);
 
       const enrollWhere = locFilter
         ? and(eq(enrollments.tenantId, tenantId), locFilter)
@@ -444,7 +479,9 @@ export async function registerRoutes(
 
       const [enrollmentCount] = await db.select({ count: count() }).from(enrollments).where(enrollWhere);
       const [memberCount] = await db.select({ count: count() }).from(tenantMembers).where(eq(tenantMembers.tenantId, tenantId));
-      const [locationCount] = await db.select({ count: count() }).from(locations).where(eq(locations.tenantId, tenantId));
+      const [locationCount] = await db.select({ count: count() }).from(locations).where(
+        scope ? and(eq(locations.tenantId, tenantId), inArray(locations.id, scope.size ? Array.from(scope) : [-1])) : eq(locations.tenantId, tenantId)
+      );
       const [packageCount] = await db.select({ count: count() }).from(packages).where(eq(packages.tenantId, tenantId));
       const [vehicleCount] = await db.select({ count: count() }).from(vehicles).where(
         vehLocFilter ? and(eq(vehicles.tenantId, tenantId), vehLocFilter) : eq(vehicles.tenantId, tenantId)
@@ -624,21 +661,21 @@ export async function registerRoutes(
         ));
 
       return res.json({
-        totalEnrollments: enrollmentCount.count,
-        totalMembers: memberCount.count,
-        totalLocations: locationCount.count,
-        totalPackages: packageCount.count,
-        totalVehicles: vehicleCount.count,
-        totalSessions: sessionCount.count,
-        totalBookings: bookingCount.count,
-        enrollmentsByStatus,
-        recentEnrollmentsCount: recentEnrollments.count,
-        totalRevenue,
-        todaySessions: todaySessions.count,
-        weekSessions: weekSessions.count,
-        upcomingSessions,
-        recentEnrollmentsList,
-        enrollmentsByMonth,
+        totalEnrollments: schoolWide ? enrollmentCount.count : 0,
+        totalMembers: schoolWide ? memberCount.count : 0,
+        totalLocations: schoolWide ? locationCount.count : 0,
+        totalPackages: schoolWide ? packageCount.count : 0,
+        totalVehicles: schoolWide ? vehicleCount.count : 0,
+        totalSessions: schoolWide ? sessionCount.count : 0,
+        totalBookings: schoolWide ? bookingCount.count : 0,
+        enrollmentsByStatus: schoolWide ? enrollmentsByStatus : [],
+        recentEnrollmentsCount: schoolWide ? recentEnrollments.count : 0,
+        totalRevenue: schoolWide ? totalRevenue : 0,
+        todaySessions: schoolWide ? todaySessions.count : 0,
+        weekSessions: schoolWide ? weekSessions.count : 0,
+        upcomingSessions: schoolWide ? upcomingSessions : [],
+        recentEnrollmentsList: schoolWide ? recentEnrollmentsList : [],
+        enrollmentsByMonth: schoolWide ? enrollmentsByMonth : [],
         instructor: {
           myUpcomingSessionsCount: myUpcomingSessionsCount.count,
           myTodaySessions: myTodaySessions.count,
@@ -946,10 +983,7 @@ export async function registerRoutes(
   app.get("/api/tenants/:tenantId/members", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
-      const actor = await storage.getTenantMember(tenantId, req.user.claims.sub);
-      if (!actor) {
-        return res.status(403).json({ message: "Forbidden" });
-      }
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
       const members = await storage.getTenantMembers(tenantId);
       res.json(members);
     } catch (error) {
@@ -1567,9 +1601,8 @@ export async function registerRoutes(
   app.get("/api/tenants/:tenantId/vehicles", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
-      const member = await storage.getTenantMember(tenantId, req.user.claims.sub);
-      if (!member) return res.status(403).json({ message: "Forbidden" });
-      const list = await storage.getVehicles(tenantId);
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF))) return;
+      const list = filterToScope(await scopeFor(req, tenantId), await storage.getVehicles(tenantId));
       res.json(list);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch vehicles" });
@@ -1627,10 +1660,9 @@ export async function registerRoutes(
   app.get("/api/tenants/:tenantId/availability", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
-      const member = await storage.getTenantMember(tenantId, req.user.claims.sub);
-      if (!member) return res.status(403).json({ message: "Forbidden" });
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF))) return;
       const instructorId = req.query.instructorId as string | undefined;
-      const blocks = await storage.getInstructorAvailability(tenantId, instructorId);
+      const blocks = filterToScope(await scopeFor(req, tenantId), await storage.getInstructorAvailability(tenantId, instructorId));
       res.json(blocks);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch availability" });
@@ -1686,16 +1718,18 @@ export async function registerRoutes(
   app.get("/api/tenants/:tenantId/sessions", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
-      const member = await storage.getTenantMember(tenantId, req.user.claims.sub);
-      if (!member) return res.status(403).json({ message: "Forbidden" });
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF);
+      if (!access) return;
       const filters: any = {};
       if (req.query.type) filters.type = req.query.type;
       if (req.query.instructorId) filters.instructorId = req.query.instructorId;
+      // Instructors see only the sessions they teach.
+      if (access.isInstructorOnly) filters.instructorId = access.userId;
       if (req.query.locationId) filters.locationId = parseInt(req.query.locationId);
       if (req.query.from) filters.from = new Date(req.query.from);
       if (req.query.to) filters.to = new Date(req.query.to);
       if (req.query.status) filters.status = req.query.status;
-      const list = await storage.getScheduleSessions(tenantId, filters);
+      const list = filterToScope(await scopeFor(req, tenantId), await storage.getScheduleSessions(tenantId, filters));
       res.json(list);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch sessions" });
@@ -1879,7 +1913,7 @@ export async function registerRoutes(
       if (!existing) return res.status(404).json({ message: "Session not found" });
       if (existing.status === "CANCELLED") return res.status(400).json({ message: "Session is already cancelled" });
 
-      const sessionBookings = await storage.getSessionBookings(sessionId);
+      const sessionBookings = await storage.getSessionBookings(sessionId, tenantId);
       const activeBookings = sessionBookings.filter(b => b.status === "BOOKED");
       let creditsRestored = 0;
 
@@ -2168,10 +2202,18 @@ export async function registerRoutes(
   app.get("/api/tenants/:tenantId/sessions/:id/bookings", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
-      const member = await storage.getTenantMember(tenantId, req.user.claims.sub);
-      if (!member) return res.status(403).json({ message: "Forbidden" });
-      const bookingsList = await storage.getSessionBookings(parseInt(req.params.id));
-      res.json(bookingsList);
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF);
+      if (!access) return;
+      const sessionId = parseInt(req.params.id);
+      const session = await storage.getScheduleSession(sessionId, tenantId);
+      if (!session) return res.status(404).json({ message: "Session not found" });
+      if (access.isInstructorOnly && session.instructorId !== access.userId) {
+        return res.status(403).json({ message: "Forbidden" });
+      }
+      const bookingsList = await storage.getSessionBookings(sessionId, tenantId);
+      res.json(access.isInstructorOnly
+        ? bookingsList.map(b => ({ ...b, enrollment: b.enrollment ? stripEnrollmentMoney(b.enrollment) : b.enrollment }))
+        : bookingsList);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch session bookings" });
     }
@@ -2182,41 +2224,61 @@ export async function registerRoutes(
   app.get("/api/tenants/:tenantId/bookings", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
-      const member = await storage.getTenantMember(tenantId, req.user.claims.sub);
-      if (!member) return res.status(403).json({ message: "Forbidden" });
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
       const filters: any = {};
       if (req.query.sessionId) filters.sessionId = parseInt(req.query.sessionId);
       if (req.query.enrollmentId) filters.enrollmentId = parseInt(req.query.enrollmentId);
       if (req.query.userId) filters.userId = req.query.userId;
       if (req.query.status) filters.status = req.query.status;
-      const list = await storage.getBookings(tenantId, filters);
+      let list = await storage.getBookings(tenantId, filters);
+      const scope = await scopeFor(req, tenantId);
+      if (scope) {
+        const sessionLoc = new Map((await storage.getScheduleSessions(tenantId, {})).map(s => [s.id, s.locationId]));
+        list = filterToScope(scope, list, b => sessionLoc.get(b.sessionId));
+      }
       res.json(list);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch bookings" });
     }
   });
 
+  // SEC-2: booking create/cancel. The caller must be a school admin, or the
+  // student (or linked parent) who owns the enrollment. Seat + credit changes
+  // run in one transaction (storage.bookSessionAtomic / cancelBookingAtomic).
+  const BOOKING_ROLES = [...ROLE_GROUPS.ADMIN, ...ROLE_GROUPS.SELF];
+  const BOOK_ERRORS: Record<string, [number, string]> = {
+    SESSION_NOT_FOUND: [404, "Session not found"],
+    SESSION_UNAVAILABLE: [400, "Session is not available for booking"],
+    SESSION_FULL: [400, "Session is full"],
+    ENROLLMENT_NOT_FOUND: [404, "Enrollment not found"],
+    ALREADY_BOOKED: [409, "Already booked for this session"],
+  };
+
   app.post("/api/tenants/:tenantId/bookings", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
-      const userId = req.user.claims.sub;
-      const { sessionId, enrollmentId } = req.body;
+      const access = await requireTenantRole(req, res, tenantId, BOOKING_ROLES);
+      if (!access) return;
+      const sessionId = Number(req.body?.sessionId);
+      const enrollmentId = Number(req.body?.enrollmentId);
+      if (!Number.isInteger(sessionId) || !Number.isInteger(enrollmentId)) {
+        return res.status(400).json({ message: "sessionId and enrollmentId are required" });
+      }
 
       const session = await storage.getScheduleSession(sessionId, tenantId);
       if (!session) return res.status(404).json({ message: "Session not found" });
-      if (session.status !== "SCHEDULED") return res.status(400).json({ message: "Session is not available for booking" });
-      if (session.bookedCount >= session.capacity) return res.status(400).json({ message: "Session is full" });
-
       const enrollment = await storage.getEnrollmentById(enrollmentId, tenantId);
       if (!enrollment) return res.status(404).json({ message: "Enrollment not found" });
+      if (!canActOnEnrollment(access, enrollment)) return res.status(403).json({ message: "Forbidden" });
+
+      if (session.status !== "SCHEDULED") return res.status(400).json({ message: "Session is not available for booking" });
+      if (session.bookedCount >= session.capacity) return res.status(400).json({ message: "Session is full" });
       const bookableStatuses = ["confirmed", "active", "in_progress"];
       if (!bookableStatuses.includes(enrollment.status)) {
         return res.status(400).json({ message: "Enrollment must be confirmed before booking sessions" });
       }
 
       const creditType = session.type === "CLASSROOM" ? "CLASSROOM" : "DRIVE";
-      const balance = await storage.getCreditBalance(enrollmentId, creditType);
-      if (balance <= 0) return res.status(400).json({ message: `Insufficient ${creditType.toLowerCase()} credits` });
 
       const btwTypes = ["BTW_OBSERVATION", "BTW_PRACTICE", "ROAD_TEST"];
       const isBtwSession = btwTypes.includes(session.type) || (!!session.componentType && btwTypes.includes(session.componentType));
@@ -2232,28 +2294,23 @@ export async function registerRoutes(
         }
       }
 
-      const existingBookings = await storage.getBookings(tenantId, { sessionId, enrollmentId });
-      const activeBooking = existingBookings.find(b => b.status === "BOOKED");
-      if (activeBooking) return res.status(409).json({ message: "Already booked for this session" });
-
-      const booking = await storage.createBooking({
+      const result = await storage.bookSessionAtomic({
         tenantId,
-        enrollmentId,
         sessionId,
-        userId,
-        status: "BOOKED",
-        creditType: creditType as any,
+        enrollmentId,
+        // The booking belongs to the student, even when an admin or parent books it.
+        userId: enrollment.userId ?? access.userId,
+        creditType,
         creditAmount: 1,
       });
-
-      await storage.createCreditLedgerEntry({
-        tenantId,
-        enrollmentId,
-        type: creditType as any,
-        delta: -1,
-        reason: "SESSION_CONSUME",
-        refId: `booking-${booking.id}`,
-      });
+      if (!result.ok) {
+        if (result.code === "INSUFFICIENT_CREDITS") {
+          return res.status(400).json({ message: `Insufficient ${creditType.toLowerCase()} credits` });
+        }
+        const [status, message] = BOOK_ERRORS[result.code];
+        return res.status(status).json({ message });
+      }
+      const booking = result.booking;
 
       if (enrollment.status === "confirmed" || enrollment.status === "active") {
         await storage.updateEnrollment(enrollmentId, tenantId, {
@@ -2281,50 +2338,31 @@ export async function registerRoutes(
     try {
       const tenantId = parseInt(req.params.tenantId);
       const bookingId = parseInt(req.params.id);
+      const access = await requireTenantRole(req, res, tenantId, BOOKING_ROLES);
+      if (!access) return;
 
       const booking = await storage.getBooking(bookingId, tenantId);
       if (!booking) return res.status(404).json({ message: "Booking not found" });
+      const enrollment = await storage.getEnrollmentById(booking.enrollmentId, tenantId);
+      if (!enrollment || !canActOnEnrollment(access, enrollment)) {
+        return res.status(403).json({ message: "Forbidden" });
+      }
       if (booking.status !== "BOOKED") return res.status(400).json({ message: "Booking cannot be cancelled" });
 
-      const session = await storage.getScheduleSession(booking.sessionId, tenantId);
       const tenant = await storage.getTenant(tenantId);
-      const windowHours = tenant?.cancellationWindowHours ?? 24;
-      let creditRestored = false;
-
-      if (session && session.startAt) {
-        const cutoff = new Date(session.startAt.getTime() - windowHours * 60 * 60 * 1000);
-        if (new Date() <= cutoff) {
-          creditRestored = true;
-        }
-      } else {
-        creditRestored = true;
-      }
-
-      await storage.updateBooking(bookingId, tenantId, {
-        status: "CANCELLED" as any,
-        cancelledAt: new Date(),
-        cancellationReason: req.body.reason || null,
+      const result = await storage.cancelBookingAtomic({
+        tenantId,
+        bookingId,
+        reason: req.body?.reason || null,
+        windowHours: tenant?.cancellationWindowHours ?? 24,
       });
-
-      const { sql: sqlTag } = await import("drizzle-orm");
-      const { db } = await import("./db");
-      const { scheduleSessions: ssTable } = await import("@shared/schema");
-      await db.update(ssTable)
-        .set({ bookedCount: sqlTag`GREATEST(${ssTable.bookedCount} - 1, 0)` })
-        .where(sqlTag`${ssTable.id} = ${booking.sessionId}`);
-
-      if (creditRestored && booking.creditType && booking.creditAmount) {
-        await storage.createCreditLedgerEntry({
-          tenantId,
-          enrollmentId: booking.enrollmentId,
-          type: booking.creditType as any,
-          delta: booking.creditAmount,
-          reason: "BOOKING_CANCEL",
-          refId: `booking-cancel-${bookingId}`,
-        });
+      if (!result.ok) {
+        return result.code === "BOOKING_NOT_FOUND"
+          ? res.status(404).json({ message: "Booking not found" })
+          : res.status(400).json({ message: "Booking cannot be cancelled" });
       }
 
-      res.json({ cancelled: true, creditRestored });
+      res.json({ cancelled: true, creditRestored: result.creditRestored });
     } catch (error) {
       console.error("Failed to cancel booking:", error);
       res.status(500).json({ message: "Failed to cancel booking" });
@@ -2354,20 +2392,35 @@ export async function registerRoutes(
   app.get("/api/tenants/:tenantId/students/:userId/detail", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
-      const adminMember = await storage.getTenantMember(tenantId, req.user.claims.sub);
-      if (!adminMember || !["tenant_admin", "office_manager", "instructor"].includes(adminMember.role)) {
-        return res.status(403).json({ message: "Forbidden" });
-      }
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF);
+      if (!access) return;
+      const moneyHidden = access.isInstructorOnly;
 
       const targetUserId = req.params.userId;
 
       const allEnrollments = await storage.getEnrollments(tenantId, {});
-      const studentEnrollments = allEnrollments.filter(e => e.userId === targetUserId);
-
-      const studentBookings = await storage.getBookings(tenantId, { userId: targetUserId });
+      const scope = await scopeFor(req, tenantId);
+      const ownedEnrollments = allEnrollments.filter(e => e.userId === targetUserId);
+      // SEC-4: a location-scoped staff member sees only in-scope enrollments.
+      const studentEnrollments = filterToScope(scope, ownedEnrollments);
+      if (ownedEnrollments.length > 0 && studentEnrollments.length === 0) {
+        return res.status(404).json({ message: "Student not found" });
+      }
 
       const sessions = await storage.getScheduleSessions(tenantId, {});
       const sessionMap = new Map(sessions.map(s => [s.id, s]));
+
+      const studentBookings = filterToScope(
+        scope,
+        await storage.getBookings(tenantId, { userId: targetUserId }),
+        b => sessionMap.get(b.sessionId)?.locationId,
+      );
+
+      // An instructor may open only students booked into a session they teach.
+      if (access.isInstructorOnly) {
+        const teachesStudent = studentBookings.some(b => sessionMap.get(b.sessionId)?.instructorId === access.userId);
+        if (!teachesStudent) return res.status(403).json({ message: "Forbidden" });
+      }
 
       const enrichedBookings = studentBookings.map(b => ({
         ...b,
@@ -2376,12 +2429,12 @@ export async function registerRoutes(
 
       const creditEntries: Record<number, any[]> = {};
       for (const enrollment of studentEnrollments) {
-        creditEntries[enrollment.id] = await storage.getCreditsByEnrollment(enrollment.id);
+        creditEntries[enrollment.id] = await storage.getCreditsByEnrollment(enrollment.id, tenantId);
       }
 
       const payments: any[] = [];
       for (const enrollment of studentEnrollments) {
-        const ep = await storage.getPaymentsByEnrollment(enrollment.id);
+        const ep = await storage.getPaymentsByEnrollment(enrollment.id, tenantId);
         payments.push(...ep.map(p => ({ ...p, enrollmentId: enrollment.id })));
       }
 
@@ -2401,11 +2454,11 @@ export async function registerRoutes(
       });
 
       res.json({
-        enrollments: studentEnrollments,
+        enrollments: moneyHidden ? studentEnrollments.map(e => stripEnrollmentMoney(e)) : studentEnrollments,
         bookings: bookingsWithCohort,
         creditLedger: creditEntries,
-        payments,
-        packages,
+        payments: moneyHidden ? [] : payments,
+        packages: moneyHidden ? packages.map(p => stripPackageMoney(p)) : packages,
         locations,
       });
     } catch (error) {
@@ -2419,14 +2472,17 @@ export async function registerRoutes(
   app.get("/api/tenants/:tenantId/sessions/:sessionId/detail", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
-      const member = await storage.getTenantMember(tenantId, req.user.claims.sub);
-      if (!member) return res.status(403).json({ message: "Forbidden" });
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF);
+      if (!access) return;
 
       const sessionId = parseInt(req.params.sessionId);
       const session = await storage.getScheduleSession(sessionId, tenantId);
       if (!session) return res.status(404).json({ message: "Session not found" });
+      if (access.isInstructorOnly && session.instructorId !== access.userId) {
+        return res.status(403).json({ message: "Forbidden" });
+      }
 
-      const bookingsList = await storage.getSessionBookings(sessionId);
+      const bookingsList = await storage.getSessionBookings(sessionId, tenantId);
 
       const members = await storage.getTenantMembers(tenantId);
       const instructor = members.find(m => m.userId === session.instructorId && m.role === "instructor")
@@ -2441,13 +2497,14 @@ export async function registerRoutes(
       const packages = await storage.getPackages(tenantId);
       const packageMap = new Map(packages.map(p => [p.id, p]));
 
-      const enrichedBookings = bookingsList.map(b => ({
-        ...b,
-        enrollment: b.enrollment ? {
+      const enrichedBookings = bookingsList.map(b => {
+        if (!b.enrollment) return { ...b, enrollment: undefined };
+        const enrollment = {
           ...b.enrollment,
           package: (b.enrollment.packageId != null ? packageMap.get(b.enrollment.packageId) : null) || null,
-        } : undefined,
-      }));
+        };
+        return { ...b, enrollment: access.isInstructorOnly ? stripEnrollmentMoney(enrollment) : enrollment };
+      });
 
       res.json({
         session,
@@ -2475,14 +2532,13 @@ export async function registerRoutes(
     try {
       const tenantId = parseInt(req.params.tenantId);
       const userId = req.user.claims.sub;
-      const member = await storage.getTenantMember(tenantId, userId);
-      if (!member) return res.status(403).json({ message: "Forbidden" });
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF))) return;
 
       const filters: any = { instructorId: userId };
       if (req.query.from) filters.from = new Date(req.query.from);
       if (req.query.to) filters.to = new Date(req.query.to);
       if (req.query.status) filters.status = req.query.status;
-      const list = await storage.getScheduleSessions(tenantId, filters);
+      const list = filterToScope(await scopeFor(req, tenantId), await storage.getScheduleSessions(tenantId, filters));
       res.json(list);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch instructor sessions" });
@@ -2495,8 +2551,7 @@ export async function registerRoutes(
     try {
       const tenantId = parseInt(req.params.tenantId);
       const userId = req.user.claims.sub;
-      const member = await storage.getTenantMember(tenantId, userId);
-      if (!member) return res.status(403).json({ message: "Forbidden" });
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ANY))) return;
 
       const filters: any = { status: "SCHEDULED" };
       if (req.query.type) filters.type = req.query.type;
@@ -2515,10 +2570,21 @@ export async function registerRoutes(
     try {
       const tenantId = parseInt(req.params.tenantId);
       const userId = req.user.claims.sub;
-      const member = await storage.getTenantMember(tenantId, userId);
-      if (!member) return res.status(403).json({ message: "Forbidden" });
-      const list = await storage.getBookings(tenantId, { userId });
-      res.json(list);
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ANY);
+      if (!access) return;
+      const own = await storage.getBookings(tenantId, { userId });
+      if (!access.isParent) return res.json(own);
+      // Parents also see bookings on their linked students' enrollments.
+      const all = await storage.getEnrollments(tenantId, {});
+      const linkedIds = new Set(all.filter(e => e.userId !== userId && ownsEnrollment(access, e)).map(e => e.id));
+      const seen = new Set(own.map(b => b.id));
+      const linked: typeof own = [];
+      for (const id of Array.from(linkedIds)) {
+        for (const b of await storage.getBookings(tenantId, { enrollmentId: id })) {
+          if (!seen.has(b.id)) { seen.add(b.id); linked.push(b); }
+        }
+      }
+      res.json([...own, ...linked]);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch student bookings" });
     }
@@ -2531,8 +2597,11 @@ export async function registerRoutes(
       const enrollmentId = parseInt(req.query.enrollmentId as string);
       if (!enrollmentId) return res.status(400).json({ message: "enrollmentId required" });
 
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ANY);
+      if (!access) return;
       const enrollment = await storage.getEnrollmentById(enrollmentId, tenantId);
       if (!enrollment) return res.status(404).json({ message: "Enrollment not found" });
+      if (!canActOnEnrollment(access, enrollment)) return res.status(403).json({ message: "Forbidden" });
 
       const classroom = await storage.getCreditBalance(enrollmentId, "CLASSROOM");
       const drive = await storage.getCreditBalance(enrollmentId, "DRIVE");
@@ -2548,11 +2617,12 @@ export async function registerRoutes(
     try {
       const tenantId = parseInt(req.params.tenantId);
       const userId = req.user.claims.sub;
-      const member = await storage.getTenantMember(tenantId, userId);
-      if (!member) return res.status(403).json({ message: "Forbidden" });
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ANY);
+      if (!access) return;
 
       const allEnrollments = await storage.getEnrollments(tenantId, {});
-      const studentEnrollments = allEnrollments.filter(e => e.userId === userId && e.status === "active");
+      // Own enrollments, plus a parent's linked students' (never other students').
+      const studentEnrollments = allEnrollments.filter(e => e.status === "active" && ownsEnrollment(access, e));
 
       const enriched = await Promise.all(studentEnrollments.map(async (e) => {
         const classroom = await storage.getCreditBalance(e.id, "CLASSROOM");
@@ -2571,8 +2641,7 @@ export async function registerRoutes(
   app.get("/api/tenants/:tenantId/instructors", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
-      const member = await storage.getTenantMember(tenantId, req.user.claims.sub);
-      if (!member) return res.status(403).json({ message: "Forbidden" });
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF))) return;
       const members = await storage.getTenantMembers(tenantId);
       const instructors = members.filter(m => m.role === "instructor" && m.status === "ACTIVE");
       res.json(instructors.map(m => {
@@ -3318,9 +3387,8 @@ export async function registerRoutes(
   app.get("/api/tenants/:tenantId/schedule-offerings", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
-      const member = await storage.getTenantMember(tenantId, req.user.claims.sub);
-      if (!member) return res.status(403).json({ message: "Forbidden" });
-      const offerings = await storage.getScheduleOfferings(tenantId);
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF))) return;
+      const offerings = filterToScope(await scopeFor(req, tenantId), await storage.getScheduleOfferings(tenantId));
       const ids = offerings.map((o) => o.id);
       const counts: Record<number, number> = {};
       if (ids.length > 0) {
@@ -3516,8 +3584,7 @@ export async function registerRoutes(
   app.get("/api/tenants/:tenantId/schedule-offerings/:oid", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
-      const member = await storage.getTenantMember(tenantId, req.user.claims.sub);
-      if (!member) return res.status(403).json({ message: "Forbidden" });
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF))) return;
       const offering = await storage.getScheduleOffering(parseInt(req.params.oid), tenantId);
       if (!offering) return res.status(404).json({ message: "Not found" });
       res.json(offering);
@@ -3530,8 +3597,7 @@ export async function registerRoutes(
     try {
       const tenantId = parseInt(req.params.tenantId);
       const oid = parseInt(req.params.oid);
-      const member = await storage.getTenantMember(tenantId, req.user.claims.sub);
-      if (!member) return res.status(403).json({ message: "Forbidden" });
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF))) return;
       const offering = await storage.getScheduleOffering(oid, tenantId);
       if (!offering) return res.status(404).json({ message: "Not found" });
       const sessions = await storage.getOfferingSessions(oid, tenantId);
@@ -4029,14 +4095,11 @@ export async function registerRoutes(
   app.get("/api/tenants/:tenantId/enrollments", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
-      const actor = await storage.getTenantMember(tenantId, req.user.claims.sub);
-      if (!actor) {
-        return res.status(403).json({ message: "Forbidden" });
-      }
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
       const filters: { status?: string; search?: string } = {};
       if (req.query.status) filters.status = req.query.status;
       if (req.query.search) filters.search = req.query.search;
-      const enrollmentList = await storage.getEnrollments(tenantId, filters);
+      const enrollmentList = filterToScope(await scopeFor(req, tenantId), await storage.getEnrollments(tenantId, filters));
       res.json(enrollmentList);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch enrollments" });
@@ -4047,10 +4110,7 @@ export async function registerRoutes(
     try {
       const tenantId = parseInt(req.params.tenantId);
       const id = parseInt(req.params.id);
-      const actor = await storage.getTenantMember(tenantId, req.user.claims.sub);
-      if (!actor) {
-        return res.status(403).json({ message: "Forbidden" });
-      }
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
       const enrollment = await storage.getEnrollmentById(id, tenantId);
       if (!enrollment) {
         return res.status(404).json({ message: "Enrollment not found" });
@@ -5098,8 +5158,7 @@ export async function registerRoutes(
       const tenantId = parseInt(req.params.tenantId as string);
       if (isNaN(tenantId)) return res.status(400).json({ message: "Invalid tenant ID" });
       const userId = req.user.claims.sub;
-      const actor = await storage.getTenantMember(tenantId, userId);
-      if (!actor) return res.status(403).json({ message: "Forbidden" });
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
       const items = await storage.getMedia(tenantId);
       res.json(items);
     } catch (error) {
@@ -5854,9 +5913,13 @@ export async function registerRoutes(
       if (isNaN(id)) return res.status(400).json({ message: "Invalid ID" });
       const enrollment = await findEnrollmentDirectly(id);
       if (!enrollment) return res.status(404).json({ message: "Enrollment not found" });
+      // SEC-3: an API key only reads its own school's enrollments.
+      if (req.apiKeyTenantId && enrollment.tenantId !== req.apiKeyTenantId) {
+        return res.status(404).json({ message: "Enrollment not found" });
+      }
 
       const tenant = await storage.getTenant(enrollment.tenantId);
-      const paymentsList = await storage.getPaymentsByEnrollment(id);
+      const paymentsList = await storage.getPaymentsByEnrollment(id, enrollment.tenantId);
       const paid = paymentsList.find((p: any) => p.status === "SUCCEEDED") || paymentsList[0];
 
       const item = {
@@ -6756,7 +6819,8 @@ export async function registerRoutes(
         }
       }
       if (!payment && eId) {
-        const paymentsList = await storage.getPaymentsByEnrollment(eId);
+        const eRow = await findEnrollmentDirectly(eId);
+        const paymentsList = eRow ? await storage.getPaymentsByEnrollment(eId, eRow.tenantId) : [];
         payment = paymentsList.find((p) => p.provider === "PAYPAL" && p.status === "PENDING") || null;
       }
 
@@ -6899,8 +6963,12 @@ export async function registerRoutes(
       if (!enrollment) {
         return res.status(404).json({ message: "Enrollment not found" });
       }
+      // SEC-3: an API key only reads its own school's enrollments.
+      if (req.apiKeyTenantId && enrollment.tenantId !== req.apiKeyTenantId) {
+        return res.status(404).json({ message: "Enrollment not found" });
+      }
 
-      const paymentsList = await storage.getPaymentsByEnrollment(id);
+      const paymentsList = await storage.getPaymentsByEnrollment(id, enrollment.tenantId);
       const latestPayment = paymentsList[0];
 
       res.json({
@@ -6935,13 +7003,24 @@ export async function registerRoutes(
       }
       // include=context adds the customer, items (class + date) and the
       // enrollment, for the admin Payments page.
+      const scope = await scopeFor(req, tenantId);
       if (req.query.include === "context") {
-        return res.json(await storage.listPaymentsWithContext(tenantId));
+        const withContext = await storage.listPaymentsWithContext(tenantId);
+        return res.json(filterToScope(scope, withContext, p => p.enrollment?.locationId));
       }
       const filters: any = {};
       if (req.query.status) filters.status = req.query.status;
       if (req.query.provider) filters.provider = req.query.provider;
-      const paymentsList = await storage.getPaymentsByTenant(tenantId, filters);
+      let paymentsList = await storage.getPaymentsByTenant(tenantId, filters);
+      if (scope) {
+        // A payment's location is its enrollment's (or its cart's first enrollment's).
+        const enrs = await storage.getEnrollments(tenantId, {});
+        const byId = new Map(enrs.map(e => [e.id, e.locationId]));
+        const byCart = new Map<string, number | null>();
+        for (const e of enrs) if (e.cartId && !byCart.has(e.cartId)) byCart.set(e.cartId, e.locationId);
+        paymentsList = filterToScope(scope, paymentsList, p =>
+          p.enrollmentId ? byId.get(p.enrollmentId) : p.cartId ? byCart.get(p.cartId) : null);
+      }
       res.json(paymentsList);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch payments" });
@@ -6952,9 +7031,8 @@ export async function registerRoutes(
     try {
       const tenantId = parseInt(req.params.tenantId);
       const enrollmentId = parseInt(req.params.id);
-      const member = await storage.getTenantMember(tenantId, req.user.claims.sub);
-      if (!member) return res.status(403).json({ message: "Forbidden" });
-      const paymentsList = await storage.getPaymentsByEnrollment(enrollmentId);
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
+      const paymentsList = await storage.getPaymentsByEnrollment(enrollmentId, tenantId);
       res.json(paymentsList);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch payments" });
@@ -6980,7 +7058,7 @@ export async function registerRoutes(
       const [pkg, location, paymentsList, onlineCourse, cart] = await Promise.all([
         enrollment.packageId ? storage.getPackage(enrollment.packageId) : Promise.resolve(undefined),
         enrollment.locationId ? storage.getLocation(enrollment.locationId) : Promise.resolve(undefined),
-        storage.getPaymentsByEnrollment(enrollmentId),
+        storage.getPaymentsByEnrollment(enrollmentId, tenantId),
         enrollment.onlineCourseId ? storage.getOnlineCourse(enrollment.onlineCourseId) : Promise.resolve(undefined),
         enrollment.cartId ? storage.getCart(enrollment.cartId) : Promise.resolve(undefined),
       ]);
@@ -7157,7 +7235,7 @@ export async function registerRoutes(
         storage.getTenant(tenantId),
         enrollment.packageId ? storage.getPackage(enrollment.packageId) : Promise.resolve(undefined),
         enrollment.locationId ? storage.getLocation(enrollment.locationId) : Promise.resolve(undefined),
-        storage.getPaymentsByEnrollment(enrollmentId),
+        storage.getPaymentsByEnrollment(enrollmentId, tenantId),
         enrollment.onlineCourseId ? storage.getOnlineCourse(enrollment.onlineCourseId) : Promise.resolve(undefined),
         enrollment.cartId ? storage.getCart(enrollment.cartId) : Promise.resolve(undefined),
       ]);
@@ -7239,9 +7317,8 @@ export async function registerRoutes(
     try {
       const tenantId = parseInt(req.params.tenantId);
       const enrollmentId = parseInt(req.params.id);
-      const member = await storage.getTenantMember(tenantId, req.user.claims.sub);
-      if (!member) return res.status(403).json({ message: "Forbidden" });
-      const credits = await storage.getCreditsByEnrollment(enrollmentId);
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
+      const credits = await storage.getCreditsByEnrollment(enrollmentId, tenantId);
       res.json(credits);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch credits" });
@@ -7973,6 +8050,7 @@ export async function registerRoutes(
   app.get("/api/tenants/:tenantId/saved-blocks", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
       const blocks = await storage.getSavedBlocks(tenantId);
       res.json(blocks);
     } catch (error) {
@@ -7983,6 +8061,7 @@ export async function registerRoutes(
   app.post("/api/tenants/:tenantId/saved-blocks", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
       const { name, section } = req.body;
       if (!name || !section) return res.status(400).json({ message: "Name and section data required" });
       const block = await storage.createSavedBlock({ tenantId, name, section });
@@ -7995,6 +8074,7 @@ export async function registerRoutes(
   app.delete("/api/tenants/:tenantId/saved-blocks/:id", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
       const id = parseInt(req.params.id);
       await storage.deleteSavedBlock(id, tenantId);
       res.json({ success: true });

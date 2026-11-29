@@ -148,7 +148,7 @@ import {
 import { db } from "./db";
 import { generateReference } from "./payments/checkout-reference";
 import { PAYMENT_SECRET_COLUMNS, decryptSecret, encryptSecret, isEncrypted, mapSecrets, secretsKeyConfigured } from "./lib/secrets";
-import { eq, and, or, ilike, inArray, isNotNull, isNull, sql, desc, lt, count, type SQL } from "drizzle-orm";
+import { eq, and, or, ilike, inArray, isNotNull, isNull, ne, sql, desc, lt, count, type SQL } from "drizzle-orm";
 import {
   CartCheckoutError,
   CartCheckoutErrorCode,
@@ -202,6 +202,28 @@ export type CartReminderTrackingSummary = {
     recoveryRate: number;
   }>;
 };
+
+export interface BookSessionParams {
+  tenantId: number;
+  sessionId: number;
+  enrollmentId: number;
+  userId: string | null;
+  creditType: "CLASSROOM" | "DRIVE";
+  creditAmount: number;
+}
+export type BookSessionResult =
+  | { ok: true; booking: Booking }
+  | { ok: false; code: "SESSION_NOT_FOUND" | "SESSION_UNAVAILABLE" | "SESSION_FULL" | "ENROLLMENT_NOT_FOUND" | "ALREADY_BOOKED" | "INSUFFICIENT_CREDITS" };
+export interface CancelBookingParams {
+  tenantId: number;
+  bookingId: number;
+  reason: string | null;
+  /** Credits come back only when cancelled at least this many hours before the start. */
+  windowHours: number;
+}
+export type CancelBookingResult =
+  | { ok: true; creditRestored: boolean }
+  | { ok: false; code: "BOOKING_NOT_FOUND" | "NOT_CANCELLABLE" };
 
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
@@ -351,7 +373,7 @@ export interface IStorage {
   createPayment(payment: InsertPayment): Promise<Payment>;
   getPayment(id: number): Promise<Payment | undefined>;
   getPaymentByProviderOrderId(provider: string, providerOrderId: string): Promise<Payment | undefined>;
-  getPaymentsByEnrollment(enrollmentId: number): Promise<Payment[]>;
+  getPaymentsByEnrollment(enrollmentId: number, tenantId: number): Promise<Payment[]>;
   getPaymentsByTenant(tenantId: number, filters?: { status?: string; provider?: string }): Promise<Payment[]>;
   updatePayment(id: number, data: Partial<Payment>): Promise<Payment>;
   mergePaymentMetadata(
@@ -362,7 +384,7 @@ export interface IStorage {
 
   createCreditLedgerEntry(entry: InsertCreditLedger): Promise<CreditLedgerEntry>;
   createCreditLedgerEntries(entries: InsertCreditLedger[]): Promise<CreditLedgerEntry[]>;
-  getCreditsByEnrollment(enrollmentId: number): Promise<CreditLedgerEntry[]>;
+  getCreditsByEnrollment(enrollmentId: number, tenantId: number): Promise<CreditLedgerEntry[]>;
   hasPackageGrant(enrollmentId: number): Promise<boolean>;
 
   getTenantPaymentSettings(tenantId: number): Promise<TenantPaymentSettings | undefined>;
@@ -405,8 +427,10 @@ export interface IStorage {
   getBookings(tenantId: number, filters?: { sessionId?: number; enrollmentId?: number; userId?: string; status?: string }): Promise<Booking[]>;
   getBooking(id: number, tenantId: number): Promise<Booking | undefined>;
   createBooking(booking: InsertBooking): Promise<Booking>;
+  bookSessionAtomic(params: BookSessionParams): Promise<BookSessionResult>;
+  cancelBookingAtomic(params: CancelBookingParams): Promise<CancelBookingResult>;
   updateBooking(id: number, tenantId: number, data: Partial<Booking>): Promise<Booking>;
-  getSessionBookings(sessionId: number): Promise<(Booking & { enrollment?: Enrollment })[]>;
+  getSessionBookings(sessionId: number, tenantId: number): Promise<(Booking & { enrollment?: Enrollment })[]>;
   getCreditBalance(enrollmentId: number, type: string): Promise<number>;
   checkSessionConflict(instructorId: string, vehicleId: number | null, startAt: Date, endAt: Date, excludeSessionId?: number, tenantId?: number): Promise<boolean>;
 
@@ -735,7 +759,12 @@ export class DatabaseStorage implements IStorage {
     const members = await db
       .select()
       .from(tenantMembers)
-      .where(and(eq(tenantMembers.tenantId, tenantId), eq(tenantMembers.userId, userId)));
+      .where(and(
+        eq(tenantMembers.tenantId, tenantId),
+        eq(tenantMembers.userId, userId),
+        // A disabled membership grants nothing (SEC-1).
+        ne(tenantMembers.status, "DISABLED"),
+      ));
     if (members.length === 0) return undefined;
     if (members.length === 1) return members[0];
     return members.sort((a, b) => getRolePriority(a.role) - getRolePriority(b.role))[0];
@@ -2980,8 +3009,11 @@ export class DatabaseStorage implements IStorage {
     return p;
   }
 
-  async getPaymentsByEnrollment(enrollmentId: number): Promise<Payment[]> {
-    return db.select().from(payments).where(eq(payments.enrollmentId, enrollmentId)).orderBy(desc(payments.createdAt));
+  // SEC-3: enrollment-keyed lookups are always tenant-scoped.
+  async getPaymentsByEnrollment(enrollmentId: number, tenantId: number): Promise<Payment[]> {
+    return db.select().from(payments)
+      .where(and(eq(payments.enrollmentId, enrollmentId), eq(payments.tenantId, tenantId)))
+      .orderBy(desc(payments.createdAt));
   }
 
   async getPaymentsByTenant(tenantId: number, filters?: { status?: string; provider?: string }): Promise<Payment[]> {
@@ -3034,8 +3066,10 @@ export class DatabaseStorage implements IStorage {
     return db.insert(creditLedger).values(entries).returning();
   }
 
-  async getCreditsByEnrollment(enrollmentId: number): Promise<CreditLedgerEntry[]> {
-    return db.select().from(creditLedger).where(eq(creditLedger.enrollmentId, enrollmentId)).orderBy(desc(creditLedger.createdAt));
+  async getCreditsByEnrollment(enrollmentId: number, tenantId: number): Promise<CreditLedgerEntry[]> {
+    return db.select().from(creditLedger)
+      .where(and(eq(creditLedger.enrollmentId, enrollmentId), eq(creditLedger.tenantId, tenantId)))
+      .orderBy(desc(creditLedger.createdAt));
   }
 
   async hasPackageGrant(enrollmentId: number): Promise<boolean> {
@@ -3145,7 +3179,7 @@ export class DatabaseStorage implements IStorage {
       .set({ status: "expired", updatedAt: new Date() })
       .where(and(eq(enrollments.id, enrollmentId), eq(enrollments.tenantId, tenantId)));
 
-    const paymentsList = await this.getPaymentsByEnrollment(enrollmentId);
+    const paymentsList = await this.getPaymentsByEnrollment(enrollmentId, tenantId);
     for (const p of paymentsList) {
       if (p.status === "PENDING" || p.status === "CREATED") {
         await db
@@ -3363,6 +3397,104 @@ export class DatabaseStorage implements IStorage {
     return b;
   }
 
+  // SEC-2: one transaction for seat + credit. The session row is locked so
+  // two callers can't both take the last seat, and the enrollment row is
+  // locked so the same student can't double-spend credits.
+  async bookSessionAtomic(params: BookSessionParams): Promise<BookSessionResult> {
+    return await db.transaction(async (tx) => {
+      const [session] = await tx.select().from(scheduleSessions)
+        .where(and(eq(scheduleSessions.id, params.sessionId), eq(scheduleSessions.tenantId, params.tenantId)))
+        .for("update");
+      if (!session) return { ok: false, code: "SESSION_NOT_FOUND" };
+      if (session.status !== "SCHEDULED") return { ok: false, code: "SESSION_UNAVAILABLE" };
+      if (session.bookedCount >= session.capacity) return { ok: false, code: "SESSION_FULL" };
+
+      const [enrollment] = await tx.select({ id: enrollments.id }).from(enrollments)
+        .where(and(eq(enrollments.id, params.enrollmentId), eq(enrollments.tenantId, params.tenantId)))
+        .for("update");
+      if (!enrollment) return { ok: false, code: "ENROLLMENT_NOT_FOUND" };
+
+      const [dupe] = await tx.select({ id: bookings.id }).from(bookings).where(and(
+        eq(bookings.tenantId, params.tenantId),
+        eq(bookings.sessionId, params.sessionId),
+        eq(bookings.enrollmentId, params.enrollmentId),
+        eq(bookings.status, "BOOKED"),
+      ));
+      if (dupe) return { ok: false, code: "ALREADY_BOOKED" };
+
+      const [bal] = await tx.select({ total: sql<number>`COALESCE(SUM(${creditLedger.delta}), 0)::int` })
+        .from(creditLedger)
+        .where(and(eq(creditLedger.enrollmentId, params.enrollmentId), eq(creditLedger.type, params.creditType as any)));
+      if ((bal?.total || 0) < params.creditAmount) return { ok: false, code: "INSUFFICIENT_CREDITS" };
+
+      const [booking] = await tx.insert(bookings).values({
+        tenantId: params.tenantId,
+        enrollmentId: params.enrollmentId,
+        sessionId: params.sessionId,
+        userId: params.userId,
+        status: "BOOKED",
+        creditType: params.creditType as any,
+        creditAmount: params.creditAmount,
+      }).returning();
+      await tx.update(scheduleSessions)
+        .set({ bookedCount: sql`${scheduleSessions.bookedCount} + 1` })
+        .where(eq(scheduleSessions.id, params.sessionId));
+      await tx.insert(creditLedger).values({
+        tenantId: params.tenantId,
+        enrollmentId: params.enrollmentId,
+        type: params.creditType as any,
+        delta: -params.creditAmount,
+        reason: "SESSION_CONSUME",
+        refId: `booking-${booking.id}`,
+      });
+      return { ok: true, booking };
+    });
+  }
+
+  // SEC-2: the booking row is locked and re-checked, so a double cancel
+  // can't restore credits twice or decrement the seat count twice.
+  async cancelBookingAtomic(params: CancelBookingParams): Promise<CancelBookingResult> {
+    return await db.transaction(async (tx) => {
+      const [booking] = await tx.select().from(bookings)
+        .where(and(eq(bookings.id, params.bookingId), eq(bookings.tenantId, params.tenantId)))
+        .for("update");
+      if (!booking) return { ok: false, code: "BOOKING_NOT_FOUND" };
+      if (booking.status !== "BOOKED") return { ok: false, code: "NOT_CANCELLABLE" };
+
+      const [session] = await tx.select().from(scheduleSessions)
+        .where(and(eq(scheduleSessions.id, booking.sessionId), eq(scheduleSessions.tenantId, params.tenantId)))
+        .for("update");
+
+      let creditRestored = true;
+      if (session?.startAt) {
+        const cutoff = new Date(session.startAt.getTime() - params.windowHours * 60 * 60 * 1000);
+        creditRestored = new Date() <= cutoff;
+      }
+
+      await tx.update(bookings).set({
+        status: "CANCELLED",
+        cancelledAt: new Date(),
+        cancellationReason: params.reason,
+      }).where(eq(bookings.id, booking.id));
+      if (session) {
+        await tx.update(scheduleSessions)
+          .set({ bookedCount: sql`GREATEST(${scheduleSessions.bookedCount} - 1, 0)` })
+          .where(eq(scheduleSessions.id, session.id));
+      }
+      if (creditRestored && booking.creditType && booking.creditAmount) {
+        await tx.insert(creditLedger).values({
+          tenantId: params.tenantId,
+          enrollmentId: booking.enrollmentId,
+          type: booking.creditType,
+          delta: booking.creditAmount,
+          reason: "BOOKING_CANCEL",
+          refId: `booking-cancel-${booking.id}`,
+        });
+      }
+      return { ok: true, creditRestored };
+    });
+  }
+
   async createBooking(booking: InsertBooking): Promise<Booking> {
     const [created] = await db.insert(bookings).values(booking).returning();
     await db.update(scheduleSessions).set({ bookedCount: sql`${scheduleSessions.bookedCount} + 1` }).where(eq(scheduleSessions.id, booking.sessionId));
@@ -3374,15 +3506,15 @@ export class DatabaseStorage implements IStorage {
     return updated;
   }
 
-  async getSessionBookings(sessionId: number): Promise<(Booking & { enrollment?: Enrollment })[]> {
+  async getSessionBookings(sessionId: number, tenantId: number): Promise<(Booking & { enrollment?: Enrollment })[]> {
     const rows = await db
       .select({
         booking: bookings,
         enrollment: enrollments,
       })
       .from(bookings)
-      .leftJoin(enrollments, eq(bookings.enrollmentId, enrollments.id))
-      .where(eq(bookings.sessionId, sessionId));
+      .leftJoin(enrollments, and(eq(bookings.enrollmentId, enrollments.id), eq(enrollments.tenantId, tenantId)))
+      .where(and(eq(bookings.sessionId, sessionId), eq(bookings.tenantId, tenantId)));
     return rows.map((r) => ({ ...r.booking, enrollment: r.enrollment || undefined }));
   }
 

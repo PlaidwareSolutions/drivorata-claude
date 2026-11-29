@@ -64,6 +64,13 @@
       "when": 1795920782752,
       "tag": "0008_enrollment_approval",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795921654706,
+      "tag": "0009_vehicle_blocks",
+      "breakpoints": true
     }
   ]
 }

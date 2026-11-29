@@ -534,6 +534,13 @@ export const enrollmentStatusEnum = pgEnum("enrollment_status", [
   "awaiting_approval",
 ]);
 
+/** SCH-2: days (0 = Sunday) and an "HH:MM" earliest start / latest end, in location time. */
+export interface SchedulingPreferences {
+  daysOfWeek?: number[];
+  earliest?: string;
+  latest?: string;
+}
+
 export const enrollments = pgTable(
   "enrollments",
   {
@@ -577,6 +584,9 @@ export const enrollments = pgTable(
     activatedAt: timestamp("activated_at"),
     approvedAt: timestamp("approved_at"),
     approvedByUserId: varchar("approved_by_user_id"),
+    // SCH-2: when the student can drive (location time). Optional; slot
+    // suggestions honour it.
+    schedulingPreferences: jsonb("scheduling_preferences").$type<SchedulingPreferences>(),
     confirmationEmailSentAt: timestamp("confirmation_email_sent_at"),
     paymentReceivedEmailSentAt: timestamp("payment_received_email_sent_at"),
     adminNotificationEmailSentAt: timestamp("admin_notification_email_sent_at"),
@@ -590,7 +600,13 @@ export const enrollments = pgTable(
   ]
 );
 
-export const insertEnrollmentSchema = createInsertSchema(enrollments).omit({
+export const insertEnrollmentSchema = createInsertSchema(enrollments, {
+  schedulingPreferences: z.object({
+    daysOfWeek: z.array(z.number().int().min(0).max(6)).optional(),
+    earliest: z.string().optional(),
+    latest: z.string().optional(),
+  }).nullable().optional(),
+}).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
@@ -865,6 +881,28 @@ export const insertVehicleSchema = createInsertSchema(vehicles).omit({
 });
 export type InsertVehicle = z.infer<typeof insertVehicleSchema>;
 export type Vehicle = typeof vehicles.$inferSelect;
+
+// SCH-2: date ranges a vehicle can't be used (servicing, inspection).
+export const vehicleBlocks = pgTable(
+  "vehicle_blocks",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: integer("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    vehicleId: integer("vehicle_id")
+      .notNull()
+      .references(() => vehicles.id, { onDelete: "cascade" }),
+    startAt: timestamp("start_at").notNull(),
+    endAt: timestamp("end_at").notNull(),
+    reason: text("reason"),
+    createdByUserId: varchar("created_by_user_id"),
+    createdAt: timestamp("created_at").defaultNow(),
+  },
+  (table) => [index("vehicle_blocks_vehicle_start").on(table.tenantId, table.vehicleId, table.startAt)],
+);
+export type VehicleBlock = typeof vehicleBlocks.$inferSelect;
+export type InsertVehicleBlock = typeof vehicleBlocks.$inferInsert;
 
 export const availabilityTypeEnum = pgEnum("availability_type", [
   "CLASSROOM",

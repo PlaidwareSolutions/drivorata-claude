@@ -12,6 +12,7 @@ import {
   stripPackageMoney,
 } from "./auth/tenant-access";
 import { expandAvailabilityWindows, formatSessionTime } from "./lib/availability";
+import { suggestSlots, type InstructorCandidate, type VehicleCandidate } from "./lib/slot-suggestions";
 import { locationScopeGuard, scopeFor, filterToScope, inScope, allowedLocationIds } from "./auth/location-scope";
 import { getClientIp, getRequestBaseUrl, platformBaseUrl } from "./lib/request";
 import { syncPortalHostname } from "./cloudflare/portal-hostnames";
@@ -194,6 +195,13 @@ async function loadUserRole(req: Request, res: Response, next: NextFunction) {
   }
   next();
 }
+
+const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM");
+const schedulingPreferencesSchema = z.object({
+  daysOfWeek: z.array(z.number().int().min(0).max(6)).max(7).optional(),
+  earliest: HHMM.optional(),
+  latest: HHMM.optional(),
+});
 
 export async function registerRoutes(
   httpServer: Server,
@@ -1912,32 +1920,41 @@ export async function registerRoutes(
       if (sessionData.endAt) sessionData.endAt = new Date(sessionData.endAt);
       const baseData = insertScheduleSessionSchema.parse({ ...sessionData, tenantId });
 
-      if (baseData.instructorId) {
-        const conflict = await storage.checkSessionConflict(
-          baseData.instructorId,
-          baseData.vehicleId || null,
-          new Date(baseData.startAt),
-          new Date(baseData.endAt)
-        );
-        if (conflict) {
-          return res.status(409).json({ message: "Schedule conflict: instructor or vehicle already booked at this time" });
-        }
-      }
-
       if (baseData.type === "DRIVE" && !baseData.vehicleId) {
         return res.status(400).json({ message: "Drive sessions require a vehicle" });
       }
 
-      if (recurrenceWeeks && recurrenceWeeks > 1) {
-        const groupId = crypto.randomUUID();
-        const sessionList: any[] = [];
-        for (let w = 0; w < recurrenceWeeks; w++) {
-          const start = new Date(baseData.startAt);
-          start.setDate(start.getDate() + w * 7);
-          const end = new Date(baseData.endAt);
-          end.setDate(end.getDate() + w * 7);
-          sessionList.push({ ...baseData, startAt: start, endAt: end, recurrenceGroupId: groupId });
+      const weeks = recurrenceWeeks && recurrenceWeeks > 1 ? Math.min(Number(recurrenceWeeks), 52) : 1;
+      const occurrences: Array<{ startAt: Date; endAt: Date }> = [];
+      for (let w = 0; w < weeks; w++) {
+        const start = new Date(baseData.startAt);
+        start.setDate(start.getDate() + w * 7);
+        const end = new Date(baseData.endAt);
+        end.setDate(end.getDate() + w * 7);
+        occurrences.push({ startAt: start, endAt: end });
+      }
+
+      // SCH-2: check every week, and the vehicle even with no instructor.
+      if (baseData.instructorId || baseData.vehicleId) {
+        const conflicts: string[] = [];
+        for (const occ of occurrences) {
+          if (await storage.checkSessionConflict(baseData.instructorId || null, baseData.vehicleId || null, occ.startAt, occ.endAt, undefined, tenantId)) {
+            conflicts.push(occ.startAt.toISOString());
+          }
         }
+        if (conflicts.length > 0) {
+          return res.status(409).json({
+            message: weeks > 1
+              ? `Schedule conflict in ${conflicts.length} of ${weeks} weeks: instructor or vehicle already booked`
+              : "Schedule conflict: instructor or vehicle already booked at this time",
+            conflicts,
+          });
+        }
+      }
+
+      if (weeks > 1) {
+        const groupId = crypto.randomUUID();
+        const sessionList = occurrences.map((occ) => ({ ...baseData, startAt: occ.startAt, endAt: occ.endAt, recurrenceGroupId: groupId }));
         const created = await storage.createScheduleSessions(sessionList);
         return res.status(201).json(created);
       }
@@ -2000,8 +2017,8 @@ export async function registerRoutes(
         const vehicleId = updateData.vehicleId !== undefined ? updateData.vehicleId : existing.vehicleId;
         const startAt = updateData.startAt || existing.startAt;
         const endAt = updateData.endAt || existing.endAt;
-        if (instructorId) {
-          const conflict = await storage.checkSessionConflict(instructorId, vehicleId, new Date(startAt), new Date(endAt), sessionId);
+        if (instructorId || vehicleId) {
+          const conflict = await storage.checkSessionConflict(instructorId || null, vehicleId || null, new Date(startAt), new Date(endAt), sessionId, tenantId);
           if (conflict) {
             return res.status(409).json({ message: "Schedule conflict: instructor or vehicle already booked at this time" });
           }
@@ -2237,6 +2254,10 @@ export async function registerRoutes(
             busy.push({ source: "vehicle", startAt: s.startAt, endAt: s.endAt });
           }
         }
+        // SCH-2: servicing blocks make the car busy.
+        for (const b of await storage.getVehicleBlocks(tenantId, { vehicleId, from, to })) {
+          busy.push({ source: "vehicle", startAt: b.startAt, endAt: b.endAt });
+        }
       }
       // FIX-1: expand blocks in each block's location time zone (DST-safe).
       const tzFor = await storage.getTimeZoneResolver(tenantId);
@@ -2250,6 +2271,196 @@ export async function registerRoutes(
     } catch (err) {
       console.error("Failed to load slots:", err);
       res.status(500).json({ message: "Failed to load slots" });
+    }
+  });
+
+  // SCH-2: open slots where an instructor who teaches this at the location,
+  // an active car there and the student are all free. Soonest first.
+  const suggestionsQuery = z.object({
+    locationId: z.coerce.number().int().positive().optional(),
+    enrollmentId: z.coerce.number().int().positive().optional(),
+    from: z.coerce.date().optional(),
+    to: z.coerce.date().optional(),
+    durationMin: z.coerce.number().int().min(15).max(480).default(60),
+    stepMin: z.coerce.number().int().refine((n) => [15, 30, 60].includes(n), "15, 30 or 60").default(15),
+    componentType: z.enum(["BTW_PRACTICE", "BTW_OBSERVATION", "ROAD_TEST"]).default("BTW_PRACTICE"),
+    instructorId: z.string().optional(),
+    limit: z.coerce.number().int().min(1).max(500).default(50),
+    days: z.string().regex(/^[0-6](,[0-6])*$/).optional(),
+    earliest: HHMM.optional(),
+    latest: HHMM.optional(),
+  });
+
+  app.get("/api/tenants/:tenantId/scheduling/suggestions", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN);
+      if (!access) return;
+      const parsed = suggestionsQuery.safeParse(req.query);
+      if (!parsed.success) return res.status(400).json({ message: "Invalid query", errors: parsed.error.errors });
+      const q = parsed.data;
+      const scope = await scopeFor(req, tenantId);
+
+      let enrollment: Awaited<ReturnType<typeof storage.getEnrollmentById>> | undefined;
+      let remainingHours: number | null = null;
+      if (q.enrollmentId) {
+        enrollment = await storage.getEnrollmentById(q.enrollmentId, tenantId);
+        if (!enrollment || !inScope(scope, enrollment.locationId)) return res.status(404).json({ message: "Enrollment not found" });
+        const outstanding = await storage.getOutstandingComponents(enrollment.id, tenantId);
+        remainingHours = outstanding.components.find((c) => c.type === q.componentType)?.remainingHours ?? 0;
+      }
+      const locationId = q.locationId ?? enrollment?.locationId ?? null;
+      if (!locationId) return res.status(400).json({ message: "locationId is required" });
+      if (!inScope(scope, locationId)) return res.status(403).json({ message: "That location is outside your access" });
+      const location = await storage.getLocation(locationId);
+      if (!location || location.tenantId !== tenantId) return res.status(404).json({ message: "Location not found" });
+
+      const now = new Date();
+      const from = q.from ?? now;
+      const to = q.to ?? new Date(from.getTime() + 7 * 86400000);
+      if (to <= from) return res.status(400).json({ message: "to must be after from" });
+      if (to.getTime() - from.getTime() > 31 * 86400000) return res.status(400).json({ message: "Ask for at most 31 days at a time" });
+
+      const tzFor = await storage.getTimeZoneResolver(tenantId);
+      const timeZone = tzFor(locationId);
+      // Sessions starting up to a day before `from` can still overlap it.
+      const sessions = (await storage.getScheduleSessions(tenantId, { from: new Date(from.getTime() - 86400000), to }))
+        .filter((x) => x.status !== "CANCELLED");
+      const win = (a: Date | string, b: Date | string) => ({ startAt: new Date(a), endAt: new Date(b) });
+
+      // Instructors who drive at this location.
+      const members = await storage.getTenantMembers(tenantId);
+      const instructorRows = members.filter((m) => m.role === "instructor" && m.status !== "DISABLED" && m.userId
+        && (!q.instructorId || m.userId === q.instructorId));
+      const teachesDrive = (m: (typeof members)[number]) => {
+        const t = (m.instructorTypeByLocation as Record<string, string> | null)?.[String(locationId)] ?? m.instructorType ?? "BOTH";
+        return t === "DRIVE" || t === "BOTH";
+      };
+      const timeOff = await storage.getInstructorTimeOff(tenantId, { from, to });
+      const allAvailability = await storage.getInstructorAvailability(tenantId);
+      const instructors: InstructorCandidate[] = [];
+      const seenInstructor = new Set<string>();
+      for (const m of instructorRows) {
+        const id = m.userId!;
+        if (seenInstructor.has(id) || !teachesDrive(m)) continue;
+        seenInstructor.add(id);
+        const blocks = allAvailability.filter((a) => a.instructorId === id
+          && (a.locationId == null || a.locationId === locationId)
+          && (a.type === "DRIVE" || a.type === "BOTH"));
+        if (blocks.length === 0) continue;
+        const name = [m.firstName || m.user?.firstName, m.lastName || m.user?.lastName].filter(Boolean).join(" ") || m.user?.email || id;
+        instructors.push({
+          id,
+          name,
+          windows: expandAvailabilityWindows(blocks, from, to, tzFor),
+          busy: [
+            ...sessions.filter((x) => x.instructorId === id).map((x) => win(x.startAt, x.endAt)),
+            ...timeOff.filter((t) => t.instructorId === id).map((t) => win(t.startAt, t.endAt)),
+          ],
+        });
+      }
+
+      // Active cars at this location (cars with no location can go anywhere).
+      const blocksByVehicle = await storage.getVehicleBlocks(tenantId, { from, to });
+      const vehicleList: VehicleCandidate[] = (await storage.getVehicles(tenantId))
+        .filter((v) => v.status === "ACTIVE" && (v.locationId == null || v.locationId === locationId))
+        .sort((a, b) => Number(b.locationId === locationId) - Number(a.locationId === locationId) || a.id - b.id)
+        .map((v) => ({
+          id: v.id,
+          name: v.name,
+          busy: [
+            ...sessions.filter((x) => x.vehicleId === v.id).map((x) => win(x.startAt, x.endAt)),
+            ...blocksByVehicle.filter((b) => b.vehicleId === v.id).map((b) => win(b.startAt, b.endAt)),
+          ],
+        }));
+
+      // The student can't be in two lessons at once.
+      const studentBusy: Array<{ startAt: Date; endAt: Date }> = [];
+      if (enrollment) {
+        const own = await storage.getBookings(tenantId, { enrollmentId: enrollment.id, status: "BOOKED" });
+        const ids = new Set(own.map((b) => b.sessionId));
+        for (const x of sessions) if (ids.has(x.id)) studentBusy.push(win(x.startAt, x.endAt));
+      }
+
+      const preferences = q.days || q.earliest || q.latest
+        ? { daysOfWeek: q.days?.split(",").map(Number), earliest: q.earliest, latest: q.latest }
+        : enrollment?.schedulingPreferences ?? null;
+
+      const slots = suggestSlots({
+        from, to, durationMin: q.durationMin, stepMin: q.stepMin, limit: q.limit, notBefore: now,
+        instructors, vehicles: vehicleList, studentBusy, preferences, timeZone,
+      });
+      res.json({
+        locationId,
+        timeZone,
+        durationMin: q.durationMin,
+        componentType: q.componentType,
+        remainingHours,
+        preferences,
+        slots,
+      });
+    } catch (err) {
+      console.error("Failed to suggest slots:", err);
+      res.status(500).json({ message: "Failed to suggest slots" });
+    }
+  });
+
+  // SCH-2: servicing blocks on a vehicle.
+  const vehicleBlockSchema = z.object({
+    startAt: z.coerce.date(),
+    endAt: z.coerce.date(),
+    reason: z.string().max(500).nullable().optional(),
+  }).refine((b) => b.endAt > b.startAt, { message: "endAt must be after startAt", path: ["endAt"] });
+
+  app.get("/api/tenants/:tenantId/vehicles/:id/blocks", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF))) return;
+      const vehicle = await storage.getVehicle(parseInt(req.params.id), tenantId);
+      if (!vehicle) return res.status(404).json({ message: "Vehicle not found" });
+      const from = req.query.from ? new Date(String(req.query.from)) : undefined;
+      const to = req.query.to ? new Date(String(req.query.to)) : undefined;
+      res.json(await storage.getVehicleBlocks(tenantId, { vehicleId: vehicle.id, from, to }));
+    } catch (err) {
+      res.status(500).json({ message: "Failed to load vehicle blocks" });
+    }
+  });
+
+  app.post("/api/tenants/:tenantId/vehicles/:id/blocks", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN);
+      if (!access) return;
+      const vehicle = await storage.getVehicle(parseInt(req.params.id), tenantId);
+      if (!vehicle) return res.status(404).json({ message: "Vehicle not found" });
+      const parsed = vehicleBlockSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.errors });
+      const block = await storage.createVehicleBlock({
+        tenantId, vehicleId: vehicle.id, startAt: parsed.data.startAt, endAt: parsed.data.endAt,
+        reason: parsed.data.reason ?? null, createdByUserId: access.userId,
+      });
+      // Lessons already booked in that car during the block need moving.
+      const clashing = (await storage.getScheduleSessions(tenantId, { from: new Date(block.startAt.getTime() - 86400000), to: block.endAt }))
+        .filter((x) => x.vehicleId === vehicle.id && x.status !== "CANCELLED"
+          && new Date(x.startAt) < block.endAt && new Date(x.endAt) > block.startAt)
+        .map((x) => ({ id: x.id, startAt: x.startAt, endAt: x.endAt }));
+      res.status(201).json({ block, clashingSessions: clashing });
+    } catch (err) {
+      console.error("Failed to create vehicle block:", err);
+      res.status(500).json({ message: "Failed to create vehicle block" });
+    }
+  });
+
+  app.delete("/api/tenants/:tenantId/vehicles/:id/blocks/:blockId", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
+      const block = await storage.getVehicleBlock(parseInt(req.params.blockId), tenantId);
+      if (!block || block.vehicleId !== parseInt(req.params.id)) return res.status(404).json({ message: "Block not found" });
+      await storage.deleteVehicleBlock(block.id, tenantId);
+      res.json({ message: "Block removed" });
+    } catch (err) {
+      res.status(500).json({ message: "Failed to remove vehicle block" });
     }
   });
 
@@ -4372,6 +4583,8 @@ export async function registerRoutes(
     parentName: z.string().nullable().optional(),
     parentEmail: z.union([z.string().email(), z.literal("")]).nullable().optional(),
     parentPhone: z.string().nullable().optional(),
+    // SCH-2: when the student can drive (location time).
+    schedulingPreferences: schedulingPreferencesSchema.nullable().optional(),
   });
 
   app.get("/api/tenants/:tenantId/enrollments", isAuthenticated, async (req: any, res) => {

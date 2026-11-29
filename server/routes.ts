@@ -12,7 +12,8 @@ import {
   stripPackageMoney,
 } from "./auth/tenant-access";
 import { expandAvailabilityWindows, formatSessionTime } from "./lib/availability";
-import { suggestSlots, type InstructorCandidate, type VehicleCandidate } from "./lib/slot-suggestions";
+import { suggestSlots } from "./lib/slot-suggestions";
+import { checkDrivingDrop, loadDrivingResources, studentBusy } from "./scheduling/driving";
 import { locationScopeGuard, scopeFor, filterToScope, inScope, allowedLocationIds } from "./auth/location-scope";
 import { getClientIp, getRequestBaseUrl, platformBaseUrl } from "./lib/request";
 import { syncPortalHostname } from "./cloudflare/portal-hostnames";
@@ -2321,66 +2322,10 @@ export async function registerRoutes(
       if (to <= from) return res.status(400).json({ message: "to must be after from" });
       if (to.getTime() - from.getTime() > 31 * 86400000) return res.status(400).json({ message: "Ask for at most 31 days at a time" });
 
-      const tzFor = await storage.getTimeZoneResolver(tenantId);
-      const timeZone = tzFor(locationId);
-      // Sessions starting up to a day before `from` can still overlap it.
-      const sessions = (await storage.getScheduleSessions(tenantId, { from: new Date(from.getTime() - 86400000), to }))
-        .filter((x) => x.status !== "CANCELLED");
-      const win = (a: Date | string, b: Date | string) => ({ startAt: new Date(a), endAt: new Date(b) });
-
-      // Instructors who drive at this location.
-      const members = await storage.getTenantMembers(tenantId);
-      const instructorRows = members.filter((m) => m.role === "instructor" && m.status !== "DISABLED" && m.userId
-        && (!q.instructorId || m.userId === q.instructorId));
-      const teachesDrive = (m: (typeof members)[number]) => {
-        const t = (m.instructorTypeByLocation as Record<string, string> | null)?.[String(locationId)] ?? m.instructorType ?? "BOTH";
-        return t === "DRIVE" || t === "BOTH";
-      };
-      const timeOff = await storage.getInstructorTimeOff(tenantId, { from, to });
-      const allAvailability = await storage.getInstructorAvailability(tenantId);
-      const instructors: InstructorCandidate[] = [];
-      const seenInstructor = new Set<string>();
-      for (const m of instructorRows) {
-        const id = m.userId!;
-        if (seenInstructor.has(id) || !teachesDrive(m)) continue;
-        seenInstructor.add(id);
-        const blocks = allAvailability.filter((a) => a.instructorId === id
-          && (a.locationId == null || a.locationId === locationId)
-          && (a.type === "DRIVE" || a.type === "BOTH"));
-        if (blocks.length === 0) continue;
-        const name = [m.firstName || m.user?.firstName, m.lastName || m.user?.lastName].filter(Boolean).join(" ") || m.user?.email || id;
-        instructors.push({
-          id,
-          name,
-          windows: expandAvailabilityWindows(blocks, from, to, tzFor),
-          busy: [
-            ...sessions.filter((x) => x.instructorId === id).map((x) => win(x.startAt, x.endAt)),
-            ...timeOff.filter((t) => t.instructorId === id).map((t) => win(t.startAt, t.endAt)),
-          ],
-        });
-      }
-
-      // Active cars at this location (cars with no location can go anywhere).
-      const blocksByVehicle = await storage.getVehicleBlocks(tenantId, { from, to });
-      const vehicleList: VehicleCandidate[] = (await storage.getVehicles(tenantId))
-        .filter((v) => v.status === "ACTIVE" && (v.locationId == null || v.locationId === locationId))
-        .sort((a, b) => Number(b.locationId === locationId) - Number(a.locationId === locationId) || a.id - b.id)
-        .map((v) => ({
-          id: v.id,
-          name: v.name,
-          busy: [
-            ...sessions.filter((x) => x.vehicleId === v.id).map((x) => win(x.startAt, x.endAt)),
-            ...blocksByVehicle.filter((b) => b.vehicleId === v.id).map((b) => win(b.startAt, b.endAt)),
-          ],
-        }));
-
+      const { timeZone, sessions, instructors, vehicles: vehicleList } =
+        await loadDrivingResources(tenantId, locationId, from, to, { instructorId: q.instructorId });
       // The student can't be in two lessons at once.
-      const studentBusy: Array<{ startAt: Date; endAt: Date }> = [];
-      if (enrollment) {
-        const own = await storage.getBookings(tenantId, { enrollmentId: enrollment.id, status: "BOOKED" });
-        const ids = new Set(own.map((b) => b.sessionId));
-        for (const x of sessions) if (ids.has(x.id)) studentBusy.push(win(x.startAt, x.endAt));
-      }
+      const busyStudent = enrollment ? await studentBusy(tenantId, enrollment.id, sessions) : [];
 
       const preferences = q.days || q.earliest || q.latest
         ? { daysOfWeek: q.days?.split(",").map(Number), earliest: q.earliest, latest: q.latest }
@@ -2388,7 +2333,7 @@ export async function registerRoutes(
 
       const slots = suggestSlots({
         from, to, durationMin: q.durationMin, stepMin: q.stepMin, limit: q.limit, notBefore: now,
-        instructors, vehicles: vehicleList, studentBusy, preferences, timeZone,
+        instructors, vehicles: vehicleList, studentBusy: busyStudent, preferences, timeZone,
       });
       res.json({
         locationId,
@@ -2402,6 +2347,145 @@ export async function registerRoutes(
     } catch (err) {
       console.error("Failed to suggest slots:", err);
       res.status(500).json({ message: "Failed to suggest slots" });
+    }
+  });
+
+  // SCH-1: everything the driving calendar draws for one location and day
+  // range: instructors who drive there (availability, time off, sessions),
+  // the lessons with their students, and the location's cars.
+  const boardQuery = z.object({
+    locationId: z.coerce.number().int().positive(),
+    from: z.coerce.date(),
+    to: z.coerce.date(),
+  });
+
+  app.get("/api/tenants/:tenantId/scheduling/driving-board", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
+      const parsed = boardQuery.safeParse(req.query);
+      if (!parsed.success) return res.status(400).json({ message: "Invalid query", errors: parsed.error.errors });
+      const { locationId, from, to } = parsed.data;
+      if (to <= from || to.getTime() - from.getTime() > 8 * 86400000) {
+        return res.status(400).json({ message: "Ask for up to 8 days" });
+      }
+      if (!inScope(await scopeFor(req, tenantId), locationId)) return res.status(403).json({ message: "That location is outside your access" });
+      const location = await storage.getLocation(locationId);
+      if (!location || location.tenantId !== tenantId) return res.status(404).json({ message: "Location not found" });
+
+      const r = await loadDrivingResources(tenantId, locationId, from, to);
+      const instructorIds = new Set(r.instructors.map((i) => i.id));
+      const vehicleNames = new Map((await storage.getVehicles(tenantId)).map((v) => [v.id, v.name]));
+      const shown = r.sessions.filter((x) => x.instructorId && instructorIds.has(x.instructorId));
+      const sessionBookings = await Promise.all(shown.map((x) => storage.getSessionBookings(x.id, tenantId)));
+      const lessons = shown.map((x, i) => ({
+        id: x.id,
+        instructorId: x.instructorId,
+        startAt: x.startAt,
+        endAt: x.endAt,
+        type: x.type,
+        componentType: x.componentType,
+        locationId: x.locationId,
+        // Busy elsewhere: shown greyed, not draggable.
+        atThisLocation: x.locationId === locationId,
+        vehicleId: x.vehicleId,
+        vehicleName: x.vehicleId ? vehicleNames.get(x.vehicleId) ?? null : null,
+        capacity: x.capacity,
+        students: sessionBookings[i]
+          .filter((b) => b.status !== "CANCELLED")
+          .map((b) => ({
+            bookingId: b.id,
+            enrollmentId: b.enrollmentId,
+            status: b.status,
+            componentType: b.componentType,
+            name: b.enrollment ? `${b.enrollment.firstName} ${b.enrollment.lastName}` : null,
+          })),
+      }));
+      res.json({
+        locationId,
+        timeZone: r.timeZone,
+        instructors: r.instructors.map((i) => ({ id: i.id, name: i.name, windows: i.windows, timeOff: i.timeOff })),
+        vehicles: r.vehicles.map((v) => ({ id: v.id, name: v.name })),
+        lessons,
+      });
+    } catch (err) {
+      console.error("Failed to load driving board:", err);
+      res.status(500).json({ message: "Failed to load driving board" });
+    }
+  });
+
+  // SCH-1: the side panel. Confirmed enrollments at the location that still
+  // have practice or observation hours to book.
+  app.get("/api/tenants/:tenantId/scheduling/driving-queue", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
+      const locationId = parseInt(String(req.query.locationId));
+      if (!Number.isFinite(locationId)) return res.status(400).json({ message: "locationId is required" });
+      if (!inScope(await scopeFor(req, tenantId), locationId)) return res.status(403).json({ message: "That location is outside your access" });
+      const q = String(req.query.q ?? "").trim().toLowerCase();
+
+      const ACTIVE = new Set(["confirmed", "active", "in_progress"]);
+      const rows = (await storage.getEnrollments(tenantId, q ? { search: q } : {}))
+        .filter((e) => e.locationId === locationId && ACTIVE.has(e.status) && e.packageId)
+        .slice(0, 300);
+      const packages = new Map((await storage.getPackages(tenantId)).map((p) => [p.id, p]));
+      const out = [];
+      for (const e of rows) {
+        const o = await storage.getOutstandingComponents(e.id, tenantId);
+        const practice = o.components.find((c) => c.type === "BTW_PRACTICE")?.remainingHours ?? 0;
+        const observation = o.components.find((c) => c.type === "BTW_OBSERVATION")?.remainingHours ?? 0;
+        if (practice <= 0 && observation <= 0) continue;
+        const pkg = e.packageId ? packages.get(e.packageId) : undefined;
+        out.push({
+          enrollmentId: e.id,
+          studentKey: e.userId ?? `email:${e.email.trim().toLowerCase()}`,
+          name: `${e.firstName} ${e.lastName}`,
+          email: e.email,
+          phone: e.phone,
+          packageName: pkg?.name ?? null,
+          remaining: { BTW_PRACTICE: practice, BTW_OBSERVATION: observation },
+          inClassGate: o.inClassGate,
+          defaultComponentType: practice > 0 ? "BTW_PRACTICE" : "BTW_OBSERVATION",
+          // SCH-1: the package sets the usual lesson length (1h if unset).
+          defaultDurationMin: pkg?.lessonDurationMinutes ?? 60,
+        });
+      }
+      out.sort((a, b) => a.name.localeCompare(b.name));
+      res.json({ students: out });
+    } catch (err) {
+      console.error("Failed to load driving queue:", err);
+      res.status(500).json({ message: "Failed to load driving queue" });
+    }
+  });
+
+  // SCH-1: would this drop be accepted, and with which car? Called while
+  // dragging, so the refusal reason shows before the drop.
+  const dropCheckSchema = z.object({
+    locationId: z.number().int().positive(),
+    instructorId: z.string().min(1),
+    startAt: z.coerce.date(),
+    endAt: z.coerce.date(),
+    vehicleId: z.number().int().positive().nullable().optional(),
+    enrollmentId: z.number().int().positive().nullable().optional(),
+    sessionId: z.number().int().positive().nullable().optional(),
+    componentType: z.enum(["BTW_PRACTICE", "BTW_OBSERVATION", "ROAD_TEST"]).default("BTW_PRACTICE"),
+  }).refine((b) => b.endAt > b.startAt, { message: "endAt must be after startAt", path: ["endAt"] });
+
+  app.post("/api/tenants/:tenantId/scheduling/check", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
+      const parsed = dropCheckSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.errors });
+      if (parsed.data.sessionId) {
+        const sess = await storage.getScheduleSession(parsed.data.sessionId, tenantId);
+        if (!sess) return res.status(404).json({ message: "Session not found" });
+      }
+      res.json(await checkDrivingDrop({ tenantId, ...parsed.data }));
+    } catch (err) {
+      console.error("Failed to check drop:", err);
+      res.status(500).json({ message: "Failed to check" });
     }
   });
 

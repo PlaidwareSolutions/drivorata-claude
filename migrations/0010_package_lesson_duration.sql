@@ -1,0 +1,1 @@
+ALTER TABLE "packages" ADD COLUMN "lesson_duration_minutes" integer;

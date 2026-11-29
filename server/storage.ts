@@ -109,6 +109,9 @@ import {
   tenantPaymentSettings,
   vehicles,
   instructorAvailability,
+  instructorTimeOff,
+  type InstructorTimeOff,
+  type InsertInstructorTimeOff,
   scheduleSessions,
   bookings,
   savedBlocks,
@@ -407,7 +410,15 @@ export interface IStorage {
   deleteVehicle(id: number, tenantId: number): Promise<void>;
 
   // Phase 2: Instructor Availability
-  getInstructorAvailability(tenantId: number, instructorId?: string): Promise<InstructorAvailability[]>;
+  /** ACTIVE blocks only, unless includePending (FIX-2). */
+  getInstructorAvailability(tenantId: number, instructorId?: string, opts?: { includePending?: boolean }): Promise<InstructorAvailability[]>;
+  getInstructorAvailabilityBlock(id: number, tenantId: number): Promise<InstructorAvailability | undefined>;
+  getInstructorTimeOff(tenantId: number, filters?: { instructorId?: string; from?: Date; to?: Date; includePending?: boolean }): Promise<InstructorTimeOff[]>;
+  getInstructorTimeOffById(id: number, tenantId: number): Promise<InstructorTimeOff | undefined>;
+  createInstructorTimeOff(row: InsertInstructorTimeOff): Promise<InstructorTimeOff>;
+  updateInstructorTimeOff(id: number, tenantId: number, data: Partial<InsertInstructorTimeOff>): Promise<InstructorTimeOff>;
+  deleteInstructorTimeOff(id: number, tenantId: number): Promise<void>;
+  hasTimeOffOverlap(instructorId: string, startAt: Date, endAt: Date, tenantId?: number): Promise<boolean>;
   createInstructorAvailability(block: InsertInstructorAvailability): Promise<InstructorAvailability>;
   updateInstructorAvailability(id: number, tenantId: number, data: Partial<InsertInstructorAvailability>): Promise<InstructorAvailability>;
   deleteInstructorAvailability(id: number, tenantId: number): Promise<void>;
@@ -592,6 +603,8 @@ export interface IStorage {
   setCartStatus(cartId: string, status: "open" | "checkout_pending" | "converted" | "abandoned"): Promise<void>;
   setCartCustomer(cartId: string, customer: any, locationId: number | null): Promise<void>;
   setCartLocation(cartId: string, locationId: number | null): Promise<void>;
+  setCartPromoCode(cartId: string, promoCode: string | null): Promise<void>;
+  setCartItemPricing(cartId: string, itemId: number, promotionId: number | null, discountCents: number): Promise<void>;
   listPendingCashPayments(tenantId: number): Promise<Array<Payment & { enrollment: Enrollment | null; cartCustomer: any; cartItems: Array<{ package: Package | null; offering: ScheduleOffering | null; quantity: number }> }>>;
   countPendingCashPayments(tenantId: number): Promise<number>;
   listUnconfirmedCardPayments(tenantId: number): Promise<Array<Payment & { enrollment: Enrollment | null; cartCustomer: any; cartItems: Array<{ package: Package | null; offering: ScheduleOffering | null; quantity: number }> }>>;
@@ -1622,6 +1635,16 @@ export class DatabaseStorage implements IStorage {
       .where(eq(carts.id, cartId));
   }
 
+  async setCartPromoCode(cartId: string, promoCode: string | null): Promise<void> {
+    await db.update(carts).set({ promoCode, updatedAt: new Date() }).where(eq(carts.id, cartId));
+  }
+
+  async setCartItemPricing(cartId: string, itemId: number, promotionId: number | null, discountCents: number): Promise<void> {
+    await db.update(cartItems)
+      .set({ promotionId, discountCents })
+      .where(and(eq(cartItems.id, itemId), eq(cartItems.cartId, cartId)));
+  }
+
   async listPendingCashPayments(tenantId: number): Promise<Array<Payment & { enrollment: Enrollment | null; cartCustomer: any; cartItems: Array<{ package: Package | null; offering: ScheduleOffering | null; quantity: number }> }>> {
     const rows = await db.select().from(payments)
       .where(and(
@@ -1996,7 +2019,10 @@ export class DatabaseStorage implements IStorage {
             parentEmail: customer.parentEmail || null,
             parentPhone: customer.parentPhone || null,
             status: "pending_payment",
-            priceSnapshotCents: item.priceCents,
+            // FIX-5: the price after the promotion fixed at checkout.
+            priceSnapshotCents: item.priceCents - (item.discountCents ?? 0),
+            promotionId: item.discountCents ? item.promotionId ?? null : null,
+            discountCents: item.discountCents ?? 0,
             currencySnapshot: "USD",
             packageSnapshotJson: {
               name: pkg.name, price: pkg.price,
@@ -2004,7 +2030,7 @@ export class DatabaseStorage implements IStorage {
               driveHoursRequired: pkg.driveHoursRequired,
               isAddOn: pkg.isAddOn,
             },
-            amountPaid: item.priceCents,
+            amountPaid: item.priceCents - (item.discountCents ?? 0),
             cartId: cart.id,
             reference: payment.reference ?? null,
             offeringId: item.offeringId ?? null,
@@ -3251,10 +3277,61 @@ export class DatabaseStorage implements IStorage {
 
   // ===== Phase 2: Instructor Availability =====
 
-  async getInstructorAvailability(tenantId: number, instructorId?: string): Promise<InstructorAvailability[]> {
+  async getInstructorAvailability(tenantId: number, instructorId?: string, opts?: { includePending?: boolean }): Promise<InstructorAvailability[]> {
     const conditions = [eq(instructorAvailability.tenantId, tenantId)];
     if (instructorId) conditions.push(eq(instructorAvailability.instructorId, instructorId));
+    if (!opts?.includePending) conditions.push(eq(instructorAvailability.status, "ACTIVE"));
     return db.select().from(instructorAvailability).where(and(...conditions));
+  }
+
+  async getInstructorAvailabilityBlock(id: number, tenantId: number): Promise<InstructorAvailability | undefined> {
+    const [row] = await db.select().from(instructorAvailability)
+      .where(and(eq(instructorAvailability.id, id), eq(instructorAvailability.tenantId, tenantId)));
+    return row;
+  }
+
+  // ===== FIX-2: Instructor time off =====
+
+  async getInstructorTimeOff(tenantId: number, filters?: { instructorId?: string; from?: Date; to?: Date; includePending?: boolean }): Promise<InstructorTimeOff[]> {
+    const conditions = [eq(instructorTimeOff.tenantId, tenantId)];
+    if (filters?.instructorId) conditions.push(eq(instructorTimeOff.instructorId, filters.instructorId));
+    if (filters?.to) conditions.push(lt(instructorTimeOff.startAt, filters.to));
+    if (filters?.from) conditions.push(sql`${instructorTimeOff.endAt} > ${filters.from}`);
+    if (!filters?.includePending) conditions.push(eq(instructorTimeOff.status, "ACTIVE"));
+    return db.select().from(instructorTimeOff).where(and(...conditions)).orderBy(instructorTimeOff.startAt);
+  }
+
+  async getInstructorTimeOffById(id: number, tenantId: number): Promise<InstructorTimeOff | undefined> {
+    const [row] = await db.select().from(instructorTimeOff)
+      .where(and(eq(instructorTimeOff.id, id), eq(instructorTimeOff.tenantId, tenantId)));
+    return row;
+  }
+
+  async createInstructorTimeOff(row: InsertInstructorTimeOff): Promise<InstructorTimeOff> {
+    const [created] = await db.insert(instructorTimeOff).values(row).returning();
+    return created;
+  }
+
+  async updateInstructorTimeOff(id: number, tenantId: number, data: Partial<InsertInstructorTimeOff>): Promise<InstructorTimeOff> {
+    const [updated] = await db.update(instructorTimeOff).set(data)
+      .where(and(eq(instructorTimeOff.id, id), eq(instructorTimeOff.tenantId, tenantId))).returning();
+    return updated;
+  }
+
+  async deleteInstructorTimeOff(id: number, tenantId: number): Promise<void> {
+    await db.delete(instructorTimeOff).where(and(eq(instructorTimeOff.id, id), eq(instructorTimeOff.tenantId, tenantId)));
+  }
+
+  async hasTimeOffOverlap(instructorId: string, startAt: Date, endAt: Date, tenantId?: number): Promise<boolean> {
+    const conditions = [
+      eq(instructorTimeOff.instructorId, instructorId),
+      eq(instructorTimeOff.status, "ACTIVE"),
+      lt(instructorTimeOff.startAt, endAt),
+      sql`${instructorTimeOff.endAt} > ${startAt}`,
+    ];
+    if (tenantId !== undefined) conditions.push(eq(instructorTimeOff.tenantId, tenantId));
+    const [row] = await db.select({ id: instructorTimeOff.id }).from(instructorTimeOff).where(and(...conditions)).limit(1);
+    return !!row;
   }
 
   async createInstructorAvailability(block: InsertInstructorAvailability): Promise<InstructorAvailability> {
@@ -3736,6 +3813,9 @@ export class DatabaseStorage implements IStorage {
         sql`${scheduleSessions.endAt} > ${params.newStartAt}`,
       ));
       if (conflictRows.length > 0) return { ok: false, reason: "Instructor has a conflicting session at the new time." };
+      if (await this.hasTimeOffOverlap(instructorId, params.newStartAt, params.newEndAt, params.tenantId)) {
+        return { ok: false, reason: "Instructor has time off at the new time." };
+      }
 
       const newAvailability = await this.getInstructorAvailability(params.tenantId, instructorId);
       if (newAvailability.length > 0) {
@@ -3845,6 +3925,8 @@ export class DatabaseStorage implements IStorage {
       .from(scheduleSessions)
       .where(and(eq(scheduleSessions.instructorId, instructorId), ...baseConditions));
     if ((instructorConflict[0]?.count || 0) > 0) return true;
+    // FIX-2: time off makes the instructor busy.
+    if (await this.hasTimeOffOverlap(instructorId, startAt, endAt, tenantId)) return true;
 
     if (vehicleId) {
       const vehicleConflict = await db

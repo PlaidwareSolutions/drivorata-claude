@@ -38,7 +38,7 @@ import {
 import { EnrollmentEmailActivity, type EnrollmentEmail } from "@/components/admin/enrollment-email-activity";
 import { IdCard, UserCheck, UserX, Wallet } from "lucide-react";
 import { BtwScheduler } from "@/components/admin/btw-scheduler";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { apiErrorMessage, apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
 interface ComponentProgress {
@@ -48,6 +48,15 @@ interface ComponentProgress {
   bookedHours: number;
   attendedHours: number;
   remainingHours: number;
+}
+
+interface RoadTestRequirement { code: string; label: string; detail: string }
+interface RoadTestEligibility {
+  eligible: boolean;
+  eligibleFrom: string | null;
+  completed: RoadTestRequirement[];
+  outstanding: RoadTestRequirement[];
+  amountOwedCents: number;
 }
 
 interface StudentChargeRow {
@@ -64,7 +73,9 @@ interface StudentChargeRow {
 interface StudentDetailData {
   studentKey?: string | null;
   hasAccount?: boolean;
-  licence?: { permitNumber: string | null; permitExpiry: string | null; licenseNumber: string | null; licenseExpiry: string | null } | null;
+  licence?: { permitNumber: string | null; permitExpiry: string | null; permitIssuedAt?: string | null; licenseNumber: string | null; licenseExpiry: string | null } | null;
+  permitIssuedAt?: string | null;
+  roadTest?: Record<number, RoadTestEligibility | null>;
   attendance?: { upcoming: number; attended: number; noShow: number; cancelled: number };
   balance?: { chargedCents: number; paidCents: number; owedCents: number; feesOwedCents?: number } | null;
   charges?: StudentChargeRow[];
@@ -436,6 +447,14 @@ export default function StudentDetailPage() {
               Not on file. The student adds these to their profile after creating a login.
             </p>
           )}
+          <PermitIssuedRow
+            tenantId={tenantId!}
+            studentKey={data.studentKey ?? userId!}
+            value={data.permitIssuedAt ?? null}
+            canEdit={canEditContact}
+            detailKey={["/api/tenants", tenantId, "students", userId, "detail"]}
+          />
+          <RoadTestReadiness data={data} />
         </CardContent>
       </Card>
 
@@ -687,6 +706,76 @@ export default function StudentDetailPage() {
           />
         )}
       </div>
+    </div>
+  );
+}
+
+/** STU-3: the learner permit's issue date, which starts the holding period. */
+function PermitIssuedRow({ tenantId, studentKey, value, canEdit, detailKey }: {
+  tenantId: number; studentKey: string; value: string | null; canEdit: boolean; detailKey: unknown[];
+}) {
+  const { toast } = useToast();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value ?? "");
+  const save = useMutation({
+    mutationFn: async () => apiRequest("PATCH", `/api/tenants/${tenantId}/students/${encodeURIComponent(studentKey)}/permit`, { permitIssuedAt: draft || null }),
+    onSuccess: () => { setEditing(false); queryClient.invalidateQueries({ queryKey: detailKey }); toast({ title: "Permit date saved" }); },
+    onError: (e: any) => toast({ title: "Not saved", description: apiErrorMessage(e), variant: "destructive" }),
+  });
+  return (
+    <div className="mt-3 flex items-center gap-2 flex-wrap text-sm" data-testid="row-permit-issued">
+      <span className="text-muted-foreground">Permit issued:</span>
+      {editing ? (
+        <>
+          <Input type="date" value={draft} onChange={(e) => setDraft(e.target.value)} className="h-8 w-[160px]" data-testid="input-permit-issued" />
+          <Button size="sm" onClick={() => save.mutate()} disabled={save.isPending} data-testid="button-permit-issued-save">Save</Button>
+          <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
+        </>
+      ) : (
+        <>
+          <span className="font-medium" data-testid="text-permit-issued">{value ? formatDob(value) : "Not on file"}</span>
+          {canEdit && (
+            <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => { setDraft(value ?? ""); setEditing(true); }} data-testid="button-permit-issued-edit">
+              <Pencil className="h-3.5 w-3.5" />
+            </Button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** STU-3: one line per enrollment with a road test: ready, or what's left. */
+function RoadTestReadiness({ data }: { data: StudentDetailData }) {
+  const rows = data.enrollments.filter((e: any) =>
+    data.roadTest?.[e.id] && data.progress?.[e.id]?.components.some((c) => c.type === "ROAD_TEST"));
+  if (rows.length === 0) return null;
+  const packageName = (e: any) => data.packages.find((p: any) => p.id === e.packageId)?.name ?? `Enrollment #${e.id}`;
+  return (
+    <div className="mt-4 space-y-2" data-testid="section-road-test">
+      <p className="text-sm font-medium">Road test</p>
+      {rows.map((e: any) => {
+        const r = data.roadTest![e.id]!;
+        return (
+          <div key={e.id} className="rounded-md border p-3 text-sm" data-testid={`road-test-${e.id}`}>
+            <div className="flex items-center gap-2 flex-wrap">
+              <Badge variant={r.eligible ? "default" : "outline"} data-testid={`badge-road-test-${e.id}`}>{r.eligible ? "Eligible" : "Not eligible yet"}</Badge>
+              {rows.length > 1 && <span className="text-muted-foreground">{packageName(e)}</span>}
+              {!r.eligible && r.eligibleFrom && <span className="text-muted-foreground">Eligible from {formatDob(r.eligibleFrom)} if the rest is done</span>}
+            </div>
+            {r.outstanding.length > 0 && (
+              <ul className="mt-2 space-y-0.5">
+                {r.outstanding.map((x) => (
+                  <li key={x.code} className="text-destructive">{x.label}: {x.detail}</li>
+                ))}
+              </ul>
+            )}
+            {r.completed.length > 0 && (
+              <p className="mt-1 text-xs text-muted-foreground">Done: {r.completed.map((x) => x.label.toLowerCase()).join(", ")}</p>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

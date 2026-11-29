@@ -97,6 +97,21 @@ export const insertPlatformPlanSchema = createInsertSchema(platformPlans).omit({
 export type InsertPlatformPlan = z.infer<typeof insertPlatformPlanSchema>;
 export type PlatformPlan = typeof platformPlans.$inferSelect;
 
+/** STU-3: road test eligibility rules a school can change. */
+export interface RoadTestRules {
+  /** Refuse road test bookings for students who aren't eligible. */
+  enforce: boolean;
+  /** Every classroom, practice and observation hour in the package attended. */
+  requireHours: boolean;
+  minAge: number;
+  /** Days a student under 18 must have held the learner permit. */
+  permitDaysUnder18: number;
+  /** Same, for 18 and over (0 = none). */
+  permitDaysAdult: number;
+  /** Unpaid fees block the road test. */
+  blockOnOwed: boolean;
+}
+
 export const tenants = pgTable("tenants", {
   id: serial("id").primaryKey(),
   name: varchar("name").notNull(),
@@ -131,6 +146,8 @@ export const tenants = pgTable("tenants", {
   noShowForfeitsHours: boolean("no_show_forfeits_hours").notNull().default(true),
   // When true, owed charges block new bookings until paid or waived.
   feesBlockBooking: boolean("fees_block_booking").notNull().default(true),
+  // STU-3: road test eligibility rules; null = Texas defaults (server/lib/road-test.ts).
+  roadTestRules: jsonb("road_test_rules").$type<Partial<RoadTestRules>>(),
   staleCreditReminderEnabled: boolean("stale_credit_reminder_enabled").default(false),
   staleCreditReminderDays: integer("stale_credit_reminder_days").default(30),
   showPendingInterest: boolean("show_pending_interest").default(false),
@@ -158,7 +175,12 @@ export const tenants = pgTable("tenants", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
-export const insertTenantSchema = createInsertSchema(tenants).omit({
+export const insertTenantSchema = createInsertSchema(tenants, {
+  roadTestRules: z.object({
+    enforce: z.boolean(), requireHours: z.boolean(), blockOnOwed: z.boolean(),
+    minAge: z.number().int(), permitDaysUnder18: z.number().int(), permitDaysAdult: z.number().int(),
+  }).partial().nullable().optional(),
+}).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
@@ -244,6 +266,8 @@ export const tenantMembers = pgTable(
     licenseExpiry: varchar("license_expiry"),
     permitNumber: varchar("permit_number"),
     permitExpiry: varchar("permit_expiry"),
+    // STU-3: learner permit issue date (YYYY-MM-DD).
+    permitIssuedAt: varchar("permit_issued_at", { length: 10 }),
     profileCompleted: boolean("profile_completed").default(false),
     invitedByUserId: varchar("invited_by_user_id"),
     invitedAt: timestamp("invited_at"),
@@ -572,6 +596,9 @@ export const enrollments = pgTable(
     email: varchar("email").notNull(),
     phone: varchar("phone"),
     dateOfBirth: varchar("date_of_birth"),
+    // STU-3: permit issue date for a student with no account (YYYY-MM-DD);
+    // students with an account keep it on their membership.
+    permitIssuedAt: varchar("permit_issued_at", { length: 10 }),
     parentName: varchar("parent_name"),
     parentEmail: varchar("parent_email"),
     parentPhone: varchar("parent_phone"),

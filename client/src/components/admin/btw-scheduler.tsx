@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AlertTriangle, Calendar, CheckCircle2 } from "lucide-react";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { apiErrorBody, apiErrorMessage, apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
 interface Props {
@@ -34,6 +34,9 @@ export function BtwScheduler({ tenantId, enrollmentId }: Props) {
   const [startAt, setStartAt] = useState("");
   const [endAt, setEndAt] = useState("");
   const [notes, setNotes] = useState("");
+  // STU-3: set when the road test was refused; the admin may book anyway with a reason.
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [override, setOverride] = useState("");
 
   const { data: comps } = useQuery<any>({
     queryKey: ["/api/tenants", tenantId, "enrollments", enrollmentId, "components"],
@@ -112,6 +115,7 @@ export function BtwScheduler({ tenantId, enrollmentId }: Props) {
         startAt: new Date(startAt).toISOString(),
         endAt: new Date(endAt).toISOString(),
         notes,
+        ...(refusal && override.trim() ? { eligibilityOverride: override.trim() } : {}),
       });
       return res.json();
     },
@@ -120,10 +124,12 @@ export function BtwScheduler({ tenantId, enrollmentId }: Props) {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "enrollments", enrollmentId, "components"] });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "sessions"] });
       setOpen(false);
-      setStartAt(""); setEndAt(""); setNotes("");
+      setStartAt(""); setEndAt(""); setNotes(""); setRefusal(null); setOverride("");
     },
     onError: (e: any) => {
-      toast({ title: "Could not schedule", description: e?.message || "Error", variant: "destructive" });
+      const body = apiErrorBody(e);
+      if (body?.code === "NOT_ELIGIBLE_FOR_ROAD_TEST" && body.canOverride) setRefusal(body.message);
+      toast({ title: "Could not schedule", description: apiErrorMessage(e, "Error"), variant: "destructive" });
     },
   });
 
@@ -246,6 +252,16 @@ export function BtwScheduler({ tenantId, enrollmentId }: Props) {
             <Label>Notes</Label>
             <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} data-testid={`input-notes-${enrollmentId}`} />
           </div>
+          {refusal && componentType === "ROAD_TEST" && (
+            <div className="space-y-1 sm:col-span-2" data-testid={`road-test-refusal-${enrollmentId}`}>
+              <Alert variant="destructive">
+                <AlertTriangle className="h-4 w-4" />
+                <AlertDescription>{refusal}</AlertDescription>
+              </Alert>
+              <Label>Book anyway: reason (kept in the audit log)</Label>
+              <Input value={override} onChange={(e) => setOverride(e.target.value)} placeholder="e.g. DPS confirmed the permit date" data-testid={`input-road-test-override-${enrollmentId}`} />
+            </div>
+          )}
           {durationInvalid && (
             <Alert variant="destructive" className="sm:col-span-2">
               <AlertTriangle className="h-4 w-4" />

@@ -251,6 +251,7 @@ function buildEnrollmentMessage(ctx: EnrollmentContext, state: EnrollmentState) 
       { label: "Status", value: payment.status === "COMPLETED" ? "Paid" : `${payment.status} — not paid` },
       { label: "Amount", value: formatCents(payment.amountCents, payment.currency) },
       ...(payment.serviceFeeCents ? [{ label: "Of which service fee", value: formatCents(payment.serviceFeeCents, payment.currency) }] : []),
+      ...(payment.discountCents ? [{ label: "Promotion discount", value: `${formatCents(payment.discountCents, payment.currency)} off${(payment.metadataJson as any)?.promoCode ? ` (code ${(payment.metadataJson as any).promoCode})` : ""}` }] : []),
       ...(payment.cartId && payment.status === "COMPLETED" ? [{ label: "Covers", value: "the whole order (cart)" }] : []),
       { label: "Method", value: paymentMethodLabel(payment.provider) },
       { label: payment.status === "COMPLETED" ? "Paid at" : "Started at", value: formatLocalDateTime(payment.completedAt || payment.createdAt, ctx.timezone) },

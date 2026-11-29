@@ -37,6 +37,9 @@ export interface PurchaseItem {
   locationName?: string | null;
   timezone?: string | null;
   priceCents: number;
+  // FIX-5: promotion discount already taken off priceCents.
+  discountCents?: number;
+  promotionId?: number;
 }
 
 export function purchaseItem(args: {
@@ -46,11 +49,15 @@ export function purchaseItem(args: {
   onlineCourseId?: number;
   offering?: Pick<ScheduleOffering, "id" | "name" | "startsAt" | "endsAt"> | null;
   location?: Pick<Location, "id" | "name" | "timezone"> | null;
+  discountCents?: number;
+  promotionId?: number | null;
 }): PurchaseItem {
   const { offering, location } = args;
   return {
     name: args.name,
     priceCents: args.priceCents,
+    ...(args.discountCents ? { discountCents: args.discountCents } : {}),
+    ...(args.discountCents && args.promotionId != null ? { promotionId: args.promotionId } : {}),
     ...(args.packageId != null ? { packageId: args.packageId } : {}),
     ...(args.onlineCourseId != null ? { onlineCourseId: args.onlineCourseId } : {}),
     ...(offering

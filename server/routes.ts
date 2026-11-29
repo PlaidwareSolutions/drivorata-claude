@@ -118,6 +118,7 @@ import {
 } from "./cart-reminders";
 import swaggerUi from "swagger-ui-express";
 import { openApiSpec } from "./openapi";
+import { normalizePromoCode, priceLines, promoCodeError, promoCodeExists, promotionMetadata, paymentPromotion } from "./lib/promotions";
 
 declare global {
   namespace Express {
@@ -5476,6 +5477,8 @@ export async function registerRoutes(
     utm_medium: z.string().max(200).optional(),
     utm_campaign: z.string().max(200).optional(),
     gclid: z.string().max(500).optional(),
+    // FIX-5: optional promotion code.
+    promoCode: z.string().trim().max(40).optional(),
   });
 
   app.post("/api/public/tenant/:slug/checkout/start", requireApiKey, async (req, res) => {
@@ -5536,10 +5539,21 @@ export async function registerRoutes(
 
       // Apply per-location price override (if any) so the buyer is charged the
       // location-specific price advertised on the storefront.
-      const subtotalCents = await storage.getEffectivePackagePrice(
+      const listPriceCents = await storage.getEffectivePackagePrice(
         pkg.id,
         locationId ?? null,
       );
+      // FIX-5: best matching promotion. subtotalCents is after the discount,
+      // so subtotal + fee = total stays true for existing storefronts.
+      const promoCode = normalizePromoCode(parsed.data.promoCode);
+      const [priced] = await priceLines(tenant.id, [{ packageId: pkg.id, listPriceCents }], {
+        locationId: locationId ?? null,
+        code: promoCode,
+      });
+      const promoError = await promoCodeError(tenant.id, promoCode, [priced]);
+      if (promoError) return sendCartCheckoutError(res, promoError);
+      const { discountCents, promotionId } = priced;
+      const subtotalCents = priced.netPriceCents;
 
       const settings = await storage.getTenantPaymentSettings(tenant.id);
       if (!settings) {
@@ -5610,10 +5624,13 @@ export async function registerRoutes(
         parentPhone: parent?.phone || student.parentPhone || null,
         status: "pending_payment",
         priceSnapshotCents: subtotalCents,
+        promotionId,
+        discountCents,
         currencySnapshot: "USD",
         packageSnapshotJson: {
           name: pkg.name,
           price: subtotalCents,
+          ...(discountCents ? { listPriceCents, discountCents } : {}),
           classroomHoursRequired: pkg.classroomHoursRequired,
           driveHoursRequired: pkg.driveHoursRequired,
         },
@@ -5622,7 +5639,7 @@ export async function registerRoutes(
 
       const purchaseLocation = locationId ? await storage.getLocation(locationId) : null;
       const purchase = [
-        purchaseItem({ name: pkg.name, priceCents: subtotalCents, packageId: pkg.id, location: purchaseLocation }),
+        purchaseItem({ name: pkg.name, priceCents: subtotalCents, packageId: pkg.id, location: purchaseLocation, discountCents, promotionId }),
       ];
 
       const paymentData: any = {
@@ -5632,6 +5649,8 @@ export async function registerRoutes(
         status: "CREATED",
         amountCents: grossAmountCents,
         serviceFeeCents,
+        promotionId,
+        discountCents,
         currency: "USD",
         idempotencyKey: crypto.randomUUID(),
         metadataJson: {
@@ -5640,6 +5659,7 @@ export async function registerRoutes(
           packageName: pkg.name,
           purchase,
           ...attributionOf(parsed.data),
+          ...promotionMetadata(paymentPromotion([priced]), promoCode),
           subtotalCents: String(subtotalCents),
           serviceFeeCents: String(serviceFeeCents),
           serviceFeeBps: String(settings.serviceFeeBps ?? 0),
@@ -5671,7 +5691,7 @@ export async function registerRoutes(
           () => sendAdminEnrollmentNotification(enrollment.id, tenant.id),
           `admin_enrollment_notification (cash due) checkout/start #${enrollment.id}`,
         );
-        return res.json({ cashPayment: true, enrollmentId: enrollment.id, paymentId: payment.id, reference: payment.reference });
+        return res.json({ cashPayment: true, enrollmentId: enrollment.id, paymentId: payment.id, reference: payment.reference, discountCents, promotionId });
       }
 
       const baseUrl = getRequestBaseUrl(req);
@@ -5737,6 +5757,8 @@ export async function registerRoutes(
         paymentId: payment.id,
         reference: payment.reference,
         subtotalCents,
+        discountCents,
+        promotionId,
         serviceFeeCents,
         serviceFeeBps: settings.serviceFeeBps ?? 0,
         serviceFeeFlatCents: settings.serviceFeeFlatCents ?? 0,
@@ -5774,25 +5796,101 @@ export async function registerRoutes(
     return { ok: true, cart };
   }
 
+  // FIX-5: re-price an open cart's items with the best matching promotion and
+  // save the result on each item, so activation charges what checkout showed.
+  // A frozen cart keeps the pricing fixed at checkout.
+  async function repriceCart(
+    cart: Cart,
+    opts: { code?: string | null; locationId?: number | null } = {},
+  ) {
+    const items = await storage.listCartItems(cart.id);
+    const code = normalizePromoCode(opts.code !== undefined ? opts.code : (cart as any).promoCode);
+    const cartLocationId = opts.locationId !== undefined ? opts.locationId : ((cart as any).locationId ?? null);
+    if (cart.status !== "open") {
+      const lines = items.map((i) => ({
+        packageId: i.packageId,
+        listPriceCents: i.priceCents || 0,
+        promotionId: i.promotionId ?? null,
+        discountCents: i.discountCents ?? 0,
+        netPriceCents: (i.priceCents || 0) - (i.discountCents ?? 0),
+        codeApplies: false,
+      }));
+      return { items, lines, code };
+    }
+    const lines: Awaited<ReturnType<typeof priceLines>> = [];
+    for (const i of items) {
+      const [line] = await priceLines(cart.tenantId, [{ packageId: i.packageId, listPriceCents: i.priceCents || 0 }], {
+        locationId: i.offering?.locationId ?? cartLocationId,
+        code,
+      });
+      lines.push(line);
+      if ((i.promotionId ?? null) !== line.promotionId || (i.discountCents ?? 0) !== line.discountCents) {
+        await storage.setCartItemPricing(cart.id, i.id, line.promotionId, line.discountCents);
+        i.promotionId = line.promotionId;
+        i.discountCents = line.discountCents;
+      }
+    }
+    return { items, lines, code };
+  }
+
+  async function cartView(cart: Cart) {
+    const { items, lines, code } = await repriceCart(cart);
+    const depsMap = await storage.getUpsellDependenciesMap(cart.tenantId);
+    const enriched = items.map((i, idx) => ({
+      ...i,
+      netPriceCents: lines[idx].netPriceCents,
+      package: {
+        ...i.package,
+        requiresCohortSelection: i.package.kind === "COHORT_BASED",
+        upsellParentPackageIds: depsMap[i.package.id] ?? [],
+        channels: derivePackageChannels(i.package),
+      },
+    }));
+    // subtotalCents is after discounts (equal to the item prices when no
+    // promotion applies); discountCents is the total taken off.
+    const discountCents = lines.reduce((s, l) => s + l.discountCents, 0);
+    const subtotalCents = lines.reduce((s, l) => s + l.netPriceCents, 0);
+    return {
+      view: { ...cart, promoCode: code, items: enriched, subtotalCents, discountCents, totalCents: subtotalCents },
+      codeApplies: lines.some((l) => l.codeApplies),
+    };
+  }
+
   app.get("/api/public/cart/:cartId", requireApiKey, async (req, res) => {
     try {
       const r = await loadCartForApiKey(req);
       if (!r.ok) return res.status(r.status).json({ message: r.message });
-      const items = await storage.listCartItems(r.cart.id);
-      const depsMap = await storage.getUpsellDependenciesMap(r.cart.tenantId);
-      const enriched = items.map((i) => ({
-        ...i,
-        package: {
-          ...i.package,
-          requiresCohortSelection: i.package.kind === "COHORT_BASED",
-          upsellParentPackageIds: depsMap[i.package.id] ?? [],
-          channels: derivePackageChannels(i.package),
-        },
-      }));
-      const subtotalCents = enriched.reduce((s, i) => s + (i.priceCents || 0), 0);
-      res.json({ ...r.cart, items: enriched, subtotalCents, totalCents: subtotalCents });
+      res.json((await cartView(r.cart)).view);
     } catch (e) {
       res.status(500).json({ message: "Failed to load cart" });
+    }
+  });
+
+  // FIX-5: set or clear the cart's promo code. Answers with the re-priced cart.
+  app.post("/api/public/cart/:cartId/promo-code", requireApiKey, async (req, res) => {
+    try {
+      const r = await loadCartForApiKey(req);
+      if (!r.ok) return res.status(r.status).json({ message: r.message });
+      if (r.cart.status !== "open") {
+        return sendCartCheckoutError(res, CartCheckoutErrorCode.CART_NOT_EDITABLE, "Cart is no longer editable");
+      }
+      const parsed = z.object({ code: z.string().trim().max(40).nullable() }).safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json(cartCheckoutErrorBody(CartCheckoutErrorCode.INVALID_DATA, "Invalid data", { errors: parsed.error.errors }));
+      }
+      const code = normalizePromoCode(parsed.data.code);
+      if (code && !(await promoCodeExists(r.cart.tenantId, code))) {
+        return sendCartCheckoutError(res, CartCheckoutErrorCode.PROMO_CODE_INVALID);
+      }
+      await storage.setCartPromoCode(r.cart.id, code);
+      const cart = (await storage.getCart(r.cart.id))!;
+      const { view, codeApplies } = await cartView(cart);
+      // promoCodeApplies is false while no item in the cart can use the code
+      // yet (it stays saved and applies once a matching item is added).
+      res.json({ ...view, ...(code ? { promoCodeApplies: codeApplies } : {}) });
+    } catch (e) {
+      console.error("Set promo code error:", e);
+      res.status(500).json({ message: "Failed to apply promo code" });
     }
   });
 
@@ -5812,6 +5910,8 @@ export async function registerRoutes(
         isWaitlisted: e.isWaitlisted,
         offeringId: e.offeringId,
         priceSnapshotCents: e.priceSnapshotCents,
+        discountCents: e.discountCents ?? 0,
+        promotionId: e.promotionId ?? null,
         packageSnapshotJson: e.packageSnapshotJson,
       }));
       res.json(safe);
@@ -5851,9 +5951,11 @@ export async function registerRoutes(
         isWaitlisted: e.isWaitlisted,
         offeringId: e.offeringId,
         priceCents: e.priceSnapshotCents || 0,
+        discountCents: e.discountCents ?? 0,
         package: e.packageSnapshotJson || null,
       }));
       const subtotalCents = items.reduce((s: number, it: any) => s + (it.priceCents || 0), 0);
+      const discountCents = items.reduce((s: number, it: any) => s + (it.discountCents || 0), 0);
 
       res.json({
         kind: "cart",
@@ -5862,6 +5964,7 @@ export async function registerRoutes(
         items,
         totals: {
           subtotalCents,
+          discountCents,
           serviceFeeCents: paid?.serviceFeeCents ?? 0,
           totalCents: paid?.amountCents ?? subtotalCents,
           currency: paid?.currency || "USD",
@@ -5922,6 +6025,7 @@ export async function registerRoutes(
         isWaitlisted: false,
         offeringId: (enrollment as any).offeringId ?? null,
         priceCents: enrollment.priceSnapshotCents || 0,
+        discountCents: enrollment.discountCents ?? 0,
         package: enrollment.packageSnapshotJson || null,
       };
 
@@ -5932,6 +6036,7 @@ export async function registerRoutes(
         items: [item],
         totals: {
           subtotalCents: item.priceCents,
+          discountCents: item.discountCents,
           serviceFeeCents: paid?.serviceFeeCents ?? 0,
           totalCents: paid?.amountCents ?? item.priceCents,
           currency: paid?.currency || "USD",
@@ -5982,6 +6087,7 @@ export async function registerRoutes(
         packageId: z.number(),
         offeringId: z.number().nullable().optional(),
         locationId: z.number().int().positive().nullable().optional(),
+        promoCode: z.string().trim().max(40).optional(),
       });
       const parsed = schema.safeParse(req.body);
       if (!parsed.success) {
@@ -6032,7 +6138,21 @@ export async function registerRoutes(
         await storage.setCartLocation(r.cart.id, requestedLocationId);
       }
 
-      res.json(item);
+      // FIX-5: remember a valid promo code and price the new item.
+      const addCode = normalizePromoCode(parsed.data.promoCode);
+      if (addCode) {
+        if (!(await promoCodeExists(r.cart.tenantId, addCode))) {
+          return sendCartCheckoutError(res, CartCheckoutErrorCode.PROMO_CODE_INVALID);
+        }
+        await storage.setCartPromoCode(r.cart.id, addCode);
+      }
+      const repriced = await repriceCart((await storage.getCart(r.cart.id))!);
+      const pricedItem = repriced.items.find((i) => i.id === item.id);
+      res.json({
+        ...item,
+        promotionId: pricedItem?.promotionId ?? null,
+        discountCents: pricedItem?.discountCents ?? 0,
+      });
     } catch (e: any) {
       if (e instanceof CartCheckoutError) {
         return sendCartCheckoutError(res, e.code, e.message, e.details);
@@ -6174,6 +6294,8 @@ export async function registerRoutes(
     utm_medium: z.string().max(200).optional(),
     utm_campaign: z.string().max(200).optional(),
     gclid: z.string().max(500).optional(),
+    // FIX-5: optional promotion code.
+    promoCode: z.string().trim().max(40).optional(),
   });
 
   function attributionOf(d: { utm_source?: string; utm_medium?: string; utm_campaign?: string; gclid?: string }) {
@@ -6238,7 +6360,18 @@ export async function registerRoutes(
       if (provider === "PAYPAL" && (!settings.paypalEnabled || !settings.paypalClientId || !settings.paypalClientSecret)) return sendCartCheckoutError(res, CartCheckoutErrorCode.PAYMENT_PROVIDER_NOT_CONFIGURED, "PayPal not enabled", { provider: "PAYPAL" });
       if (provider === "CASH" && !settings.cashEnabled) return sendCartCheckoutError(res, CartCheckoutErrorCode.PAYMENT_PROVIDER_NOT_CONFIGURED, "Cash not enabled", { provider: "CASH" });
 
-      const subtotalCents = items.reduce((s, i) => s + (i.priceCents || 0), 0);
+      // FIX-5: fix each item's promotion now (the cart freezes below). A code
+      // on the checkout body wins over the one saved on the cart.
+      const checkoutCode = data.promoCode !== undefined ? normalizePromoCode(data.promoCode) : normalizePromoCode((cart as any).promoCode);
+      const { lines: pricedLines } = await repriceCart(cart, { code: checkoutCode, locationId: locationId ?? null });
+      if (data.promoCode !== undefined) {
+        const promoError = await promoCodeError(tenant.id, checkoutCode, pricedLines);
+        if (promoError) return sendCartCheckoutError(res, promoError);
+        await storage.setCartPromoCode(cart.id, checkoutCode);
+      }
+      const promoUsed = paymentPromotion(pricedLines);
+      const discountCents = promoUsed.discountCents;
+      const subtotalCents = pricedLines.reduce((s, l) => s + l.netPriceCents, 0);
 
       // Service fee surcharge — only added on STRIPE / PAYPAL when the tenant
       // has configured a non-zero rate. CASH never carries the fee. The
@@ -6264,10 +6397,12 @@ export async function registerRoutes(
       for (const id of new Set(items.map((i) => i.offering?.locationId ?? locationId).filter((x): x is number => x != null))) {
         purchaseLocations.set(id, await storage.getLocation(id));
       }
-      const purchase = items.map((i) =>
+      const purchase = items.map((i, idx) =>
         purchaseItem({
           name: i.package.name,
-          priceCents: i.priceCents || 0,
+          priceCents: pricedLines[idx].netPriceCents,
+          discountCents: pricedLines[idx].discountCents,
+          promotionId: pricedLines[idx].promotionId,
           packageId: i.packageId,
           offering: i.offering,
           location: purchaseLocations.get((i.offering?.locationId ?? locationId) as number) ?? null,
@@ -6282,6 +6417,8 @@ export async function registerRoutes(
         status: "CREATED",
         amountCents: totalCents,
         serviceFeeCents,
+        promotionId: promoUsed.promotionId,
+        discountCents,
         currency: "USD",
         idempotencyKey: crypto.randomUUID(),
         metadataJson: {
@@ -6290,6 +6427,7 @@ export async function registerRoutes(
           itemCount: String(items.length),
           purchase,
           ...attributionOf(data),
+          ...promotionMetadata(promoUsed, checkoutCode),
           subtotalCents: String(subtotalCents),
           serviceFeeCents: String(serviceFeeCents),
           serviceFeeBps: String(settings.serviceFeeBps ?? 0),
@@ -6333,7 +6471,7 @@ export async function registerRoutes(
           () => sendCheckoutOwnerNotification(payment.id, "cash_due"),
           `owner cash_due cart=${cart.id}`,
         );
-        return res.json({ cashPayment: true, cartId: cart.id, paymentId: payment.id, reference: payment.reference });
+        return res.json({ cashPayment: true, cartId: cart.id, paymentId: payment.id, reference: payment.reference, discountCents, promotionId: promoUsed.promotionId });
       }
 
       const baseUrl = getRequestBaseUrl(req);
@@ -6403,6 +6541,8 @@ export async function registerRoutes(
         paymentId: payment.id,
         reference: payment.reference,
         subtotalCents,
+        discountCents,
+        promotionId: promoUsed.promotionId,
         serviceFeeCents,
         serviceFeeBps: settings.serviceFeeBps ?? 0,
         serviceFeeFlatCents: settings.serviceFeeFlatCents ?? 0,
@@ -8396,6 +8536,22 @@ export async function registerRoutes(
   });
 
   // ─── Promotions Admin Routes ───────────────────────────────────────
+  // FIX-5: checks the discount fields of a promotion about to be saved.
+  async function promotionDiscountError(
+    tenantId: number,
+    p: { discountType?: string | null; discountValue?: number | null; appliesToPackageIds?: number[] | null },
+  ): Promise<string | null> {
+    const type = p.discountType ?? "NONE";
+    const value = p.discountValue ?? 0;
+    if (type === "PERCENT" && (value < 1 || value > 100)) return "A percent discount must be between 1 and 100";
+    if (type === "FIXED" && value < 1) return "A fixed discount must be at least 1 cent";
+    for (const id of p.appliesToPackageIds ?? []) {
+      const pkg = await storage.getPackage(id);
+      if (!pkg || pkg.tenantId !== tenantId) return `Package ${id} not found for this tenant`;
+    }
+    return null;
+  }
+
   app.get("/api/tenants/:tenantId/promotions", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
@@ -8422,6 +8578,9 @@ export async function registerRoutes(
       if (body.validFrom) body.validFrom = new Date(body.validFrom);
       if (body.validUntil) body.validUntil = new Date(body.validUntil);
       const data = insertPromotionSchema.parse(body);
+      const discountErr = await promotionDiscountError(tenantId, data);
+      if (discountErr) return res.status(400).json({ message: discountErr });
+      if (data.code !== undefined) data.code = normalizePromoCode(data.code);
       if (data.locationId) {
         const loc = await storage.getLocation(data.locationId);
         if (!loc || loc.tenantId !== tenantId) return res.status(400).json({ message: "Location not found for this tenant" });
@@ -8456,6 +8615,9 @@ export async function registerRoutes(
       const parsed = partialSchema.safeParse(safeBody);
       if (!parsed.success) return res.status(400).json({ message: "Validation error", errors: parsed.error.errors });
       const validData = parsed.data;
+      const discountErr = await promotionDiscountError(tenantId, { ...existing, ...validData });
+      if (discountErr) return res.status(400).json({ message: discountErr });
+      if (validData.code !== undefined) validData.code = normalizePromoCode(validData.code);
       if (validData.locationId) {
         const loc = await storage.getLocation(validData.locationId);
         if (!loc || loc.tenantId !== tenantId) return res.status(400).json({ message: "Location not found for this tenant" });
@@ -9035,7 +9197,8 @@ export async function registerRoutes(
         if (isNaN(locId)) return res.status(400).json({ message: "Invalid locationId parameter" });
         filtered = filtered.filter((p) => p.locationId === null || p.locationId === locId);
       }
-      res.json({ promotions: filtered });
+      // FIX-5: never publish a promo code; say only that one is needed.
+      res.json({ promotions: filtered.map(({ code, maxRedemptions: _m, ...p }) => ({ ...p, requiresCode: !!code })) });
     } catch (error) {
       console.error("Error fetching public promotions:", error);
       res.status(500).json({ message: "Failed to fetch promotions" });

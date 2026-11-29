@@ -106,6 +106,7 @@ import { insertTenantEmailTemplateSchema } from "@shared/schema";
 import { registerPlatformRoutes } from "./platform-routes";
 import { registerFormRoutes } from "./forms/routes";
 import { registerSlotRoutes } from "./slots/routes";
+import { offersFor, registerShopRoutes } from "./shop/add-ons";
 import { releaseSlotForSession } from "./slots/service";
 import {
   generateEnrollmentPurchasePDF,
@@ -222,6 +223,7 @@ export async function registerRoutes(
   registerPlatformRoutes(app);
   registerFormRoutes(app, isAuthenticated);
   registerSlotRoutes(app, isAuthenticated, requireApiKey);
+  registerShopRoutes(app, isAuthenticated, requireApiKey);
 
   async function requireAffiliate(req: any, res: Response, next: NextFunction) {
     const userId = req.user?.claims?.sub;
@@ -3169,8 +3171,27 @@ export async function registerRoutes(
       for (const e of mine) {
         const j = await syncJourney(tenantId, e.id);
         if (!j) continue;
+        // SHOP-1: out of hours to book for a lesson type? Offer the add-on that gives more.
+        let suggestion: { packageId: number; name: string; priceCents: number; message: string } | null = null;
+        if (!j.complete) {
+          const outstanding = await storage.getOutstandingComponents(e.id, tenantId);
+          const empty = outstanding.components.filter((c) => ["BTW_PRACTICE", "BTW_OBSERVATION", "IN_CLASS"].includes(c.type)
+            && c.remainingHours <= 0);
+          if (empty.length) {
+            const offers = await offersFor(tenantId, e);
+            for (const c of empty) {
+              const o = offers.find((x) => x.components.some((k) => k.type === c.type));
+              if (!o) continue;
+              const hours = o.components.find((k) => k.type === c.type)!.hours;
+              const what = c.type === "IN_CLASS" ? "classroom" : c.type === "BTW_OBSERVATION" ? "observation" : "driving";
+              suggestion = { packageId: o.packageId, name: o.name, priceCents: o.priceCents, message: `You have 0 ${what} hours left to book; add ${hours} hour${hours === 1 ? "" : "s"}.` };
+              break;
+            }
+          }
+        }
         journeys.push({
           ...j,
+          suggestion,
           studentName: `${e.firstName ?? ""} ${e.lastName ?? ""}`.trim(),
           packageName: e.packageId ? pkgNames.get(e.packageId) ?? null : null,
           steps: j.steps.map(({ override, ...st }) => ({ ...st, overridden: !!override })),
@@ -8359,7 +8380,8 @@ export async function registerRoutes(
         const withContext: any[] = await storage.listPaymentsWithContext(tenantId);
         // FEE-1: a fee payment names its enrollment in metadata only.
         for (const p of withContext) {
-          const id = Number((p.metadataJson as any)?.kind === "charges" ? (p.metadataJson as any).enrollmentId : NaN);
+          const kind = (p.metadataJson as any)?.kind;
+          const id = Number(kind === "charges" || kind === "add_on" ? (p.metadataJson as any).enrollmentId : NaN);
           if (!p.enrollment && Number.isInteger(id)) p.enrollment = (await storage.getEnrollmentById(id, tenantId)) ?? null;
         }
         return res.json(filterToScope(scope, withContext, p => p.enrollment?.locationId));

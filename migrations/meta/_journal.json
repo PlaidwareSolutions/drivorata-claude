@@ -120,6 +120,13 @@
       "when": 1795932862822,
       "tag": "0016_published_slots",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795935887094,
+      "tag": "0017_enrollment_add_ons",
+      "breakpoints": true
     }
   ]
 }

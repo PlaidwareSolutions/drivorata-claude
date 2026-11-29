@@ -210,6 +210,10 @@ export interface BookSessionParams {
   userId: string | null;
   creditType: "CLASSROOM" | "DRIVE";
   creditAmount: number;
+  /** FIX-4: which package component the hours count toward. */
+  componentType?: "ONLINE_PERMIT" | "IN_CLASS" | "BTW_OBSERVATION" | "BTW_PRACTICE" | "ROAD_TEST" | "STUDY_GUIDE" | null;
+  /** Ledger refId prefix; default "booking". */
+  refPrefix?: string;
 }
 export type BookSessionResult =
   | { ok: true; booking: Booking }
@@ -3435,6 +3439,7 @@ export class DatabaseStorage implements IStorage {
         status: "BOOKED",
         creditType: params.creditType as any,
         creditAmount: params.creditAmount,
+        componentType: params.componentType ?? null,
       }).returning();
       await tx.update(scheduleSessions)
         .set({ bookedCount: sql`${scheduleSessions.bookedCount} + 1` })
@@ -3445,7 +3450,7 @@ export class DatabaseStorage implements IStorage {
         type: params.creditType as any,
         delta: -params.creditAmount,
         reason: "SESSION_CONSUME",
-        refId: `booking-${booking.id}`,
+        refId: `${params.refPrefix ?? "booking"}-${booking.id}`,
       });
       return { ok: true, booking };
     });

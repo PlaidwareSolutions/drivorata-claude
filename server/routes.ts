@@ -2246,6 +2246,18 @@ export async function registerRoutes(
   // student (or linked parent) who owns the enrollment. Seat + credit changes
   // run in one transaction (storage.bookSessionAtomic / cancelBookingAtomic).
   const BOOKING_ROLES = [...ROLE_GROUPS.ADMIN, ...ROLE_GROUPS.SELF];
+
+  // FIX-4: a booking debits the session's length in hours (rounded up, at
+  // least 1) and records which package component it counts toward.
+  const BTW_COMPONENTS = ["BTW_OBSERVATION", "BTW_PRACTICE", "ROAD_TEST"] as const;
+  function bookingTerms(session: { type: string; componentType?: string | null; startAt: Date; endAt: Date }) {
+    const creditType: "CLASSROOM" | "DRIVE" = session.type === "CLASSROOM" ? "CLASSROOM" : "DRIVE";
+    const ms = new Date(session.endAt).getTime() - new Date(session.startAt).getTime();
+    const creditAmount = Math.max(1, Math.ceil(ms / 3600000));
+    const componentType = (session.componentType
+      ?? (session.type === "CLASSROOM" ? "IN_CLASS" : (BTW_COMPONENTS as readonly string[]).includes(session.type) ? session.type : null)) as any;
+    return { creditType, creditAmount, componentType };
+  }
   const BOOK_ERRORS: Record<string, [number, string]> = {
     SESSION_NOT_FOUND: [404, "Session not found"],
     SESSION_UNAVAILABLE: [400, "Session is not available for booking"],
@@ -2278,7 +2290,7 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Enrollment must be confirmed before booking sessions" });
       }
 
-      const creditType = session.type === "CLASSROOM" ? "CLASSROOM" : "DRIVE";
+      const { creditType, creditAmount, componentType } = bookingTerms(session);
 
       const btwTypes = ["BTW_OBSERVATION", "BTW_PRACTICE", "ROAD_TEST"];
       const isBtwSession = btwTypes.includes(session.type) || (!!session.componentType && btwTypes.includes(session.componentType));
@@ -2301,11 +2313,12 @@ export async function registerRoutes(
         // The booking belongs to the student, even when an admin or parent books it.
         userId: enrollment.userId ?? access.userId,
         creditType,
-        creditAmount: 1,
+        creditAmount,
+        componentType,
       });
       if (!result.ok) {
         if (result.code === "INSUFFICIENT_CREDITS") {
-          return res.status(400).json({ message: `Insufficient ${creditType.toLowerCase()} credits` });
+          return res.status(400).json({ message: `Insufficient ${creditType.toLowerCase()} credits: this session needs ${creditAmount}` });
         }
         const [status, message] = BOOK_ERRORS[result.code];
         return res.status(status).json({ message });
@@ -2372,15 +2385,21 @@ export async function registerRoutes(
   app.patch("/api/tenants/:tenantId/bookings/:id/attendance", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
-      const member = await storage.getTenantMember(tenantId, req.user.claims.sub);
-      if (!member || !["tenant_admin", "office_manager", "instructor", "platform_admin"].includes(member.role)) {
-        return res.status(403).json({ message: "Forbidden" });
-      }
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF);
+      if (!access) return;
       const { status } = req.body;
       if (!["ATTENDED", "NO_SHOW"].includes(status)) {
         return res.status(400).json({ message: "Status must be ATTENDED or NO_SHOW" });
       }
-      const booking = await storage.updateBooking(parseInt(req.params.id), tenantId, { status: status as any });
+      const bookingId = parseInt(req.params.id);
+      const existing = await storage.getBooking(bookingId, tenantId);
+      if (!existing) return res.status(404).json({ message: "Booking not found" });
+      // An instructor marks attendance only on sessions they teach (SEC-1 rule).
+      if (access.isInstructorOnly) {
+        const session = await storage.getScheduleSession(existing.sessionId, tenantId);
+        if (session?.instructorId !== access.userId) return res.status(403).json({ message: "Forbidden" });
+      }
+      const booking = await storage.updateBooking(bookingId, tenantId, { status: status as any });
       res.json(booking);
     } catch (error) {
       res.status(500).json({ message: "Failed to update attendance" });
@@ -4357,9 +4376,7 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Enrollment must be confirmed before booking sessions" });
       }
 
-      const creditType = session.type === "CLASSROOM" ? "CLASSROOM" : "DRIVE";
-      const balance = await storage.getCreditBalance(enrollmentId, creditType);
-      if (balance <= 0) return res.status(400).json({ message: `Insufficient ${creditType.toLowerCase()} credits` });
+      const { creditType, creditAmount, componentType } = bookingTerms(session);
 
       const btwTypes = ["BTW_OBSERVATION", "BTW_PRACTICE", "ROAD_TEST"];
       const isBtwSession = btwTypes.includes(session.type) || (!!session.componentType && btwTypes.includes(session.componentType));
@@ -4375,28 +4392,26 @@ export async function registerRoutes(
         }
       }
 
-      const existingBookings = await storage.getBookings(tenantId, { sessionId, enrollmentId });
-      const activeBooking = existingBookings.find(b => b.status === "BOOKED");
-      if (activeBooking) return res.status(409).json({ message: "Student is already booked for this session" });
-
-      const booking = await storage.createBooking({
+      // Same atomic path as student booking (SEC-2), with the session's length (FIX-4).
+      const result = await storage.bookSessionAtomic({
         tenantId,
-        enrollmentId,
-        sessionId,
+        sessionId: Number(sessionId),
+        enrollmentId: Number(enrollmentId),
         userId: enrollment.userId,
-        status: "BOOKED",
-        creditType: creditType as any,
-        creditAmount: 1,
+        creditType,
+        creditAmount,
+        componentType,
+        refPrefix: "admin-booking",
       });
-
-      await storage.createCreditLedgerEntry({
-        tenantId,
-        enrollmentId,
-        type: creditType as any,
-        delta: -1,
-        reason: "SESSION_CONSUME",
-        refId: `admin-booking-${booking.id}`,
-      });
+      if (!result.ok) {
+        if (result.code === "INSUFFICIENT_CREDITS") {
+          return res.status(400).json({ message: `Insufficient ${creditType.toLowerCase()} credits: this session needs ${creditAmount}` });
+        }
+        if (result.code === "ALREADY_BOOKED") return res.status(409).json({ message: "Student is already booked for this session" });
+        const [status, message] = BOOK_ERRORS[result.code];
+        return res.status(status).json({ message });
+      }
+      const booking = result.booking;
 
       if (enrollment.status === "confirmed" || enrollment.status === "active") {
         await storage.updateEnrollment(enrollmentId, tenantId, { status: "in_progress" } as any);

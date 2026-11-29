@@ -109,6 +109,9 @@ import {
   tenantPaymentSettings,
   vehicles,
   instructorAvailability,
+  instructorTimeOff,
+  type InstructorTimeOff,
+  type InsertInstructorTimeOff,
   scheduleSessions,
   bookings,
   savedBlocks,
@@ -148,6 +151,7 @@ import {
 import { db } from "./db";
 import { generateReference } from "./payments/checkout-reference";
 import { PAYMENT_SECRET_COLUMNS, decryptSecret, encryptSecret, isEncrypted, mapSecrets, secretsKeyConfigured } from "./lib/secrets";
+import { isWithinAvailability, timeZoneResolver, type TimeZoneResolver } from "./lib/availability";
 import { eq, and, or, ilike, inArray, isNotNull, isNull, ne, sql, desc, lt, count, type SQL } from "drizzle-orm";
 import {
   CartCheckoutError,
@@ -406,7 +410,15 @@ export interface IStorage {
   deleteVehicle(id: number, tenantId: number): Promise<void>;
 
   // Phase 2: Instructor Availability
-  getInstructorAvailability(tenantId: number, instructorId?: string): Promise<InstructorAvailability[]>;
+  /** ACTIVE blocks only, unless includePending (FIX-2). */
+  getInstructorAvailability(tenantId: number, instructorId?: string, opts?: { includePending?: boolean }): Promise<InstructorAvailability[]>;
+  getInstructorAvailabilityBlock(id: number, tenantId: number): Promise<InstructorAvailability | undefined>;
+  getInstructorTimeOff(tenantId: number, filters?: { instructorId?: string; from?: Date; to?: Date; includePending?: boolean }): Promise<InstructorTimeOff[]>;
+  getInstructorTimeOffById(id: number, tenantId: number): Promise<InstructorTimeOff | undefined>;
+  createInstructorTimeOff(row: InsertInstructorTimeOff): Promise<InstructorTimeOff>;
+  updateInstructorTimeOff(id: number, tenantId: number, data: Partial<InsertInstructorTimeOff>): Promise<InstructorTimeOff>;
+  deleteInstructorTimeOff(id: number, tenantId: number): Promise<void>;
+  hasTimeOffOverlap(instructorId: string, startAt: Date, endAt: Date, tenantId?: number): Promise<boolean>;
   createInstructorAvailability(block: InsertInstructorAvailability): Promise<InstructorAvailability>;
   updateInstructorAvailability(id: number, tenantId: number, data: Partial<InsertInstructorAvailability>): Promise<InstructorAvailability>;
   deleteInstructorAvailability(id: number, tenantId: number): Promise<void>;
@@ -414,6 +426,7 @@ export interface IStorage {
   // Phase 2: Sessions
   getScheduleSessions(tenantId: number, filters?: { type?: string; instructorId?: string; locationId?: number; from?: Date; to?: Date; status?: string }): Promise<ScheduleSession[]>;
   getScheduleSession(id: number, tenantId: number): Promise<ScheduleSession | undefined>;
+  getTimeZoneResolver(tenantId: number): Promise<TimeZoneResolver>;
   createScheduleSession(session: InsertScheduleSession): Promise<ScheduleSession>;
   createScheduleSessions(sessions: InsertScheduleSession[]): Promise<ScheduleSession[]>;
   updateScheduleSession(id: number, tenantId: number, data: Partial<InsertScheduleSession>): Promise<ScheduleSession>;
@@ -590,6 +603,8 @@ export interface IStorage {
   setCartStatus(cartId: string, status: "open" | "checkout_pending" | "converted" | "abandoned"): Promise<void>;
   setCartCustomer(cartId: string, customer: any, locationId: number | null): Promise<void>;
   setCartLocation(cartId: string, locationId: number | null): Promise<void>;
+  setCartPromoCode(cartId: string, promoCode: string | null): Promise<void>;
+  setCartItemPricing(cartId: string, itemId: number, promotionId: number | null, discountCents: number): Promise<void>;
   listPendingCashPayments(tenantId: number): Promise<Array<Payment & { enrollment: Enrollment | null; cartCustomer: any; cartItems: Array<{ package: Package | null; offering: ScheduleOffering | null; quantity: number }> }>>;
   countPendingCashPayments(tenantId: number): Promise<number>;
   listUnconfirmedCardPayments(tenantId: number): Promise<Array<Payment & { enrollment: Enrollment | null; cartCustomer: any; cartItems: Array<{ package: Package | null; offering: ScheduleOffering | null; quantity: number }> }>>;
@@ -1620,6 +1635,16 @@ export class DatabaseStorage implements IStorage {
       .where(eq(carts.id, cartId));
   }
 
+  async setCartPromoCode(cartId: string, promoCode: string | null): Promise<void> {
+    await db.update(carts).set({ promoCode, updatedAt: new Date() }).where(eq(carts.id, cartId));
+  }
+
+  async setCartItemPricing(cartId: string, itemId: number, promotionId: number | null, discountCents: number): Promise<void> {
+    await db.update(cartItems)
+      .set({ promotionId, discountCents })
+      .where(and(eq(cartItems.id, itemId), eq(cartItems.cartId, cartId)));
+  }
+
   async listPendingCashPayments(tenantId: number): Promise<Array<Payment & { enrollment: Enrollment | null; cartCustomer: any; cartItems: Array<{ package: Package | null; offering: ScheduleOffering | null; quantity: number }> }>> {
     const rows = await db.select().from(payments)
       .where(and(
@@ -1994,7 +2019,10 @@ export class DatabaseStorage implements IStorage {
             parentEmail: customer.parentEmail || null,
             parentPhone: customer.parentPhone || null,
             status: "pending_payment",
-            priceSnapshotCents: item.priceCents,
+            // FIX-5: the price after the promotion fixed at checkout.
+            priceSnapshotCents: item.priceCents - (item.discountCents ?? 0),
+            promotionId: item.discountCents ? item.promotionId ?? null : null,
+            discountCents: item.discountCents ?? 0,
             currencySnapshot: "USD",
             packageSnapshotJson: {
               name: pkg.name, price: pkg.price,
@@ -2002,7 +2030,7 @@ export class DatabaseStorage implements IStorage {
               driveHoursRequired: pkg.driveHoursRequired,
               isAddOn: pkg.isAddOn,
             },
-            amountPaid: item.priceCents,
+            amountPaid: item.priceCents - (item.discountCents ?? 0),
             cartId: cart.id,
             reference: payment.reference ?? null,
             offeringId: item.offeringId ?? null,
@@ -3249,10 +3277,61 @@ export class DatabaseStorage implements IStorage {
 
   // ===== Phase 2: Instructor Availability =====
 
-  async getInstructorAvailability(tenantId: number, instructorId?: string): Promise<InstructorAvailability[]> {
+  async getInstructorAvailability(tenantId: number, instructorId?: string, opts?: { includePending?: boolean }): Promise<InstructorAvailability[]> {
     const conditions = [eq(instructorAvailability.tenantId, tenantId)];
     if (instructorId) conditions.push(eq(instructorAvailability.instructorId, instructorId));
+    if (!opts?.includePending) conditions.push(eq(instructorAvailability.status, "ACTIVE"));
     return db.select().from(instructorAvailability).where(and(...conditions));
+  }
+
+  async getInstructorAvailabilityBlock(id: number, tenantId: number): Promise<InstructorAvailability | undefined> {
+    const [row] = await db.select().from(instructorAvailability)
+      .where(and(eq(instructorAvailability.id, id), eq(instructorAvailability.tenantId, tenantId)));
+    return row;
+  }
+
+  // ===== FIX-2: Instructor time off =====
+
+  async getInstructorTimeOff(tenantId: number, filters?: { instructorId?: string; from?: Date; to?: Date; includePending?: boolean }): Promise<InstructorTimeOff[]> {
+    const conditions = [eq(instructorTimeOff.tenantId, tenantId)];
+    if (filters?.instructorId) conditions.push(eq(instructorTimeOff.instructorId, filters.instructorId));
+    if (filters?.to) conditions.push(lt(instructorTimeOff.startAt, filters.to));
+    if (filters?.from) conditions.push(sql`${instructorTimeOff.endAt} > ${filters.from}`);
+    if (!filters?.includePending) conditions.push(eq(instructorTimeOff.status, "ACTIVE"));
+    return db.select().from(instructorTimeOff).where(and(...conditions)).orderBy(instructorTimeOff.startAt);
+  }
+
+  async getInstructorTimeOffById(id: number, tenantId: number): Promise<InstructorTimeOff | undefined> {
+    const [row] = await db.select().from(instructorTimeOff)
+      .where(and(eq(instructorTimeOff.id, id), eq(instructorTimeOff.tenantId, tenantId)));
+    return row;
+  }
+
+  async createInstructorTimeOff(row: InsertInstructorTimeOff): Promise<InstructorTimeOff> {
+    const [created] = await db.insert(instructorTimeOff).values(row).returning();
+    return created;
+  }
+
+  async updateInstructorTimeOff(id: number, tenantId: number, data: Partial<InsertInstructorTimeOff>): Promise<InstructorTimeOff> {
+    const [updated] = await db.update(instructorTimeOff).set(data)
+      .where(and(eq(instructorTimeOff.id, id), eq(instructorTimeOff.tenantId, tenantId))).returning();
+    return updated;
+  }
+
+  async deleteInstructorTimeOff(id: number, tenantId: number): Promise<void> {
+    await db.delete(instructorTimeOff).where(and(eq(instructorTimeOff.id, id), eq(instructorTimeOff.tenantId, tenantId)));
+  }
+
+  async hasTimeOffOverlap(instructorId: string, startAt: Date, endAt: Date, tenantId?: number): Promise<boolean> {
+    const conditions = [
+      eq(instructorTimeOff.instructorId, instructorId),
+      eq(instructorTimeOff.status, "ACTIVE"),
+      lt(instructorTimeOff.startAt, endAt),
+      sql`${instructorTimeOff.endAt} > ${startAt}`,
+    ];
+    if (tenantId !== undefined) conditions.push(eq(instructorTimeOff.tenantId, tenantId));
+    const [row] = await db.select({ id: instructorTimeOff.id }).from(instructorTimeOff).where(and(...conditions)).limit(1);
+    return !!row;
   }
 
   async createInstructorAvailability(block: InsertInstructorAvailability): Promise<InstructorAvailability> {
@@ -3280,6 +3359,13 @@ export class DatabaseStorage implements IStorage {
     if (filters?.from) conditions.push(sql`${scheduleSessions.startAt} >= ${filters.from}`);
     if (filters?.to) conditions.push(sql`${scheduleSessions.startAt} <= ${filters.to}`);
     return db.select().from(scheduleSessions).where(and(...conditions)).orderBy(scheduleSessions.startAt);
+  }
+
+  // FIX-1: maps a locationId to its IANA zone (location -> school's first
+  // location -> tenant.timezone -> America/Chicago).
+  async getTimeZoneResolver(tenantId: number): Promise<TimeZoneResolver> {
+    const [locs, tenant] = await Promise.all([this.getLocations(tenantId), this.getTenant(tenantId)]);
+    return timeZoneResolver(locs, (tenant as any)?.timezone ?? null);
   }
 
   async getScheduleSession(id: number, tenantId: number): Promise<ScheduleSession | undefined> {
@@ -3627,16 +3713,11 @@ export class DatabaseStorage implements IStorage {
 
     const availability = await this.getInstructorAvailability(params.tenantId, params.instructorId);
     if (availability.length > 0) {
-      const dow = params.startAt.getDay();
-      const dayBlocks = availability.filter((a: any) => a.dayOfWeek === dow);
-      const inWindow = dayBlocks.some((b: any) => {
-        const [sh, sm] = String(b.startTime).split(":").map(Number);
-        const [eh, em] = String(b.endTime).split(":").map(Number);
-        const winStart = new Date(params.startAt); winStart.setHours(sh, sm || 0, 0, 0);
-        const winEnd = new Date(params.startAt); winEnd.setHours(eh, em || 0, 0, 0);
-        return winStart <= params.startAt && winEnd >= params.endAt;
-      });
-      if (!inWindow) return { ok: false, reason: "Requested time is outside the instructor's availability windows." };
+      // FIX-1: blocks are wall-clock times at their location, not server time.
+      const tzFor = await this.getTimeZoneResolver(params.tenantId);
+      if (!isWithinAvailability(availability, params.startAt, params.endAt, tzFor)) {
+        return { ok: false, reason: "Requested time is outside the instructor's availability windows." };
+      }
     }
 
     const hours = Math.max(1, Math.round((params.endAt.getTime() - params.startAt.getTime()) / 3600000));
@@ -3732,19 +3813,16 @@ export class DatabaseStorage implements IStorage {
         sql`${scheduleSessions.endAt} > ${params.newStartAt}`,
       ));
       if (conflictRows.length > 0) return { ok: false, reason: "Instructor has a conflicting session at the new time." };
+      if (await this.hasTimeOffOverlap(instructorId, params.newStartAt, params.newEndAt, params.tenantId)) {
+        return { ok: false, reason: "Instructor has time off at the new time." };
+      }
 
       const newAvailability = await this.getInstructorAvailability(params.tenantId, instructorId);
       if (newAvailability.length > 0) {
-        const dow = params.newStartAt.getDay();
-        const dayBlocks = newAvailability.filter((a: any) => a.dayOfWeek === dow);
-        const inWindow = dayBlocks.some((b: any) => {
-          const [sh, sm] = String(b.startTime).split(":").map(Number);
-          const [eh, em] = String(b.endTime).split(":").map(Number);
-          const winStart = new Date(params.newStartAt); winStart.setHours(sh, sm || 0, 0, 0);
-          const winEnd = new Date(params.newStartAt); winEnd.setHours(eh, em || 0, 0, 0);
-          return winStart <= params.newStartAt && winEnd >= params.newEndAt;
-        });
-        if (!inWindow) return { ok: false, reason: "New time is outside the instructor's availability windows." };
+        const tzFor = await this.getTimeZoneResolver(params.tenantId);
+        if (!isWithinAvailability(newAvailability, params.newStartAt, params.newEndAt, tzFor)) {
+          return { ok: false, reason: "New time is outside the instructor's availability windows." };
+        }
       }
 
       const vId = params.newVehicleId !== undefined ? params.newVehicleId : original.vehicleId;
@@ -3847,6 +3925,8 @@ export class DatabaseStorage implements IStorage {
       .from(scheduleSessions)
       .where(and(eq(scheduleSessions.instructorId, instructorId), ...baseConditions));
     if ((instructorConflict[0]?.count || 0) > 0) return true;
+    // FIX-2: time off makes the instructor busy.
+    if (await this.hasTimeOffOverlap(instructorId, startAt, endAt, tenantId)) return true;
 
     if (vehicleId) {
       const vehicleConflict = await db

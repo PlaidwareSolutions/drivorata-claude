@@ -19,6 +19,7 @@ import {
 import { usePlatform } from "@/lib/platform-context";
 import { useState } from "react";
 import { useLocation } from "wouter";
+import { NewSchoolDialog } from "@/components/platform/new-school-dialog";
 
 interface TenantWithStats {
   id: number;
@@ -68,7 +69,7 @@ export default function PlatformTenants() {
   const { data: tenants, isLoading } = useQuery<TenantWithStats[]>({
     queryKey: ["/api/platform/tenants"],
   });
-  const { enterTenant } = usePlatform();
+  const { enterTenant, platformRole } = usePlatform();
   const [, setLocation] = useLocation();
   const [search, setSearch] = useState("");
 
@@ -103,6 +104,7 @@ export default function PlatformTenants() {
           <h1 className="text-2xl font-bold" data-testid="text-platform-tenants-title">Tenants</h1>
           <p className="text-muted-foreground">{filteredTenants.length} driving school{filteredTenants.length !== 1 ? "s" : ""}</p>
         </div>
+        {platformRole === "admin" && <NewSchoolDialog onCreated={(t) => setLocation(`/platform/tenants/${t.id}`)} />}
       </div>
 
       <div className="relative max-w-sm">

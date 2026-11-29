@@ -192,6 +192,52 @@ export function registerPlatformRoutes(app: Express): void {
     }
   );
 
+  // TEN-1: platform staff create a school. Self-signup (/api/tenants) only
+  // shows to users with no school and no platform role, so staff had no way in.
+  const createSchoolSchema = z.object({
+    name: z.string().trim().min(2).max(120),
+    slug: z.string().trim().toLowerCase().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use lowercase letters, numbers and dashes").min(2).max(60),
+    email: z.string().trim().email().max(200).optional().or(z.literal("")),
+    phone: z.string().trim().max(40).optional().or(z.literal("")),
+    adminEmail: z.string().trim().toLowerCase().email().max(200).optional().or(z.literal("")),
+  });
+
+  app.post(
+    "/api/platform/tenants",
+    isAuthenticated,
+    requirePlatformAdmin,
+    async (req: any, res) => {
+      const parsed = createSchoolSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ message: parsed.error.issues[0]?.message || "Invalid school details" });
+      }
+      const { name, slug, email, phone, adminEmail } = parsed.data;
+      try {
+        if (await storage.getTenantBySlug(slug)) {
+          return res.status(409).json({ message: "This URL slug is already taken. Please choose a different one." });
+        }
+        const tenant = await storage.createTenant({ name, slug, email: email || null, phone: phone || null });
+        if (adminEmail) {
+          // Linked to the user's account when they sign in with this email.
+          await storage.createTenantMember({
+            tenantId: tenant.id,
+            userId: null,
+            emailInvited: adminEmail,
+            role: "tenant_admin",
+            status: "INVITED",
+          });
+        }
+        return res.status(201).json(tenant);
+      } catch (error: any) {
+        if (error?.code === "23505") {
+          return res.status(409).json({ message: "This URL slug is already taken. Please choose a different one." });
+        }
+        console.error("Error creating school:", error);
+        return res.status(500).json({ message: "Failed to create school" });
+      }
+    }
+  );
+
   app.get(
     "/api/platform/tenants",
     isAuthenticated,

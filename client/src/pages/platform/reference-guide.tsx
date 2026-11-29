@@ -90,7 +90,7 @@ export default function PlatformReferenceGuidePage() {
                 step={1}
                 title="Create the School"
                 icon={Building2}
-                description="Go to Platform > Tenants and click 'Add School'. Fill in the school name, a unique URL slug (used for their public website address like /site/my-school), contact email, phone number, and physical address. You can also set their logo and branding colors at this stage."
+                description="Go to Platform > Tenants and click 'New school' (platform admins only). Fill in the school name, a unique URL slug (used for their public website address like /site/my-school), contact email, phone number, and optionally the email of the school's admin. Then open the school to set its address, logo and branding colors."
               />
               <StepCard
                 step={2}

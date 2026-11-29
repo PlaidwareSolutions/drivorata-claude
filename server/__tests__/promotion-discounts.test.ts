@@ -166,7 +166,7 @@ test("10% Teen promotion charges 90% at location 2", async () => {
   assert.equal(e.discountCents, 5000);
   assert.equal(e.promotionId, teenAtLoc2Promo);
 
-  const receipt = await (await fetch(`${baseUrl}/api/public/enrollments/${e.id}/receipt`)).json();
+  const receipt = await (await fetch(`${baseUrl}/api/public/enrollments/${e.id}/receipt?ref=${encodeURIComponent(r.body.reference)}`)).json();
   assert.equal(receipt.totals.discountCents, 5000);
   assert.equal(receipt.items[0].discountCents, 5000);
 });

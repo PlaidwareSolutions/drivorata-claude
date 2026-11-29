@@ -38,6 +38,7 @@ import {
 import { EnrollmentEmailActivity, type EnrollmentEmail } from "@/components/admin/enrollment-email-activity";
 import { IdCard, UserCheck, UserX, Wallet } from "lucide-react";
 import { BtwScheduler } from "@/components/admin/btw-scheduler";
+import { ObjectUploader } from "@/components/ObjectUploader";
 import { apiErrorMessage, apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
@@ -705,8 +706,105 @@ export default function StudentDetailPage() {
             detailKey={["/api/tenants", tenantId, "students", userId, "detail"]}
           />
         )}
+
+        {canEditContact && (
+          <PrintFormsSection
+            tenantId={tenantId!}
+            studentKey={data.studentKey ?? userId!}
+            enrollments={data.enrollments.map((e: any) => ({ id: e.id, name: data.packages.find((p: any) => p.id === e.packageId)?.name ?? `Enrollment #${e.id}` }))}
+          />
+        )}
       </div>
     </div>
+  );
+}
+
+/** DOC-1: print the school's forms filled for this student, and keep the signed scans. */
+function PrintFormsSection({ tenantId, studentKey, enrollments }: {
+  tenantId: number; studentKey: string; enrollments: Array<{ id: number; name: string }>;
+}) {
+  const { toast } = useToast();
+  const key = ["/api/tenants", tenantId, "students", studentKey, "forms"];
+  const { data } = useQuery<{
+    offered: Record<number, Array<{ id: number; name: string }>>;
+    history: Array<{ id: number; enrollmentId: number; templateNames: string[]; createdAt: string; signedFileUrl: string | null }>;
+  }>({
+    queryKey: key,
+    queryFn: async () => (await fetch(`/api/tenants/${tenantId}/students/${encodeURIComponent(studentKey)}/forms`, { credentials: "include" })).json(),
+  });
+  const [picked, setPicked] = useState<Record<number, number[]>>({});
+  const [printing, setPrinting] = useState<number | null>(null);
+  const print = async (enrollmentId: number) => {
+    const ids = picked[enrollmentId] ?? [];
+    if (ids.length === 0) return;
+    setPrinting(enrollmentId);
+    // Open the tab now so the browser doesn't treat it as a pop-up.
+    const tab = window.open("", "_blank");
+    try {
+      const res = await apiRequest("POST", `/api/tenants/${tenantId}/enrollments/${enrollmentId}/forms`, { templateIds: ids });
+      const problems = Number(res.headers.get("X-Form-Problems") || 0);
+      const blobUrl = URL.createObjectURL(await res.blob());
+      if (tab) tab.location.href = blobUrl; else window.location.href = blobUrl;
+      if (problems > 0) toast({ title: "Printed, with gaps", description: `${problems} mapped field(s) couldn't be filled. Check the form's mapping.` });
+      queryClient.invalidateQueries({ queryKey: key });
+    } catch (e) {
+      tab?.close();
+      toast({ title: "Couldn't fill the forms", description: apiErrorMessage(e), variant: "destructive" });
+    } finally {
+      setPrinting(null);
+    }
+  };
+  const attach = useMutation({
+    mutationFn: async ({ id, fileUrl }: { id: number; fileUrl: string }) => apiRequest("PUT", `/api/tenants/${tenantId}/form-generations/${id}/signed`, { fileUrl }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: key }); toast({ title: "Signed copy saved" }); },
+    onError: (e) => toast({ title: "Not saved", description: apiErrorMessage(e), variant: "destructive" }),
+  });
+  if (!data) return null;
+  const any = enrollments.some((e) => (data.offered[e.id] ?? []).length > 0);
+  return (
+    <section className="space-y-4" data-testid="section-forms">
+      <h2 className="text-lg font-semibold">Forms</h2>
+      {!any ? (
+        <p className="text-sm text-muted-foreground">No forms set up yet. Add them under Forms.</p>
+      ) : enrollments.filter((e) => (data.offered[e.id] ?? []).length > 0).map((e) => (
+        <Card key={e.id}>
+          <CardContent className="p-4 space-y-2">
+            {enrollments.length > 1 && <p className="text-sm font-medium">{e.name}</p>}
+            <div className="flex flex-wrap gap-3">
+              {data.offered[e.id].map((t) => (
+                <label key={t.id} className="flex items-center gap-1.5 text-sm">
+                  <input type="checkbox" data-testid={`checkbox-form-${e.id}-${t.id}`}
+                    checked={(picked[e.id] ?? []).includes(t.id)}
+                    onChange={(ev) => setPicked({ ...picked, [e.id]: ev.target.checked ? [...(picked[e.id] ?? []), t.id] : (picked[e.id] ?? []).filter((x) => x !== t.id) })} />
+                  {t.name}
+                </label>
+              ))}
+            </div>
+            <Button size="sm" onClick={() => print(e.id)} disabled={!(picked[e.id] ?? []).length || printing === e.id} data-testid={`button-print-forms-${e.id}`}>
+              {printing === e.id ? "Filling…" : "Print forms"}
+            </Button>
+          </CardContent>
+        </Card>
+      ))}
+      {data.history.length > 0 && (
+        <div className="space-y-1">
+          <p className="text-sm font-medium">Printed</p>
+          {data.history.map((h) => (
+            <div key={h.id} className="flex items-center gap-2 flex-wrap text-sm" data-testid={`row-form-history-${h.id}`}>
+              <span className="text-muted-foreground">{formatDate(h.createdAt)}</span>
+              <span className="mr-auto">{h.templateNames.join(", ")}</span>
+              {h.signedFileUrl ? (
+                <a href={h.signedFileUrl} target="_blank" rel="noreferrer" className="underline">Signed copy</a>
+              ) : (
+                <ObjectUploader onUploaded={(u: string) => attach.mutate({ id: h.id, fileUrl: u })}>
+                  <span data-testid={`button-upload-signed-${h.id}`}>Upload signed copy</span>
+                </ObjectUploader>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 

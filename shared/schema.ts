@@ -2076,3 +2076,60 @@ export const studentCharges = pgTable(
   ],
 );
 export type StudentCharge = typeof studentCharges.$inferSelect;
+
+// DOC-1: the school's own PDF forms, filled from student data.
+export interface FormFieldMapping {
+  /** AcroForm field name; when absent the value is drawn at page/x/y. */
+  pdfField?: string;
+  page?: number;
+  /** PDF points from the bottom-left of the page. */
+  x?: number;
+  y?: number;
+  size?: number;
+  /** Shrink text to fit this width (points); flat placement only. */
+  maxWidth?: number;
+  /** A data source key from server/forms/sources.ts, or "literal:<text>". */
+  source: string;
+}
+
+export const formTemplates = pgTable(
+  "form_templates",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: integer("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 200 }).notNull(),
+    description: text("description"),
+    /** /objects/uploads/<uuid> */
+    fileUrl: varchar("file_url").notNull(),
+    fields: jsonb("fields").$type<FormFieldMapping[]>().notNull().default(sql`'[]'::jsonb`),
+    /** Offer this form for enrollments in these packages (empty = all). */
+    packageIds: jsonb("package_ids").$type<number[]>().notNull().default(sql`'[]'::jsonb`),
+    /** STU-2 journey step key this form belongs to, if any. */
+    journeyStep: varchar("journey_step", { length: 60 }),
+    active: boolean("active").notNull().default(true),
+    createdBy: varchar("created_by"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [index("form_templates_tenant").on(table.tenantId)],
+);
+export type FormTemplate = typeof formTemplates.$inferSelect;
+
+export const formGenerations = pgTable(
+  "form_generations",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: integer("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+    enrollmentId: integer("enrollment_id").notNull().references(() => enrollments.id, { onDelete: "cascade" }),
+    templateIds: jsonb("template_ids").$type<number[]>().notNull(),
+    templateNames: jsonb("template_names").$type<string[]>().notNull(),
+    generatedBy: varchar("generated_by").notNull(),
+    /** The signed scan, uploaded afterwards. */
+    signedFileUrl: varchar("signed_file_url"),
+    signedUploadedAt: timestamp("signed_uploaded_at"),
+    signedUploadedBy: varchar("signed_uploaded_by"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [index("form_generations_enrollment").on(table.tenantId, table.enrollmentId)],
+);
+export type FormGeneration = typeof formGenerations.$inferSelect;

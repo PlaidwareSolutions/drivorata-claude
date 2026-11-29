@@ -103,6 +103,7 @@ import { sendAdminContactNotification, sendContactConfirmationToSender, sendCont
 import { getEffectiveSender } from "./email-service";
 import { insertTenantEmailTemplateSchema } from "@shared/schema";
 import { registerPlatformRoutes } from "./platform-routes";
+import { registerFormRoutes } from "./forms/routes";
 import {
   generateEnrollmentPurchasePDF,
   type PdfEnrollment,
@@ -216,6 +217,7 @@ export async function registerRoutes(
   registerAuthRoutes(app);
   registerObjectStorageRoutes(app, { requireAuth: isAuthenticated });
   registerPlatformRoutes(app);
+  registerFormRoutes(app, isAuthenticated);
 
   async function requireAffiliate(req: any, res: Response, next: NextFunction) {
     const userId = req.user?.claims?.sub;

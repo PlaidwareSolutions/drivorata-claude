@@ -351,6 +351,8 @@ export const packages = pgTable("packages", {
   ageMax: integer("age_max"),
   creditClassroom: integer("credit_classroom").default(0),
   creditDrive: integer("credit_drive").default(0),
+  // SCH-1: usual driving lesson length for this package (null = 60 minutes).
+  lessonDurationMinutes: integer("lesson_duration_minutes"),
   features: text("features").array(),
   active: boolean("active").default(true),
   isAddOn: boolean("is_add_on").default(false),

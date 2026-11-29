@@ -3752,7 +3752,8 @@ export class DatabaseStorage implements IStorage {
     if (!compRow || compRow.remainingHours <= 0) {
       return { ok: false, reason: `No remaining ${params.componentType} hours on this enrollment.` };
     }
-    const requestedHours = Math.max(1, Math.round((params.endAt.getTime() - params.startAt.getTime()) / 3600000));
+    // FIX-4: a lesson costs ceil(hours), at least 1.
+    const requestedHours = Math.max(1, Math.ceil((params.endAt.getTime() - params.startAt.getTime()) / 3600000));
     if (requestedHours > compRow.remainingHours) {
       return { ok: false, reason: `Requested ${requestedHours}h exceeds remaining ${compRow.remainingHours}h for ${params.componentType}.` };
     }
@@ -3777,7 +3778,7 @@ export class DatabaseStorage implements IStorage {
       }
     }
 
-    const hours = Math.max(1, Math.round((params.endAt.getTime() - params.startAt.getTime()) / 3600000));
+    const hours = requestedHours;
 
     return await db.transaction(async (tx) => {
       const [enr] = await tx.select().from(enrollments)
@@ -3895,6 +3896,15 @@ export class DatabaseStorage implements IStorage {
           sql`${scheduleSessions.endAt} > ${params.newStartAt}`,
         ));
         if (vConflict.length > 0) return { ok: false, reason: "Vehicle has a conflicting session at the new time." };
+        // SCH-1: servicing blocks and cars out of service.
+        if (await this.hasVehicleBlockOverlap(vId, params.newStartAt, params.newEndAt, params.tenantId)) {
+          return { ok: false, reason: "Vehicle is blocked for servicing at the new time." };
+        }
+        if (params.newVehicleId) {
+          const v = await this.getVehicle(params.newVehicleId, params.tenantId);
+          if (!v) return { ok: false, reason: "Vehicle not found." };
+          if (v.status !== "ACTIVE") return { ok: false, reason: `Vehicle ${v.name} is ${v.status.toLowerCase()}.` };
+        }
       }
 
       const activeBookings = await tx.select().from(bookings).where(and(
@@ -3920,9 +3930,20 @@ export class DatabaseStorage implements IStorage {
         rescheduledFromSessionId: original.id,
       }).returning();
 
-      const oldHours = Math.max(1, Math.round((new Date(original.endAt).getTime() - new Date(original.startAt).getTime()) / 3600000));
-      const newHours = Math.max(1, Math.round((params.newEndAt.getTime() - params.newStartAt.getTime()) / 3600000));
+      const oldHours = Math.max(1, Math.ceil((new Date(original.endAt).getTime() - new Date(original.startAt).getTime()) / 3600000));
+      const newHours = Math.max(1, Math.ceil((params.newEndAt.getTime() - params.newStartAt.getTime()) / 3600000));
       const hoursDelta = newHours - oldHours;
+      // SCH-1: a longer lesson (drag to resize) needs the extra hours.
+      if (hoursDelta > 0) {
+        for (const b of activeBookings) {
+          if (!b.creditType || !b.creditAmount || b.creditAmount <= 0) continue;
+          const [row] = await tx.select({ total: sql<number>`coalesce(sum(${creditLedger.delta}), 0)::int` }).from(creditLedger)
+            .where(and(eq(creditLedger.enrollmentId, b.enrollmentId), eq(creditLedger.type, b.creditType as any)));
+          if ((row?.total ?? 0) < hoursDelta) {
+            return { ok: false, reason: `Not enough hours: needs ${hoursDelta}h more, ${row?.total ?? 0}h left.` };
+          }
+        }
+      }
 
       for (const b of activeBookings) {
         const updates: any = { sessionId: newSession.id };

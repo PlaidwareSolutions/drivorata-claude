@@ -590,6 +590,8 @@ export interface IStorage {
   setCartStatus(cartId: string, status: "open" | "checkout_pending" | "converted" | "abandoned"): Promise<void>;
   setCartCustomer(cartId: string, customer: any, locationId: number | null): Promise<void>;
   setCartLocation(cartId: string, locationId: number | null): Promise<void>;
+  setCartPromoCode(cartId: string, promoCode: string | null): Promise<void>;
+  setCartItemPricing(cartId: string, itemId: number, promotionId: number | null, discountCents: number): Promise<void>;
   listPendingCashPayments(tenantId: number): Promise<Array<Payment & { enrollment: Enrollment | null; cartCustomer: any; cartItems: Array<{ package: Package | null; offering: ScheduleOffering | null; quantity: number }> }>>;
   countPendingCashPayments(tenantId: number): Promise<number>;
   listUnconfirmedCardPayments(tenantId: number): Promise<Array<Payment & { enrollment: Enrollment | null; cartCustomer: any; cartItems: Array<{ package: Package | null; offering: ScheduleOffering | null; quantity: number }> }>>;
@@ -1620,6 +1622,16 @@ export class DatabaseStorage implements IStorage {
       .where(eq(carts.id, cartId));
   }
 
+  async setCartPromoCode(cartId: string, promoCode: string | null): Promise<void> {
+    await db.update(carts).set({ promoCode, updatedAt: new Date() }).where(eq(carts.id, cartId));
+  }
+
+  async setCartItemPricing(cartId: string, itemId: number, promotionId: number | null, discountCents: number): Promise<void> {
+    await db.update(cartItems)
+      .set({ promotionId, discountCents })
+      .where(and(eq(cartItems.id, itemId), eq(cartItems.cartId, cartId)));
+  }
+
   async listPendingCashPayments(tenantId: number): Promise<Array<Payment & { enrollment: Enrollment | null; cartCustomer: any; cartItems: Array<{ package: Package | null; offering: ScheduleOffering | null; quantity: number }> }>> {
     const rows = await db.select().from(payments)
       .where(and(
@@ -1994,7 +2006,10 @@ export class DatabaseStorage implements IStorage {
             parentEmail: customer.parentEmail || null,
             parentPhone: customer.parentPhone || null,
             status: "pending_payment",
-            priceSnapshotCents: item.priceCents,
+            // FIX-5: the price after the promotion fixed at checkout.
+            priceSnapshotCents: item.priceCents - (item.discountCents ?? 0),
+            promotionId: item.discountCents ? item.promotionId ?? null : null,
+            discountCents: item.discountCents ?? 0,
             currencySnapshot: "USD",
             packageSnapshotJson: {
               name: pkg.name, price: pkg.price,
@@ -2002,7 +2017,7 @@ export class DatabaseStorage implements IStorage {
               driveHoursRequired: pkg.driveHoursRequired,
               isAddOn: pkg.isAddOn,
             },
-            amountPaid: item.priceCents,
+            amountPaid: item.priceCents - (item.discountCents ?? 0),
             cartId: cart.id,
             reference: payment.reference ?? null,
             offeringId: item.offeringId ?? null,

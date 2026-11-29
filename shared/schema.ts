@@ -559,7 +559,11 @@ export const enrollments = pgTable(
     // enrollments can carry the same one when a cart holds several items.
     reference: varchar("reference", { length: 20 }),
     amountPaid: integer("amount_paid"),
+    // Price after any promotion discount (FIX-5). The list price is
+    // priceSnapshotCents + discountCents.
     priceSnapshotCents: integer("price_snapshot_cents"),
+    promotionId: integer("promotion_id"),
+    discountCents: integer("discount_cents").notNull().default(0),
     currencySnapshot: varchar("currency_snapshot").default("USD"),
     packageSnapshotJson: jsonb("package_snapshot_json"),
     activatedAt: timestamp("activated_at"),
@@ -620,6 +624,9 @@ export const payments = pgTable(
     // `serviceFeeBps > 0`). Stored alongside the gross so refunds, receipts,
     // and admin views can split the buyer's bill back into subtotal + fee.
     serviceFeeCents: integer("service_fee_cents").notNull().default(0),
+    // FIX-5: promotion discount already taken off amountCents.
+    promotionId: integer("promotion_id"),
+    discountCents: integer("discount_cents").notNull().default(0),
     currency: varchar("currency").notNull().default("USD"),
     providerOrderId: varchar("provider_order_id"),
     providerPaymentId: varchar("provider_payment_id"),
@@ -1078,6 +1085,7 @@ export const carts = pgTable(
       .references(() => tenants.id, { onDelete: "cascade" }),
     status: cartStatusEnum("status").notNull().default("open"),
     locationId: integer("location_id"),
+    promoCode: varchar("promo_code", { length: 40 }),
     customerSnapshotJson: jsonb("customer_snapshot_json"),
     createdAt: timestamp("created_at").defaultNow(),
     updatedAt: timestamp("updated_at").defaultNow(),
@@ -1105,6 +1113,10 @@ export const cartItems = pgTable(
     offeringId: integer("offering_id")
       .references(() => scheduleOfferings.id, { onDelete: "set null" }),
     priceCents: integer("price_cents").notNull(),
+    // FIX-5: best matching promotion, re-priced on every cart read and at
+    // checkout. priceCents stays the list price.
+    promotionId: integer("promotion_id"),
+    discountCents: integer("discount_cents").notNull().default(0),
     addedAt: timestamp("added_at").defaultNow(),
   },
   (table) => [index("cart_item_cart").on(table.cartId)]
@@ -1685,6 +1697,9 @@ export type InsertSessionActivityLog = z.infer<typeof insertSessionActivityLogSc
 export type SessionActivityLog = typeof sessionActivityLog.$inferSelect;
 
 export const promotionIconEnum = pgEnum("promotion_icon", ["tag", "zap", "gift", "star", "percent"]);
+// FIX-5: NONE = banner only (today's behaviour). PERCENT: discountValue is a
+// whole percent (1-100). FIXED: discountValue is cents off each matching item.
+export const promotionDiscountTypeEnum = pgEnum("promotion_discount_type", ["NONE", "PERCENT", "FIXED"]);
 
 export const promotions = pgTable("promotions", {
   id: serial("id").primaryKey(),
@@ -1700,11 +1715,26 @@ export const promotions = pgTable("promotions", {
   validUntil: timestamp("valid_until"),
   active: boolean("active").notNull().default(true),
   sortOrder: integer("sort_order").notNull().default(0),
+  discountType: promotionDiscountTypeEnum("discount_type").notNull().default("NONE"),
+  discountValue: integer("discount_value").notNull().default(0),
+  // Optional promo code. Null = applies automatically; set = only when the
+  // buyer enters it (case-insensitive).
+  code: varchar("code", { length: 40 }),
+  // Package IDs the discount applies to. Null/empty = the linked packageId,
+  // or every package when that is null too.
+  appliesToPackageIds: jsonb("applies_to_package_ids").$type<number[] | null>(),
+  // Completed payments that may use this promotion. Null = unlimited.
+  maxRedemptions: integer("max_redemptions"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
-export const insertPromotionSchema = createInsertSchema(promotions).omit({ id: true, createdAt: true, updatedAt: true });
+export const insertPromotionSchema = createInsertSchema(promotions, {
+  discountValue: z.number().int().min(0).optional(),
+  code: z.string().trim().max(40).nullable().optional(),
+  appliesToPackageIds: z.array(z.number().int().positive()).nullable().optional(),
+  maxRedemptions: z.number().int().positive().nullable().optional(),
+}).omit({ id: true, createdAt: true, updatedAt: true });
 export type InsertPromotion = z.infer<typeof insertPromotionSchema>;
 export type Promotion = typeof promotions.$inferSelect;
 

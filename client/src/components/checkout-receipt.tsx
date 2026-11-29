@@ -32,7 +32,8 @@ type ReceiptData = {
   reference: string;
   createdAt?: string | null;
   items: LineItem[];
-  totals: { subtotalCents: number; serviceFeeCents?: number; totalCents: number; currency: string };
+  // subtotalCents is after any promotion discount (discountCents).
+  totals: { subtotalCents: number; discountCents?: number; serviceFeeCents?: number; totalCents: number; currency: string };
   payment: {
     provider: "STRIPE" | "PAYPAL" | "CASH" | "AUTHORIZE_NET";
     status: string;
@@ -340,6 +341,12 @@ export function CheckoutReceipt({
 
             {/* Totals */}
             <div className="border-t pt-3 space-y-1 text-sm">
+              {(receipt.totals.discountCents ?? 0) > 0 && (
+                <div className="flex justify-between text-muted-foreground" data-testid="text-discount">
+                  <span>Promotion discount (included)</span>
+                  <span>−{fmtMoney(receipt.totals.discountCents ?? 0, receipt.totals.currency)}</span>
+                </div>
+              )}
               <div className="flex justify-between text-muted-foreground">
                 <span>Subtotal</span>
                 <span>{fmtMoney(receipt.totals.subtotalCents, receipt.totals.currency)}</span>

@@ -29,7 +29,8 @@ export type EmailKind =
   | "owner_cash_due"
   | "owner_new"
   | "owner_not_paid"
-  | "customer_charge_owed";
+  | "customer_charge_owed"
+  | "customer_journey_step";
 
 export interface SendEmailResult {
   status: "sent" | "skipped_no_provider" | "skipped_unsubscribed" | "failed";

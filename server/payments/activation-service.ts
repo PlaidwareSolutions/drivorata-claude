@@ -3,6 +3,7 @@ import { db, pool } from "../db";
 import { and, eq } from "drizzle-orm";
 import { enrollments, type Enrollment, type Payment } from "@shared/schema";
 import { sendPaymentReceived, sendEnrollmentApproved, fireAndForget } from "../enrollment-emails";
+import { syncJourneySoon } from "../lib/journey";
 import { sendAdminEnrollmentNotification } from "../admin-enrollment-notifications";
 
 // Hash a string into a 32-bit signed int for use with Postgres advisory locks.
@@ -63,6 +64,7 @@ export async function activateEnrollment(
     } catch (err) {
       console.error("[CartReminders] failed to mark recovered:", err);
     }
+    syncJourneySoon(payment.tenantId, enrollmentId);
   }
   return result;
 }

@@ -462,3 +462,23 @@ export async function sendChargeNotice(chargeId: number, tenantId: number): Prom
     body,
   }, { kind: "customer_charge_owed", enrollmentId: charge.enrollmentId, paymentId: null }, ctx.contactEmail);
 }
+
+/** STU-2: a journey step (or several) just completed. Only when the school turns it on. */
+export async function sendJourneyStepEmail(
+  tenantId: number,
+  enrollmentId: number,
+  stepLabels: string[],
+  journey: { complete: boolean; summary: string; total: number },
+): Promise<void> {
+  const ctx = await loadEnrollmentContext(enrollmentId, tenantId);
+  if (!ctx || stepLabels.length === 0) return;
+  const what = stepLabels.length === 1 ? `"${stepLabels[0]}"` : stepLabels.map((l) => `"${l}"`).join(" and ");
+  const next = journey.complete
+    ? "That's every step. Congratulations!"
+    : `Next up: ${journey.summary}.`;
+  const body = `Hi ${ctx.enrollment.firstName},\n\nYou've completed ${what}.\n\n${next}\n\nQuestions? Reply to this email or call ${ctx.contactPhone}.`;
+  await sendToStudentAndParent(ctx.tenant, ctx.enrollment.email, ctx.enrollment.parentEmail, {
+    subject: `${ctx.tenant.name}: ${stepLabels.length === 1 ? stepLabels[0] : "steps"} done`,
+    body,
+  }, { kind: "customer_journey_step", enrollmentId, paymentId: null }, ctx.contactEmail);
+}

@@ -50,6 +50,7 @@ const profileSchema = z.object({
   licenseExpiry: z.string().optional(),
   permitNumber: z.string().optional(),
   permitExpiry: z.string().optional(),
+  permitIssuedAt: z.string().optional(),
 });
 
 export default function CompleteProfilePage() {
@@ -73,6 +74,7 @@ export default function CompleteProfilePage() {
     licenseExpiry: string | null;
     permitNumber: string | null;
     permitExpiry: string | null;
+    permitIssuedAt?: string | null;
   }>({
     queryKey: ["/api/tenants", tenantId, "my-profile"],
     queryFn: async () => {
@@ -97,6 +99,7 @@ export default function CompleteProfilePage() {
       licenseExpiry: "",
       permitNumber: "",
       permitExpiry: "",
+      permitIssuedAt: "",
     },
     values: profile ? {
       firstName: profile.firstName || "",
@@ -110,6 +113,7 @@ export default function CompleteProfilePage() {
       licenseExpiry: profile.licenseExpiry || "",
       permitNumber: profile.permitNumber || "",
       permitExpiry: profile.permitExpiry || "",
+      permitIssuedAt: profile.permitIssuedAt || "",
     } : undefined,
   });
 
@@ -126,6 +130,7 @@ export default function CompleteProfilePage() {
         licenseExpiry: data.licenseExpiry || null,
         permitNumber: data.permitNumber || null,
         permitExpiry: data.permitExpiry || null,
+        permitIssuedAt: data.permitIssuedAt || null,
       });
       return res.json();
     },
@@ -266,6 +271,7 @@ export default function CompleteProfilePage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Field label="Permit Number" value={profile.permitNumber} testId="text-profile-permitNumber" />
                   <Field label="Permit Expiry" value={fmtDate(profile.permitExpiry)} testId="text-profile-permitExpiry" />
+                  <Field label="Permit Issued" value={fmtDate(profile.permitIssuedAt ?? null)} testId="text-profile-permitIssuedAt" />
                 </div>
               </div>
             )}
@@ -487,6 +493,19 @@ export default function CompleteProfilePage() {
                           <FormLabel>Permit Expiry</FormLabel>
                           <FormControl>
                             <Input {...field} type="date" data-testid="input-profile-permitExpiry" />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="permitIssuedAt"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Permit Issued</FormLabel>
+                          <FormControl>
+                            <Input {...field} type="date" data-testid="input-profile-permitIssuedAt" />
                           </FormControl>
                           <FormMessage />
                         </FormItem>

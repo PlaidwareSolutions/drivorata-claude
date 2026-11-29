@@ -112,6 +112,9 @@ import {
   instructorTimeOff,
   type InstructorTimeOff,
   type InsertInstructorTimeOff,
+  vehicleBlocks,
+  type VehicleBlock,
+  type InsertVehicleBlock,
   scheduleSessions,
   bookings,
   savedBlocks,
@@ -423,6 +426,11 @@ export interface IStorage {
   updateInstructorTimeOff(id: number, tenantId: number, data: Partial<InsertInstructorTimeOff>): Promise<InstructorTimeOff>;
   deleteInstructorTimeOff(id: number, tenantId: number): Promise<void>;
   hasTimeOffOverlap(instructorId: string, startAt: Date, endAt: Date, tenantId?: number): Promise<boolean>;
+  getVehicleBlocks(tenantId: number, filters?: { vehicleId?: number; from?: Date; to?: Date }): Promise<VehicleBlock[]>;
+  getVehicleBlock(id: number, tenantId: number): Promise<VehicleBlock | undefined>;
+  createVehicleBlock(row: InsertVehicleBlock): Promise<VehicleBlock>;
+  deleteVehicleBlock(id: number, tenantId: number): Promise<void>;
+  hasVehicleBlockOverlap(vehicleId: number, startAt: Date, endAt: Date, tenantId?: number): Promise<boolean>;
   createInstructorAvailability(block: InsertInstructorAvailability): Promise<InstructorAvailability>;
   updateInstructorAvailability(id: number, tenantId: number, data: Partial<InsertInstructorAvailability>): Promise<InstructorAvailability>;
   deleteInstructorAvailability(id: number, tenantId: number): Promise<void>;
@@ -449,7 +457,7 @@ export interface IStorage {
   updateBooking(id: number, tenantId: number, data: Partial<Booking>): Promise<Booking>;
   getSessionBookings(sessionId: number, tenantId: number): Promise<(Booking & { enrollment?: Enrollment })[]>;
   getCreditBalance(enrollmentId: number, type: string): Promise<number>;
-  checkSessionConflict(instructorId: string, vehicleId: number | null, startAt: Date, endAt: Date, excludeSessionId?: number, tenantId?: number): Promise<boolean>;
+  checkSessionConflict(instructorId: string | null, vehicleId: number | null, startAt: Date, endAt: Date, excludeSessionId?: number, tenantId?: number): Promise<boolean>;
 
   getOutstandingComponents(enrollmentId: number, tenantId: number): Promise<{
     components: Array<{ type: string; requiredHours: number; bookedHours: number; attendedHours: number; remainingHours: number }>;
@@ -3338,6 +3346,42 @@ export class DatabaseStorage implements IStorage {
     return !!row;
   }
 
+  // ===== SCH-2: Vehicle blocks =====
+
+  async getVehicleBlocks(tenantId: number, filters?: { vehicleId?: number; from?: Date; to?: Date }): Promise<VehicleBlock[]> {
+    const conditions = [eq(vehicleBlocks.tenantId, tenantId)];
+    if (filters?.vehicleId) conditions.push(eq(vehicleBlocks.vehicleId, filters.vehicleId));
+    if (filters?.to) conditions.push(lt(vehicleBlocks.startAt, filters.to));
+    if (filters?.from) conditions.push(sql`${vehicleBlocks.endAt} > ${filters.from}`);
+    return db.select().from(vehicleBlocks).where(and(...conditions)).orderBy(vehicleBlocks.startAt);
+  }
+
+  async getVehicleBlock(id: number, tenantId: number): Promise<VehicleBlock | undefined> {
+    const [row] = await db.select().from(vehicleBlocks)
+      .where(and(eq(vehicleBlocks.id, id), eq(vehicleBlocks.tenantId, tenantId)));
+    return row;
+  }
+
+  async createVehicleBlock(row: InsertVehicleBlock): Promise<VehicleBlock> {
+    const [created] = await db.insert(vehicleBlocks).values(row).returning();
+    return created;
+  }
+
+  async deleteVehicleBlock(id: number, tenantId: number): Promise<void> {
+    await db.delete(vehicleBlocks).where(and(eq(vehicleBlocks.id, id), eq(vehicleBlocks.tenantId, tenantId)));
+  }
+
+  async hasVehicleBlockOverlap(vehicleId: number, startAt: Date, endAt: Date, tenantId?: number): Promise<boolean> {
+    const conditions = [
+      eq(vehicleBlocks.vehicleId, vehicleId),
+      lt(vehicleBlocks.startAt, endAt),
+      sql`${vehicleBlocks.endAt} > ${startAt}`,
+    ];
+    if (tenantId !== undefined) conditions.push(eq(vehicleBlocks.tenantId, tenantId));
+    const [row] = await db.select({ id: vehicleBlocks.id }).from(vehicleBlocks).where(and(...conditions)).limit(1);
+    return !!row;
+  }
+
   async createInstructorAvailability(block: InsertInstructorAvailability): Promise<InstructorAvailability> {
     const [created] = await db.insert(instructorAvailability).values(block).returning();
     return created;
@@ -3716,6 +3760,11 @@ export class DatabaseStorage implements IStorage {
     if (driveBalance < requestedHours) {
       return { ok: false, reason: `Insufficient drive credits: ${driveBalance}h available, ${requestedHours}h requested.` };
     }
+    if (params.vehicleId) {
+      const vehicle = await this.getVehicle(params.vehicleId, params.tenantId);
+      if (!vehicle) return { ok: false, reason: "Vehicle not found." };
+      if (vehicle.status !== "ACTIVE") return { ok: false, reason: `Vehicle ${vehicle.name} is ${vehicle.status.toLowerCase()}.` };
+    }
     const conflict = await this.checkSessionConflict(params.instructorId, params.vehicleId, params.startAt, params.endAt, undefined, params.tenantId);
     if (conflict) return { ok: false, reason: "Instructor or vehicle is not available at this time." };
 
@@ -3918,7 +3967,9 @@ export class DatabaseStorage implements IStorage {
     });
   }
 
-  async checkSessionConflict(instructorId: string, vehicleId: number | null, startAt: Date, endAt: Date, excludeSessionId?: number, tenantId?: number): Promise<boolean> {
+  // SCH-2: checks the vehicle even when no instructor is given, and treats
+  // vehicle blocks as busy.
+  async checkSessionConflict(instructorId: string | null, vehicleId: number | null, startAt: Date, endAt: Date, excludeSessionId?: number, tenantId?: number): Promise<boolean> {
     const baseConditions = [
       sql`${scheduleSessions.status} != 'CANCELLED'`,
       sql`${scheduleSessions.startAt} < ${endAt}`,
@@ -3930,13 +3981,15 @@ export class DatabaseStorage implements IStorage {
     if (tenantId !== undefined) {
       baseConditions.push(eq(scheduleSessions.tenantId, tenantId));
     }
-    const instructorConflict = await db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(scheduleSessions)
-      .where(and(eq(scheduleSessions.instructorId, instructorId), ...baseConditions));
-    if ((instructorConflict[0]?.count || 0) > 0) return true;
-    // FIX-2: time off makes the instructor busy.
-    if (await this.hasTimeOffOverlap(instructorId, startAt, endAt, tenantId)) return true;
+    if (instructorId) {
+      const instructorConflict = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(scheduleSessions)
+        .where(and(eq(scheduleSessions.instructorId, instructorId), ...baseConditions));
+      if ((instructorConflict[0]?.count || 0) > 0) return true;
+      // FIX-2: time off makes the instructor busy.
+      if (await this.hasTimeOffOverlap(instructorId, startAt, endAt, tenantId)) return true;
+    }
 
     if (vehicleId) {
       const vehicleConflict = await db
@@ -3944,6 +3997,7 @@ export class DatabaseStorage implements IStorage {
         .from(scheduleSessions)
         .where(and(eq(scheduleSessions.vehicleId, vehicleId), ...baseConditions));
       if ((vehicleConflict[0]?.count || 0) > 0) return true;
+      if (await this.hasVehicleBlockOverlap(vehicleId, startAt, endAt, tenantId)) return true;
     }
     return false;
   }

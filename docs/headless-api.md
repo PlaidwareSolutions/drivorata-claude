@@ -276,6 +276,12 @@ UI hints:
 * Treat `status === "FULL"` (or `remainingSeats === 0`) as a
   "Join waitlist" state instead of "Enroll".
 
+To show the dates of one offering before the buyer enrolls, call
+`GET /api/public/tenant/:slug/sessions?offeringId=187` (add `from=` with
+the offering's start date to include sessions that already ran). Each
+session row carries its `offeringId`. There is no
+`/packages/:pkgId/offerings/:offeringId` sub-resource.
+
 ### 3.3 List storefront add-ons
 
 `GET /api/public/tenant/:slug/add-ons?locationId=<id>&parentPackageId=<id>`

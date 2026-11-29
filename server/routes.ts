@@ -9623,6 +9623,14 @@ export async function registerRoutes(
       const filters: any = { status: "SCHEDULED" };
       if (req.query.type) filters.type = req.query.type;
       if (req.query.locationId) filters.locationId = parseInt(req.query.locationId as string);
+      // A class's own sessions (the enroll wizard's schedule preview).
+      if (req.query.offeringId !== undefined && req.query.offeringId !== "") {
+        const offeringId = Number(req.query.offeringId);
+        if (!Number.isInteger(offeringId) || offeringId <= 0) {
+          return res.status(400).json({ message: "Invalid offeringId" });
+        }
+        filters.offeringId = offeringId;
+      }
       if (req.query.from) filters.from = new Date(req.query.from as string);
       else filters.from = new Date();
       if (req.query.to) filters.to = new Date(req.query.to as string);
@@ -9637,6 +9645,7 @@ export async function registerRoutes(
           startAt: s.startAt,
           endAt: s.endAt,
           locationId: s.locationId,
+          offeringId: s.offeringId ?? null,
           capacity: s.capacity,
           bookedCount: s.bookedCount,
           availableSpots: (s.capacity || 0) - (s.bookedCount || 0),

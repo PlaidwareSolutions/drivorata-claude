@@ -433,6 +433,7 @@ function GeneralTab({ tenantId }: { tenantId: number }) {
       {tenant && <PairLessonCard tenantId={tenantId} minutes={tenant.pairLessonMinutes ?? 120} />}
       {tenant && <FeesCard tenantId={tenantId} tenant={tenant} />}
       {tenant && <RoadTestRulesCard tenantId={tenantId} rules={tenant.roadTestRules ?? null} />}
+      {tenant && <SelfBookingCard tenantId={tenantId} tenant={tenant} />}
       {tenant && <JourneyCardSettings tenantId={tenantId} config={tenant.journeyConfig ?? null} emails={!!tenant.journeyEmails} />}
     </div>
   );
@@ -521,6 +522,47 @@ function RoadTestRulesCard({ tenantId, rules }: { tenantId: number; rules: Parti
         {toggle("blockOnOwed", "Nothing owed", "Unpaid fees make the student not eligible.")}
         {toggle("enforce", "Refuse road test bookings when not eligible", "Admins can still book with a reason, which is logged.")}
         <Button onClick={() => save.mutate()} disabled={save.isPending} data-testid="button-save-road-test">Save rules</Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** SCH-4: limits on students booking published slots themselves. */
+function SelfBookingCard({ tenantId, tenant }: { tenantId: number; tenant: any }) {
+  const { toast } = useToast();
+  const initial = () => ({
+    ahead: String(tenant.studentBookAheadDays ?? 14),
+    notice: String(tenant.studentMinNoticeHours ?? 24),
+    max: String(tenant.studentMaxFutureBookings ?? 3),
+  });
+  const [v, setV] = useState(initial);
+  useEffect(() => setV(initial()), [tenant.studentBookAheadDays, tenant.studentMinNoticeHours, tenant.studentMaxFutureBookings]);
+  const save = useMutation({
+    mutationFn: async () => apiRequest("PATCH", `/api/tenants/${tenantId}`, {
+      studentBookAheadDays: Number(v.ahead), studentMinNoticeHours: Number(v.notice), studentMaxFutureBookings: Number(v.max),
+    }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId] }); toast({ title: "Booking limits saved" }); },
+    onError: (e: any) => toast({ title: "Not saved", description: e?.message, variant: "destructive" }),
+  });
+  const field = (k: "ahead" | "notice" | "max", label: string) => (
+    <div className="space-y-1">
+      <Label htmlFor={`sb-${k}`}>{label}</Label>
+      <Input id={`sb-${k}`} type="number" min={0} value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} data-testid={`input-self-booking-${k}`} />
+    </div>
+  );
+  return (
+    <Card className="mt-4">
+      <CardHeader>
+        <CardTitle className="text-lg">Students booking online</CardTitle>
+        <CardDescription>Students book only the slots you publish under Open slots. These limits apply to them, not to the office.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {field("ahead", "Book up to (days ahead)")}
+          {field("notice", "Minimum notice (hours)")}
+          {field("max", "Upcoming lessons at a time")}
+        </div>
+        <Button onClick={() => save.mutate()} disabled={save.isPending} data-testid="button-save-self-booking">Save limits</Button>
       </CardContent>
     </Card>
   );

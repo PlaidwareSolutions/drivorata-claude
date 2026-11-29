@@ -105,6 +105,8 @@ import { getEffectiveSender } from "./email-service";
 import { insertTenantEmailTemplateSchema } from "@shared/schema";
 import { registerPlatformRoutes } from "./platform-routes";
 import { registerFormRoutes } from "./forms/routes";
+import { registerSlotRoutes } from "./slots/routes";
+import { releaseSlotForSession } from "./slots/service";
 import {
   generateEnrollmentPurchasePDF,
   type PdfEnrollment,
@@ -219,6 +221,7 @@ export async function registerRoutes(
   registerObjectStorageRoutes(app, { requireAuth: isAuthenticated });
   registerPlatformRoutes(app);
   registerFormRoutes(app, isAuthenticated);
+  registerSlotRoutes(app, isAuthenticated, requireApiKey);
 
   async function requireAffiliate(req: any, res: Response, next: NextFunction) {
     const userId = req.user?.claims?.sub;
@@ -774,6 +777,13 @@ export async function registerRoutes(
         const parsedJourney = z.object({ TEEN: steps.optional(), ADULT: steps.optional() }).strict().safeParse(req.body.journeyConfig);
         if (!parsedJourney.success) return res.status(400).json({ message: "Invalid journey wording", errors: parsedJourney.error.errors });
         req.body.journeyConfig = parsedJourney.data;
+      }
+      // SCH-4: limits on students booking themselves.
+      for (const [k, max] of [["studentBookAheadDays", 365], ["studentMinNoticeHours", 720], ["studentMaxFutureBookings", 50]] as const) {
+        if (req.body[k] === undefined) continue;
+        const v = Number(req.body[k]);
+        if (!Number.isInteger(v) || v < 0 || v > max) return res.status(400).json({ message: `${k} must be a whole number from 0 to ${max}` });
+        req.body[k] = v;
       }
       if (req.body.journeyEmails !== undefined && typeof req.body.journeyEmails !== "boolean") {
         return res.status(400).json({ message: "journeyEmails must be true or false" });
@@ -3041,6 +3051,8 @@ export async function registerRoutes(
       if (tenant && session && chargeIt && isLateChange(tenant, session.startAt)) {
         fee = await chargeLateChange(tenant, booking, "LATE_CANCEL", access.userId);
       }
+      // SCH-4: a lesson booked from a published slot frees the slot again.
+      if (session) await releaseSlotForSession(tenantId, session.id);
 
       res.json({ cancelled: true, creditRestored: result.creditRestored, fee });
     } catch (error) {
@@ -3773,7 +3785,8 @@ export async function registerRoutes(
 
       const allEnrollments = await storage.getEnrollments(tenantId, {});
       // Own enrollments, plus a parent's linked students' (never other students').
-      const studentEnrollments = allEnrollments.filter(e => e.status === "active" && ownsEnrollment(access, e));
+      // An approved enrollment (FIX-6) is "confirmed"; it's as bookable as an active one.
+      const studentEnrollments = allEnrollments.filter(e => ["active", "confirmed", "in_progress"].includes(e.status ?? "") && ownsEnrollment(access, e));
 
       const enriched = await Promise.all(studentEnrollments.map(async (e) => {
         const classroom = await storage.getCreditBalance(e.id, "CLASSROOM");

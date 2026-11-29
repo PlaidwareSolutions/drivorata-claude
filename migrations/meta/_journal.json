@@ -113,6 +113,13 @@
       "when": 1795932005732,
       "tag": "0015_journeys",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795932862822,
+      "tag": "0016_published_slots",
+      "breakpoints": true
     }
   ]
 }

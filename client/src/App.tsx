@@ -44,6 +44,7 @@ import AvailabilityPage from "@/pages/admin/availability";
 import SchedulePage from "@/pages/admin/schedule";
 import DrivingCalendarPage from "@/pages/admin/driving-calendar";
 import FormsPage from "@/pages/admin/forms";
+import PublishedSlotsPage from "@/pages/admin/published-slots";
 import OfferingDetailPage from "@/pages/admin/offering-detail";
 import StudentBookingsPage from "@/pages/admin/student-bookings";
 import InstructorDashboardPage from "@/pages/admin/instructor-dashboard";
@@ -291,6 +292,7 @@ function AdminLayout() {
                 <Route path="/admin/calendar" component={SchedulePage} />
                 <Route path="/admin/driving" component={DrivingCalendarPage} />
                 <Route path="/admin/forms" component={FormsPage} />
+                <Route path="/admin/slots" component={PublishedSlotsPage} />
                 <Route path="/admin/schedule-sessions">
                   {() => { window.location.replace("/admin/calendar" + window.location.search); return null; }}
                 </Route>

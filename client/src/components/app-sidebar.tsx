@@ -44,8 +44,7 @@ import {
   Monitor,
   UserCircle,
   CreditCard,
-  FileText,
-} from "lucide-react";
+  FileText, CalendarCheck } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { useTenant } from "@/lib/tenant-context";
 import { usePlatform } from "@/lib/platform-context";
@@ -152,6 +151,7 @@ export function AppSidebar() {
     { title: "Packages", url: "/admin/packages", icon: Package, show: isAdmin },
     { title: "Calendar", url: "/admin/calendar", icon: Calendar, show: isAdmin || isInstructor },
     { title: "Driving lessons", url: "/admin/driving", icon: Car, show: isAdmin },
+    { title: "Open slots", url: "/admin/slots", icon: CalendarCheck, show: isAdmin },
     { title: "Online Courses", url: "/admin/online-courses", icon: Monitor, show: isAdmin },
     { title: "Enrollments", url: "/admin/enrollments", icon: GraduationCap, show: isAdmin },
     { title: "Payments", url: "/admin/payments", icon: CreditCard, show: isAdmin },

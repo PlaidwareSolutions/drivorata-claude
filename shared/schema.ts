@@ -143,6 +143,10 @@ export const tenants = pgTable("tenants", {
   requireEnrollmentApproval: boolean("require_enrollment_approval").notNull().default(false),
   // SCH-3: length of a paired teen lesson; each teen drives half and observes half.
   pairLessonMinutes: integer("pair_lesson_minutes").notNull().default(120),
+  // SCH-4: limits on students booking published slots themselves.
+  studentBookAheadDays: integer("student_book_ahead_days").notNull().default(14),
+  studentMinNoticeHours: integer("student_min_notice_hours").notNull().default(24),
+  studentMaxFutureBookings: integer("student_max_future_bookings").notNull().default(3),
   // FEE-1: fees in cents (0 = no fee). The late window falls back to
   // cancellationWindowHours when null.
   noShowFeeCents: integer("no_show_fee_cents").notNull().default(0),
@@ -2150,3 +2154,54 @@ export const formGenerations = pgTable(
   (table) => [index("form_generations_enrollment").on(table.tenantId, table.enrollmentId)],
 );
 export type FormGeneration = typeof formGenerations.$inferSelect;
+
+// SCH-4: driving time the school publishes for students to book themselves.
+// Unpublished availability stays office-only. Booking a slot creates the
+// session and booking; cancelling it reopens the slot.
+export const publishedSlots = pgTable(
+  "published_slots",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: integer("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+    locationId: integer("location_id").notNull(),
+    instructorId: varchar("instructor_id").notNull(),
+    /** BTW_PRACTICE, BTW_OBSERVATION, ROAD_TEST or BTW_PAIR. */
+    componentType: varchar("component_type", { length: 20 }).notNull(),
+    startAt: timestamp("start_at").notNull(),
+    endAt: timestamp("end_at").notNull(),
+    /** OPEN, BOOKED or WITHDRAWN. */
+    status: varchar("status", { length: 12 }).notNull().default("OPEN"),
+    sessionId: integer("session_id"),
+    createdBy: varchar("created_by").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("published_slots_tenant_start").on(table.tenantId, table.startAt),
+    index("published_slots_session").on(table.sessionId),
+  ],
+);
+export type PublishedSlot = typeof publishedSlots.$inferSelect;
+
+// SCH-4: storefront sign-in for students and parents. A 6-digit code is
+// emailed; exchanging it gives a token sent as X-Student-Token. Only hashes
+// are stored.
+export const studentPortalTokens = pgTable(
+  "student_portal_tokens",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: integer("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+    email: varchar("email").notNull(),
+    codeHash: varchar("code_hash", { length: 64 }).notNull(),
+    codeExpiresAt: timestamp("code_expires_at").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    tokenHash: varchar("token_hash", { length: 64 }),
+    tokenExpiresAt: timestamp("token_expires_at"),
+    revokedAt: timestamp("revoked_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("student_portal_tokens_email").on(table.tenantId, table.email),
+    uniqueIndex("student_portal_tokens_token").on(table.tokenHash),
+  ],
+);
+export type StudentPortalToken = typeof studentPortalTokens.$inferSelect;

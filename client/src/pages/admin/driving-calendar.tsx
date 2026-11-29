@@ -38,7 +38,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 // ------------------------------------------------------------------ types
 
-type Component = "BTW_PRACTICE" | "BTW_OBSERVATION";
+type Component = "BTW_PRACTICE" | "BTW_OBSERVATION" | "BTW_PAIR";
 
 interface Window { startAt: string; endAt: string }
 interface BoardInstructor { id: string; name: string; windows: Window[]; timeOff: Window[] }
@@ -52,7 +52,8 @@ interface BoardLesson {
   atThisLocation: boolean;
   vehicleId: number | null;
   vehicleName: string | null;
-  students: Array<{ bookingId: number; enrollmentId: number; status: string; name: string | null }>;
+  capacity: number;
+  students: Array<{ bookingId: number; enrollmentId: number; status: string; name: string | null; practiceMinutes?: number | null; observationMinutes?: number | null }>;
 }
 interface Board {
   timeZone: string;
@@ -69,6 +70,7 @@ interface QueueStudent {
   inClassGate: boolean;
   defaultComponentType: Component;
   defaultDurationMin: number;
+  pairEligible?: boolean;
 }
 interface DropCheck {
   ok: boolean;
@@ -81,7 +83,7 @@ interface DropCheck {
 
 /** What a drag would do, before it is confirmed. */
 interface Proposal {
-  kind: "create" | "move" | "resize";
+  kind: "create" | "move" | "resize" | "join";
   enrollmentId: number | null;
   studentName: string;
   sessionId: number | null;
@@ -90,6 +92,10 @@ interface Proposal {
   endAt: Date;
   vehicleId: number | null;
   componentType: Component;
+}
+
+function lessonComponent(l: BoardLesson): Component {
+  return l.type === "BTW_PAIR" ? "BTW_PAIR" : l.componentType === "BTW_OBSERVATION" ? "BTW_OBSERVATION" : "BTW_PRACTICE";
 }
 
 // ------------------------------------------------------------------ time grid
@@ -124,6 +130,7 @@ const fmtTime = (d: Date | string, tz: string) => formatInTimeZone(new Date(d), 
 const COMPONENT_LABEL: Record<string, string> = {
   BTW_PRACTICE: "Practice",
   BTW_OBSERVATION: "Observation",
+  BTW_PAIR: "Pair lesson",
   ROAD_TEST: "Road test",
   CLASSROOM: "Classroom",
 };
@@ -172,23 +179,30 @@ function LessonBlock({
   height,
   tz,
   onResizeStart,
+  onMakeSolo,
 }: {
   lesson: BoardLesson;
   top: number;
   height: number;
   tz: string;
   onResizeStart: (lesson: BoardLesson, e: React.PointerEvent) => void;
+  onMakeSolo: (lesson: BoardLesson) => void;
 }) {
   const movable = lesson.atThisLocation && lesson.students.every((s) => s.status === "BOOKED");
+  const isPair = lesson.type === "BTW_PAIR";
+  const booked = lesson.students.filter((s) => s.status === "BOOKED").length;
+  const seatFree = isPair && lesson.atThisLocation && booked < (lesson.capacity ?? 2);
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `lesson:${lesson.id}`,
     data: { type: "lesson", lesson },
     disabled: !movable,
   });
+  // SCH-3: drop a second teen onto a pair lesson's free seat.
+  const { setNodeRef: setDropRef } = useDroppable({ id: `join:${lesson.id}`, disabled: !seatFree });
   const names = lesson.students.map((s) => s.name).filter(Boolean).join(", ");
   return (
     <div
-      ref={setNodeRef}
+      ref={(el) => { setNodeRef(el); setDropRef(el); }}
       {...listeners}
       {...attributes}
       className={`absolute left-1 right-1 rounded-md border text-xs px-1.5 py-1 overflow-hidden select-none ${
@@ -200,14 +214,32 @@ function LessonBlock({
       title={`${fmtTime(lesson.startAt, tz)}–${fmtTime(lesson.endAt, tz)} ${names}`}
       data-testid={`lesson-${lesson.id}`}
     >
-      <div className="font-medium truncate">{lesson.atThisLocation ? names || COMPONENT_LABEL[lesson.type] || lesson.type : "Busy elsewhere"}</div>
+      <div className="font-medium truncate">
+        {!lesson.atThisLocation ? "Busy elsewhere" : `${isPair ? "Pair: " : ""}${names || COMPONENT_LABEL[lesson.type] || lesson.type}`}
+      </div>
+      {seatFree && (
+        <div className="truncate text-primary">
+          1 seat free
+          {booked === 1 && (
+            <button
+              type="button"
+              className="ml-1 underline"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => { e.stopPropagation(); onMakeSolo(lesson); }}
+              data-testid={`button-make-solo-${lesson.id}`}
+            >
+              make solo
+            </button>
+          )}
+        </div>
+      )}
       {height >= SLOT_PX * 3 && (
         <div className="truncate text-muted-foreground">
           {fmtTime(lesson.startAt, tz)}–{fmtTime(lesson.endAt, tz)}
           {lesson.vehicleName && ` · ${lesson.vehicleName}`}
         </div>
       )}
-      {movable && (
+      {movable && !isPair && (
         <div
           className="absolute left-0 right-0 bottom-0 h-2 cursor-ns-resize hover:bg-primary/30"
           onPointerDown={(e) => { e.stopPropagation(); onResizeStart(lesson, e); }}
@@ -251,7 +283,7 @@ export default function DrivingCalendarPage() {
     enabled: !!tenantId && !!locationId,
   });
   const queueKey = ["/api/tenants", tenantId, "scheduling", "driving-queue", locationId];
-  const { data: queue } = useQuery<{ students: QueueStudent[] }>({
+  const { data: queue } = useQuery<{ students: QueueStudent[]; pairLessonMinutes?: number }>({
     queryKey: queueKey,
     queryFn: async () => {
       const res = await fetch(`/api/tenants/${tenantId}/scheduling/driving-queue?locationId=${locationId}`, { credentials: "include" });
@@ -293,7 +325,9 @@ export default function DrivingCalendarPage() {
     const key = JSON.stringify([p.kind, p.enrollmentId, p.sessionId, p.instructorId, p.startAt.getTime(), p.endAt.getTime(), p.vehicleId, p.componentType]);
     let hit = cache.current.get(key);
     if (!hit) {
-      hit = apiRequest("POST", `/api/tenants/${tenantId}/scheduling/check`, {
+      const body = p.kind === "join"
+        ? { locationId, enrollmentId: p.enrollmentId, joinSessionId: p.sessionId, componentType: "BTW_PAIR" }
+        : {
         locationId,
         instructorId: p.instructorId,
         startAt: p.startAt.toISOString(),
@@ -302,7 +336,8 @@ export default function DrivingCalendarPage() {
         enrollmentId: p.enrollmentId,
         sessionId: p.sessionId,
         componentType: p.componentType,
-      }).then((r) => r.json());
+      };
+      hit = apiRequest("POST", `/api/tenants/${tenantId}/scheduling/check`, body).then((r) => r.json());
       cache.current.set(key, hit);
       hit.catch(() => cache.current.delete(key));
     }
@@ -351,6 +386,16 @@ export default function DrivingCalendarPage() {
   const [dragging, setDragging] = useState<{ type: "student"; student: QueueStudent } | { type: "lesson"; lesson: BoardLesson } | null>(null);
 
   const proposalFor = (active: DragStartEvent["active"] | DragOverEvent["active"], overId: string | null): Proposal | null => {
+    if (overId?.startsWith("join:")) {
+      const data = active.data.current as any;
+      const l = board?.lessons.find((x) => x.id === Number(overId.slice(5)));
+      if (data?.type !== "student" || !l) return null;
+      const st: QueueStudent = data.student;
+      return {
+        kind: "join", enrollmentId: st.enrollmentId, studentName: st.name, sessionId: l.id, instructorId: l.instructorId,
+        startAt: new Date(l.startAt), endAt: new Date(l.endAt), vehicleId: l.vehicleId, componentType: "BTW_PAIR",
+      };
+    }
     if (!overId?.startsWith("cell:")) return null;
     const [, instructorId, minuteStr] = overId.split("|");
     const minute = Number(minuteStr);
@@ -373,7 +418,7 @@ export default function DrivingCalendarPage() {
         sessionId: l.id, instructorId, startAt, endAt: new Date(startAt.getTime() + len),
         // Keep the car when it's free; otherwise the check picks one.
         vehicleId: l.vehicleId,
-        componentType: (l.componentType === "BTW_OBSERVATION" ? "BTW_OBSERVATION" : "BTW_PRACTICE"),
+        componentType: lessonComponent(l),
       };
     }
     return null;
@@ -388,9 +433,14 @@ export default function DrivingCalendarPage() {
     grabSlots.current = top != null && y0 != null ? Math.max(0, Math.floor((y0 - top) / SLOT_PX)) : 0;
     setDragging((e.active.data.current as any) ?? null);
   };
-  const onDragOver = (e: DragOverEvent) => showHover(proposalFor(e.active, (e.over?.id as string) ?? null));
+  // A free pair seat sits on top of the grid cells; prefer it when a student is over it.
+  const overTarget = (e: DragOverEvent | DragEndEvent): string | null => {
+    const join = e.collisions?.find((c) => String(c.id).startsWith("join:"));
+    return join ? String(join.id) : ((e.over?.id as string) ?? null);
+  };
+  const onDragOver = (e: DragOverEvent) => showHover(proposalFor(e.active, overTarget(e)));
   const onDragEnd = (e: DragEndEvent) => {
-    const p = proposalFor(e.active, (e.over?.id as string) ?? null);
+    const p = proposalFor(e.active, overTarget(e));
     setDragging(null);
     setHover(null);
     if (p) void propose(p);
@@ -415,7 +465,7 @@ export default function DrivingCalendarPage() {
       showHover({
         kind: "resize", enrollmentId: l.students[0]?.enrollmentId ?? null, studentName: l.students.map((s) => s.name).join(", "),
         sessionId: l.id, instructorId: l.instructorId, startAt: new Date(l.startAt), endAt: at(day, endMinute, tz),
-        vehicleId: l.vehicleId, componentType: l.componentType === "BTW_OBSERVATION" ? "BTW_OBSERVATION" : "BTW_PRACTICE",
+        vehicleId: l.vehicleId, componentType: lessonComponent(l),
       });
     };
     const up = () => {
@@ -432,7 +482,7 @@ export default function DrivingCalendarPage() {
         void propose({
           kind: "resize", enrollmentId: l.students[0]?.enrollmentId ?? null, studentName: l.students.map((s) => s.name).join(", "),
           sessionId: l.id, instructorId: l.instructorId, startAt: new Date(l.startAt), endAt: at(day, endMinute, tz),
-          vehicleId: l.vehicleId, componentType: l.componentType === "BTW_OBSERVATION" ? "BTW_OBSERVATION" : "BTW_PRACTICE",
+          vehicleId: l.vehicleId, componentType: lessonComponent(l),
         });
       }
     };
@@ -444,6 +494,23 @@ export default function DrivingCalendarPage() {
 
   const confirm = useMutation({
     mutationFn: async ({ proposal: p }: { proposal: Proposal }) => {
+      if (p.kind === "join") {
+        const res = await apiRequest("POST", `/api/tenants/${tenantId}/sessions/${p.sessionId}/pair-join`, {
+          enrollmentId: p.enrollmentId,
+          sendConfirmationEmail: emailStudent,
+        });
+        return res.json();
+      }
+      if (p.kind === "create" && p.componentType === "BTW_PAIR") {
+        const res = await apiRequest("POST", `/api/tenants/${tenantId}/enrollments/${p.enrollmentId}/pair-sessions`, {
+          instructorId: p.instructorId,
+          locationId,
+          vehicleId: p.vehicleId,
+          startAt: p.startAt.toISOString(),
+          sendConfirmationEmail: emailStudent,
+        });
+        return res.json();
+      }
       if (p.kind === "create") {
         const res = await apiRequest("POST", `/api/tenants/${tenantId}/enrollments/${p.enrollmentId}/btw-sessions`, {
           componentType: p.componentType,
@@ -468,17 +535,32 @@ export default function DrivingCalendarPage() {
       setPending(null);
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "scheduling"] });
       toast({
-        title: p.kind === "create" ? "Lesson booked" : p.kind === "move" ? "Lesson moved" : "Lesson length changed",
-        description: p.kind === "create" ? undefined : "The student has been emailed the new time.",
+        title: p.kind === "join" ? "Added to pair lesson" : p.kind === "create" ? (p.componentType === "BTW_PAIR" ? "Pair lesson booked" : "Lesson booked") : p.kind === "move" ? "Lesson moved" : "Lesson length changed",
+        description: p.kind === "create" || p.kind === "join" ? undefined : "The students have been emailed the new time.",
       });
     },
     onError: (e: any) => toast({ title: "Not saved", description: e?.message, variant: "destructive" }),
+  });
+
+  const makeSolo = useMutation({
+    mutationFn: async (lesson: BoardLesson) => (await apiRequest("POST", `/api/tenants/${tenantId}/sessions/${lesson.id}/make-solo`, {})).json(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "scheduling"] });
+      toast({ title: "Now a solo lesson", description: "The student gets the full lesson as practice." });
+    },
+    onError: (e: any) => toast({ title: "Not changed", description: e?.message, variant: "destructive" }),
   });
 
   // Changing the car or lesson type re-checks before confirming.
   const updatePending = async (patch: Partial<Proposal>) => {
     if (!pending) return;
     const next = { ...pending.proposal, ...patch };
+    // A pair lesson has a fixed length; switching back restores the student's usual length.
+    if (patch.componentType && next.kind === "create") {
+      const st = queue?.students.find((x) => x.enrollmentId === next.enrollmentId);
+      const mins = patch.componentType === "BTW_PAIR" ? (queue?.pairLessonMinutes ?? 120) : (st?.defaultDurationMin ?? 60);
+      next.endAt = new Date(next.startAt.getTime() + mins * 60000);
+    }
     const result = await runCheck(next);
     setPending({ proposal: next, result });
   };
@@ -520,7 +602,7 @@ export default function DrivingCalendarPage() {
           <CardContent className="p-3 flex items-center gap-3 flex-wrap text-sm">
             {pending.result.ok ? <CheckCircle2 className="h-4 w-4 text-green-600" /> : <AlertTriangle className="h-4 w-4 text-destructive" />}
             <span className="font-medium">
-              {pending.proposal.kind === "create" ? "Book" : pending.proposal.kind === "move" ? "Move" : "Change"} {pending.proposal.studentName}
+              {pending.proposal.kind === "create" ? "Book" : pending.proposal.kind === "join" ? "Add to pair lesson:" : pending.proposal.kind === "move" ? "Move" : "Change"} {pending.proposal.studentName}
             </span>
             <span>
               {fmtTime(pending.proposal.startAt, tz)}–{fmtTime(pending.proposal.endAt, tz)} with {instructorName(pending.proposal.instructorId)}
@@ -540,6 +622,12 @@ export default function DrivingCalendarPage() {
                 ))}
               </SelectContent>
             </Select>
+            {pending.proposal.kind === "join" && (
+              <label className="flex items-center gap-1.5">
+                <Checkbox checked={emailStudent} onCheckedChange={(v) => setEmailStudent(!!v)} data-testid="checkbox-confirm-email" />
+                Email student
+              </label>
+            )}
             {pending.proposal.kind === "create" && (
               <>
                 <Select value={pending.proposal.componentType} onValueChange={(v) => updatePending({ componentType: v as Component })}>
@@ -547,6 +635,9 @@ export default function DrivingCalendarPage() {
                   <SelectContent>
                     <SelectItem value="BTW_PRACTICE">Practice</SelectItem>
                     <SelectItem value="BTW_OBSERVATION">Observation</SelectItem>
+                    {queue?.students.find((x) => x.enrollmentId === pending.proposal.enrollmentId)?.pairEligible && (
+                      <SelectItem value="BTW_PAIR">Pair lesson</SelectItem>
+                    )}
                   </SelectContent>
                 </Select>
                 <label className="flex items-center gap-1.5">
@@ -629,7 +720,7 @@ export default function DrivingCalendarPage() {
                         {board.lessons.filter((l) => l.instructorId === inst.id).map((l) => {
                           const s0 = minuteOf(l.startAt, day, tz);
                           const e0 = resizePreview?.id === l.id ? resizePreview.endMinute : minuteOf(l.endAt, day, tz);
-                          return <LessonBlock key={l.id} lesson={l} top={y(s0)} height={y(e0) - y(s0)} tz={tz} onResizeStart={onResizeStart} />;
+                          return <LessonBlock key={l.id} lesson={l} top={y(s0)} height={y(e0) - y(s0)} tz={tz} onResizeStart={onResizeStart} onMakeSolo={(l) => makeSolo.mutate(l)} />;
                         })}
                         {hl && (
                           <div

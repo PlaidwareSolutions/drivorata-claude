@@ -13,7 +13,7 @@ import {
 } from "./auth/tenant-access";
 import { expandAvailabilityWindows, formatSessionTime } from "./lib/availability";
 import { suggestSlots } from "./lib/slot-suggestions";
-import { checkDrivingDrop, loadDrivingResources, studentBusy } from "./scheduling/driving";
+import { checkDrivingDrop, checkPairJoin, loadDrivingResources, studentBusy } from "./scheduling/driving";
 import { locationScopeGuard, scopeFor, filterToScope, inScope, allowedLocationIds } from "./auth/location-scope";
 import { getClientIp, getRequestBaseUrl, platformBaseUrl } from "./lib/request";
 import { syncPortalHostname } from "./cloudflare/portal-hostnames";
@@ -747,6 +747,13 @@ export async function registerRoutes(
       const isPlatformAdmin = pmResult && pmResult.role === "admin";
       if (!isTenantAdmin && !isPlatformAdmin) {
         return res.status(403).json({ message: "Forbidden" });
+      }
+      if (req.body.pairLessonMinutes !== undefined) {
+        const m = Number(req.body.pairLessonMinutes);
+        if (!Number.isInteger(m) || m < 30 || m > 480 || m % 15 !== 0) {
+          return res.status(400).json({ message: "Pair lesson length must be 30 to 480 minutes, in 15-minute steps." });
+        }
+        req.body.pairLessonMinutes = m;
       }
       if (req.body.slug) {
         const slug = req.body.slug.toLowerCase().trim();
@@ -2397,6 +2404,8 @@ export async function registerRoutes(
             enrollmentId: b.enrollmentId,
             status: b.status,
             componentType: b.componentType,
+            practiceMinutes: b.practiceMinutes,
+            observationMinutes: b.observationMinutes,
             name: b.enrollment ? `${b.enrollment.firstName} ${b.enrollment.lastName}` : null,
           })),
       }));
@@ -2429,6 +2438,8 @@ export async function registerRoutes(
         .filter((e) => e.locationId === locationId && ACTIVE.has(e.status) && e.packageId)
         .slice(0, 300);
       const packages = new Map((await storage.getPackages(tenantId)).map((p) => [p.id, p]));
+      const pairMinutes = (await storage.getTenant(tenantId))?.pairLessonMinutes ?? 120;
+      const half = Math.ceil(pairMinutes / 2) / 60;
       const out = [];
       for (const e of rows) {
         const o = await storage.getOutstandingComponents(e.id, tenantId);
@@ -2448,10 +2459,14 @@ export async function registerRoutes(
           defaultComponentType: practice > 0 ? "BTW_PRACTICE" : "BTW_OBSERVATION",
           // SCH-1: the package sets the usual lesson length (1h if unset).
           defaultDurationMin: pkg?.lessonDurationMinutes ?? 60,
+          // SCH-3: teen packages with both kinds of hours can share a pair lesson.
+          pairEligible: pkg?.audience !== "ADULTS"
+            && o.components.some((c) => c.type === "BTW_PRACTICE") && o.components.some((c) => c.type === "BTW_OBSERVATION")
+            && practice >= half && observation >= half,
         });
       }
       out.sort((a, b) => a.name.localeCompare(b.name));
-      res.json({ students: out });
+      res.json({ students: out, pairLessonMinutes: pairMinutes });
     } catch (err) {
       console.error("Failed to load driving queue:", err);
       res.status(500).json({ message: "Failed to load driving queue" });
@@ -2462,14 +2477,19 @@ export async function registerRoutes(
   // dragging, so the refusal reason shows before the drop.
   const dropCheckSchema = z.object({
     locationId: z.number().int().positive(),
-    instructorId: z.string().min(1),
-    startAt: z.coerce.date(),
-    endAt: z.coerce.date(),
+    // Not needed when joining a pair lesson (the lesson has them).
+    instructorId: z.string().min(1).optional(),
+    startAt: z.coerce.date().optional(),
+    endAt: z.coerce.date().optional(),
     vehicleId: z.number().int().positive().nullable().optional(),
     enrollmentId: z.number().int().positive().nullable().optional(),
     sessionId: z.number().int().positive().nullable().optional(),
-    componentType: z.enum(["BTW_PRACTICE", "BTW_OBSERVATION", "ROAD_TEST"]).default("BTW_PRACTICE"),
-  }).refine((b) => b.endAt > b.startAt, { message: "endAt must be after startAt", path: ["endAt"] });
+    // SCH-3: drop a student onto a pair lesson's free seat.
+    joinSessionId: z.number().int().positive().nullable().optional(),
+    componentType: z.enum(["BTW_PRACTICE", "BTW_OBSERVATION", "ROAD_TEST", "BTW_PAIR"]).default("BTW_PRACTICE"),
+  })
+    .refine((b) => !!b.joinSessionId || (!!b.instructorId && !!b.startAt && !!b.endAt), { message: "instructorId, startAt and endAt are required", path: ["instructorId"] })
+    .refine((b) => !b.startAt || !b.endAt || b.endAt > b.startAt, { message: "endAt must be after startAt", path: ["endAt"] });
 
   app.post("/api/tenants/:tenantId/scheduling/check", isAuthenticated, async (req: any, res) => {
     try {
@@ -2477,14 +2497,111 @@ export async function registerRoutes(
       if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
       const parsed = dropCheckSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.errors });
-      if (parsed.data.sessionId) {
-        const sess = await storage.getScheduleSession(parsed.data.sessionId, tenantId);
+      const sid = parsed.data.sessionId ?? parsed.data.joinSessionId;
+      if (sid) {
+        const sess = await storage.getScheduleSession(sid, tenantId);
         if (!sess) return res.status(404).json({ message: "Session not found" });
       }
-      res.json(await checkDrivingDrop({ tenantId, ...parsed.data }));
+      if (parsed.data.joinSessionId) {
+        if (!parsed.data.enrollmentId) return res.status(400).json({ message: "enrollmentId is required to join" });
+        return res.json(await checkPairJoin({ tenantId, sessionId: parsed.data.joinSessionId, enrollmentId: parsed.data.enrollmentId }));
+      }
+      const d = parsed.data;
+      res.json(await checkDrivingDrop({ tenantId, ...d, instructorId: d.instructorId!, startAt: d.startAt!, endAt: d.endAt! }));
     } catch (err) {
       console.error("Failed to check drop:", err);
       res.status(500).json({ message: "Failed to check" });
+    }
+  });
+
+  // SCH-3: paired teen lessons. One instructor and car, two teens; each
+  // drives half and observes half (the split is the default until the
+  // school says otherwise; the length is tenants.pairLessonMinutes).
+  const pairCreateSchema = z.object({
+    instructorId: z.string().min(1),
+    locationId: z.number().int().positive(),
+    vehicleId: z.number().int().positive().nullable().optional(),
+    startAt: z.coerce.date(),
+    endAt: z.coerce.date().optional(),
+    notes: z.string().max(1000).nullable().optional(),
+    sendConfirmationEmail: z.boolean().optional(),
+  });
+
+  async function emailPairBooking(tenantId: number, enrollmentId: number, session: { startAt: Date | string; locationId: number | null }) {
+    const enr = await storage.getEnrollmentById(enrollmentId, tenantId);
+    if (!enr?.email) return;
+    const whenText = formatSessionTime(session.startAt, (await storage.getTimeZoneResolver(tenantId))(session.locationId));
+    const { sendEmail } = await import("./email-service");
+    await sendEmail({
+      tenantId,
+      to: enr.email,
+      recipientUserId: enr.userId || null,
+      subject: "Driving lesson confirmation",
+      body: `Hi ${enr.firstName},\n\nYour driving lesson is scheduled for ${whenText}. You'll share it with another student: each of you drives for half and observes for half.\n\nWe'll see you then.`,
+    });
+  }
+
+  const pairStatus = (code?: string) => (code === "NOT_FOUND" ? 404 : code === "FULL" || code === "ALREADY_BOOKED" ? 409 : 400);
+
+  app.post("/api/tenants/:tenantId/enrollments/:id/pair-sessions", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN);
+      if (!access) return;
+      const parsed = pairCreateSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.errors });
+      const minutes = (await storage.getTenant(tenantId))?.pairLessonMinutes ?? 120;
+      const startAt = parsed.data.startAt;
+      const endAt = parsed.data.endAt ?? new Date(startAt.getTime() + minutes * 60000);
+      if (endAt <= startAt) return res.status(400).json({ message: "endAt must be after startAt" });
+      const result = await storage.createPairSessionAtomic({
+        tenantId,
+        enrollmentId: parseInt(req.params.id),
+        instructorId: parsed.data.instructorId,
+        locationId: parsed.data.locationId,
+        vehicleId: parsed.data.vehicleId ?? null,
+        startAt,
+        endAt,
+        notes: parsed.data.notes ?? null,
+        actorUserId: access.userId,
+      });
+      if (!result.ok) return res.status(pairStatus(result.code)).json(result);
+      if (parsed.data.sendConfirmationEmail) await emailPairBooking(tenantId, parseInt(req.params.id), result.session!);
+      res.status(201).json(result);
+    } catch (err) {
+      console.error("Failed to create pair lesson:", err);
+      res.status(500).json({ message: "Failed to create pair lesson" });
+    }
+  });
+
+  app.post("/api/tenants/:tenantId/sessions/:id/pair-join", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN);
+      if (!access) return;
+      const enrollmentId = Number(req.body?.enrollmentId);
+      if (!Number.isInteger(enrollmentId) || enrollmentId <= 0) return res.status(400).json({ message: "enrollmentId is required" });
+      const result = await storage.joinPairSessionAtomic({ tenantId, sessionId: parseInt(req.params.id), enrollmentId, actorUserId: access.userId });
+      if (!result.ok) return res.status(pairStatus(result.code)).json(result);
+      if (req.body?.sendConfirmationEmail) await emailPairBooking(tenantId, enrollmentId, result.session!);
+      res.json(result);
+    } catch (err) {
+      console.error("Failed to join pair lesson:", err);
+      res.status(500).json({ message: "Failed to join pair lesson" });
+    }
+  });
+
+  app.post("/api/tenants/:tenantId/sessions/:id/make-solo", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN);
+      if (!access) return;
+      const result = await storage.makePairSessionSolo({ tenantId, sessionId: parseInt(req.params.id), actorUserId: access.userId });
+      if (!result.ok) return res.status(pairStatus(result.code)).json(result);
+      res.json(result);
+    } catch (err) {
+      console.error("Failed to make lesson solo:", err);
+      res.status(500).json({ message: "Failed to make lesson solo" });
     }
   });
 
@@ -2742,6 +2859,10 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Enrollment must be confirmed before booking sessions" });
       }
 
+      // SCH-3: pair lessons are booked through pair-join, which records the split.
+      if (session.type === "BTW_PAIR") {
+        return res.status(400).json({ message: "This is a pair lesson; the office adds students to it.", code: "PAIR_SESSION" });
+      }
       const { creditType, creditAmount, componentType } = bookingTerms(session);
 
       const btwTypes = ["BTW_OBSERVATION", "BTW_PRACTICE", "ROAD_TEST"];
@@ -4872,6 +4993,10 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Enrollment must be confirmed before booking sessions" });
       }
 
+      // SCH-3: pair lessons are booked through pair-join, which records the split.
+      if (session.type === "BTW_PAIR") {
+        return res.status(400).json({ message: "This is a pair lesson; the office adds students to it.", code: "PAIR_SESSION" });
+      }
       const { creditType, creditAmount, componentType } = bookingTerms(session);
 
       const btwTypes = ["BTW_OBSERVATION", "BTW_PRACTICE", "ROAD_TEST"];

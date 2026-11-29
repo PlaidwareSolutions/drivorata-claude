@@ -120,6 +120,8 @@ export const tenants = pgTable("tenants", {
   // FIX-6: when true, a paid enrollment waits in "awaiting_approval" (credits
   // granted, booking blocked) until an admin approves it.
   requireEnrollmentApproval: boolean("require_enrollment_approval").notNull().default(false),
+  // SCH-3: length of a paired teen lesson; each teen drives half and observes half.
+  pairLessonMinutes: integer("pair_lesson_minutes").notNull().default(120),
   staleCreditReminderEnabled: boolean("stale_credit_reminder_enabled").default(false),
   staleCreditReminderDays: integer("stale_credit_reminder_days").default(30),
   showPendingInterest: boolean("show_pending_interest").default(false),
@@ -974,6 +976,8 @@ export const sessionTypeEnum = pgEnum("session_type", [
   "BTW_OBSERVATION",
   "BTW_PRACTICE",
   "ROAD_TEST",
+  // SCH-3: two teens, one instructor and car; each drives part and observes part.
+  "BTW_PAIR",
 ]);
 
 export const sessionStatusEnum = pgEnum("session_status", [
@@ -1131,6 +1135,10 @@ export const bookings = pgTable(
     creditType: creditTypeEnum("credit_type"),
     componentType: componentTypeEnum("component_type"),
     creditAmount: integer("credit_amount"),
+    // SCH-3: on a pair session, how the student's time splits between
+    // driving and observing. Null on ordinary bookings.
+    practiceMinutes: integer("practice_minutes"),
+    observationMinutes: integer("observation_minutes"),
     cancelledAt: timestamp("cancelled_at"),
     cancellationReason: text("cancellation_reason"),
     createdAt: timestamp("created_at").defaultNow(),
@@ -1761,6 +1769,9 @@ export const sessionActivityActionEnum = pgEnum("session_activity_action", [
   "email_skipped",
   "booking_moved",
   "btw_scheduled",
+  // SCH-3
+  "pair_booked",
+  "pair_made_solo",
 ]);
 
 export const sessionActivityLog = pgTable("session_activity_log", {

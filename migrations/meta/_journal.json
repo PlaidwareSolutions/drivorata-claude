@@ -78,6 +78,13 @@
       "when": 1795922709469,
       "tag": "0010_package_lesson_duration",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795923545524,
+      "tag": "0011_pair_sessions",
+      "breakpoints": true
     }
   ]
 }

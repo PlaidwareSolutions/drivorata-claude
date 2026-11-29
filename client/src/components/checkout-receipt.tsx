@@ -108,6 +108,13 @@ function ProviderIcon({ provider }: { provider?: string }) {
  *   2. single enrollment payments                                 → ?enrollment=<id>
  *   3. cash-only enrollments (set ?cash=true to label as Cash)
  */
+// The key-less receipt endpoint needs the checkout reference from the
+// success URL (?ref=...).
+function refQuery(): string {
+  const ref = new URLSearchParams(window.location.search).get("ref");
+  return ref ? `?ref=${encodeURIComponent(ref)}` : "";
+}
+
 export function CheckoutReceipt({
   cartId,
   enrollmentId,
@@ -133,7 +140,7 @@ export function CheckoutReceipt({
     queryFn: async () => {
       const url = useCart
         ? `/api/public/cart/${cartId}/receipt`
-        : `/api/public/enrollments/${enrollmentId}/receipt`;
+        : `/api/public/enrollments/${enrollmentId}/receipt${refQuery()}`;
       const res = await fetch(url);
       if (!res.ok) return null;
       return res.json();

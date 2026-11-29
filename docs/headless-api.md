@@ -465,6 +465,10 @@ in support conversations: the school sees the same code in the admin, in its
 emails and on the Stripe payment. It is also appended to the success URL as
 `&ref=AA-7K3F9Q`, and returned by `GET /api/public/enrollments/:id/status`.
 
+`GET /api/public/enrollments/:id/status` and `/receipt` answer only for the
+API key's own school. A same-origin request without a key must also send the
+reference from the success URL (`?ref=AA-7K3F9Q`), or it gets `404`.
+
 > CASH and external/headless redirect flows **never** carry a service
 > or admin fee — even when the tenant has configured one. Don't apply
 > the fee client-side for those providers; show the buyer the

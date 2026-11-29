@@ -36,6 +36,7 @@ import {
   insertOnlineCourseSchema,
   tenants,
   enrollments,
+  carts,
   tenantMembers,
   locations,
   packages,
@@ -4106,7 +4107,10 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/tenants/:tenantId/enrollments/:id", isAuthenticated, async (req: any, res) => {
+  app.get("/api/tenants/:tenantId/enrollments/:id", isAuthenticated, async (req: any, res, next) => {
+    // Non-numeric ids belong to later routes (e.g. /enrollments/attention-count,
+    // which this route used to swallow with a 500).
+    if (!/^\d+$/.test(req.params.id)) return next();
     try {
       const tenantId = parseInt(req.params.tenantId);
       const id = parseInt(req.params.id);
@@ -5913,8 +5917,7 @@ export async function registerRoutes(
       if (isNaN(id)) return res.status(400).json({ message: "Invalid ID" });
       const enrollment = await findEnrollmentDirectly(id);
       if (!enrollment) return res.status(404).json({ message: "Enrollment not found" });
-      // SEC-3: an API key only reads its own school's enrollments.
-      if (req.apiKeyTenantId && enrollment.tenantId !== req.apiKeyTenantId) {
+      if (!canReadPublicEnrollment(req, enrollment)) {
         return res.status(404).json({ message: "Enrollment not found" });
       }
 
@@ -6882,6 +6885,8 @@ export async function registerRoutes(
 
       const meta = payment.metadataJson as any;
       const tenant = await storage.getTenant(payment.tenantId);
+      // The checkout reference lets a key-less thank-you page read its own receipt.
+      const payRef = payment.reference ? `&ref=${encodeURIComponent(payment.reference)}` : "";
       if (payment.cartId) {
         if (meta?.externalSuccessUrl) {
           const extUrl = meta.externalSuccessUrl;
@@ -6891,9 +6896,9 @@ export async function registerRoutes(
         }
       } else if (meta?.externalSuccessUrl) {
         const extUrl = meta.externalSuccessUrl;
-        res.redirect(`${extUrl}${extUrl.includes("?") ? "&" : "?"}enrollment=${eId}`);
+        res.redirect(`${extUrl}${extUrl.includes("?") ? "&" : "?"}enrollment=${eId}${payRef}`);
       } else {
-        res.redirect(`/site/${tenant?.slug}/checkout/success?enrollment=${eId}`);
+        res.redirect(`/site/${tenant?.slug}/checkout/success?enrollment=${eId}${payRef}`);
       }
     } catch (error) {
       console.error("PayPal return error:", error);
@@ -6963,8 +6968,7 @@ export async function registerRoutes(
       if (!enrollment) {
         return res.status(404).json({ message: "Enrollment not found" });
       }
-      // SEC-3: an API key only reads its own school's enrollments.
-      if (req.apiKeyTenantId && enrollment.tenantId !== req.apiKeyTenantId) {
+      if (!canReadPublicEnrollment(req, enrollment)) {
         return res.status(404).json({ message: "Enrollment not found" });
       }
 
@@ -6994,6 +6998,15 @@ export async function registerRoutes(
 
   // ===== ADMIN PAYMENTS ROUTES =====
 
+  // A payment's location is its enrollment's (or its cart's first enrollment's).
+  async function paymentLocationLookup(tenantId: number): Promise<(p: { enrollmentId: number | null; cartId: string | null }) => number | null | undefined> {
+    const enrs = await storage.getEnrollments(tenantId, {});
+    const byId = new Map(enrs.map(e => [e.id, e.locationId]));
+    const byCart = new Map<string, number | null>();
+    for (const e of enrs) if (e.cartId && !byCart.has(e.cartId)) byCart.set(e.cartId, e.locationId);
+    return (p) => (p.enrollmentId ? byId.get(p.enrollmentId) : p.cartId ? byCart.get(p.cartId) : null);
+  }
+
   app.get("/api/tenants/:tenantId/payments", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
@@ -7012,15 +7025,7 @@ export async function registerRoutes(
       if (req.query.status) filters.status = req.query.status;
       if (req.query.provider) filters.provider = req.query.provider;
       let paymentsList = await storage.getPaymentsByTenant(tenantId, filters);
-      if (scope) {
-        // A payment's location is its enrollment's (or its cart's first enrollment's).
-        const enrs = await storage.getEnrollments(tenantId, {});
-        const byId = new Map(enrs.map(e => [e.id, e.locationId]));
-        const byCart = new Map<string, number | null>();
-        for (const e of enrs) if (e.cartId && !byCart.has(e.cartId)) byCart.set(e.cartId, e.locationId);
-        paymentsList = filterToScope(scope, paymentsList, p =>
-          p.enrollmentId ? byId.get(p.enrollmentId) : p.cartId ? byCart.get(p.cartId) : null);
-      }
+      if (scope) paymentsList = filterToScope(scope, paymentsList, await paymentLocationLookup(tenantId));
       res.json(paymentsList);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch payments" });
@@ -7953,8 +7958,18 @@ export async function registerRoutes(
       if (!member || !["tenant_admin", "office_manager", "platform_admin"].includes(member.role)) {
         return res.status(403).json({ message: "Forbidden" });
       }
-      const counts = await storage.countAttentionEnrollments(tenantId);
-      res.json(counts);
+      const scope = await scopeFor(req, tenantId);
+      if (!scope) return res.json(await storage.countAttentionEnrollments(tenantId));
+      // SEC-4 follow-up: a location-scoped office manager's badge counts
+      // cover only their locations.
+      const locOf = await paymentLocationLookup(tenantId);
+      const cash = await storage.getPaymentsByTenant(tenantId, { status: "PENDING", provider: "CASH" });
+      const abandonedCarts = await db.select({ locationId: carts.locationId }).from(carts)
+        .where(and(eq(carts.tenantId, tenantId), eq(carts.status, "abandoned")));
+      res.json({
+        pendingCash: filterToScope(scope, cash, locOf).length,
+        abandoned: filterToScope(scope, abandonedCarts).length,
+      });
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch attention counts" });
     }
@@ -7971,7 +7986,10 @@ export async function registerRoutes(
       }
       const settings = await storage.getTenantPaymentSettings(tenantId);
       const hours = settings?.expireAfterHours ?? 2;
-      const count = await storage.countPendingPaymentEnrollments(tenantId, hours);
+      const scope = await scopeFor(req, tenantId);
+      const count = scope
+        ? filterToScope(scope, await storage.getExpiredPendingEnrollmentsByTenant(tenantId, hours)).length
+        : await storage.countPendingPaymentEnrollments(tenantId, hours);
       res.json({ count, expireAfterHours: hours });
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch stale count" });
@@ -9446,6 +9464,16 @@ async function notifyUser(userId: string, title: string, message: string, link?:
 function maskKey(key: string): string {
   if (key.length <= 8) return "****";
   return key.substring(0, 4) + "****" + key.substring(key.length - 4);
+}
+
+// Public enrollment status/receipt (SEC-3 follow-up). With an API key, the
+// enrollment must belong to the key's school. Without one (same-origin), the
+// caller must also send the checkout reference from the success URL
+// (?ref=AA-7K3F9Q), so enrollment IDs can't be enumerated for names.
+function canReadPublicEnrollment(req: Request, enrollment: { tenantId: number; reference: string | null }): boolean {
+  if (req.apiKeyTenantId) return enrollment.tenantId === req.apiKeyTenantId;
+  const ref = typeof req.query.ref === "string" ? req.query.ref.trim().toUpperCase() : "";
+  return !!ref && !!enrollment.reference && enrollment.reference.toUpperCase() === ref;
 }
 
 async function findEnrollmentDirectly(id: number) {

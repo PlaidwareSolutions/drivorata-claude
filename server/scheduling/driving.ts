@@ -9,6 +9,7 @@ import { storage } from "../storage";
 import { expandAvailabilityWindows, type TimeWindow, type TimeZoneResolver } from "../lib/availability";
 import type { InstructorCandidate, VehicleCandidate } from "../lib/slot-suggestions";
 import { feesBlock } from "../lib/fees";
+import { roadTestBlock } from "../lib/road-test";
 
 export type DrivingComponent = "BTW_PRACTICE" | "BTW_OBSERVATION" | "ROAD_TEST" | "BTW_PAIR";
 
@@ -109,6 +110,7 @@ export async function studentBusy(tenantId: number, enrollmentId: number, sessio
 
 export type DropProblemCode =
   | "FEES_OWED"
+  | "ROAD_TEST_NOT_ELIGIBLE"
   | "INSTRUCTOR_NOT_AVAILABLE"
   | "INSTRUCTOR_BUSY"
   | "INSTRUCTOR_TIME_OFF"
@@ -203,6 +205,10 @@ export async function checkDrivingDrop(params: {
       const tenant = await storage.getTenant(params.tenantId);
       const blocked = tenant ? await feesBlock(tenant, params.enrollmentId) : null;
       if (blocked) problems.push({ code: "FEES_OWED", message: blocked.message });
+      if (params.componentType === "ROAD_TEST") {
+        const refusal = await roadTestBlock(params.tenantId, params.enrollmentId);
+        if (refusal) problems.push({ code: "ROAD_TEST_NOT_ELIGIBLE", message: refusal.message });
+      }
     }
     if (!params.sessionId && params.componentType === "BTW_PAIR") {
       // SCH-3: a new pair lesson; this teen takes the first seat.

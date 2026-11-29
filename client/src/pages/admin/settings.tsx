@@ -430,6 +430,7 @@ function GeneralTab({ tenantId }: { tenantId: number }) {
       </AlertDialog>
       {tenant && <PairLessonCard tenantId={tenantId} minutes={tenant.pairLessonMinutes ?? 120} />}
       {tenant && <FeesCard tenantId={tenantId} tenant={tenant} />}
+      {tenant && <RoadTestRulesCard tenantId={tenantId} rules={tenant.roadTestRules ?? null} />}
     </div>
   );
 }
@@ -464,6 +465,59 @@ function PairLessonCard({ tenantId, minutes }: { tenantId: number; minutes: numb
         <Button onClick={() => save.mutate()} disabled={save.isPending || Number(value) === minutes} data-testid="button-save-pair-minutes">
           Save
         </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** STU-3: when a student may take the road test. Blank stored rules = Texas defaults. */
+const ROAD_TEST_DEFAULTS = { enforce: true, requireHours: true, minAge: 16, permitDaysUnder18: 180, permitDaysAdult: 0, blockOnOwed: true };
+function RoadTestRulesCard({ tenantId, rules }: { tenantId: number; rules: Partial<typeof ROAD_TEST_DEFAULTS> | null }) {
+  const { toast } = useToast();
+  const initial = () => ({ ...ROAD_TEST_DEFAULTS, ...(rules ?? {}) });
+  const [v, setV] = useState(initial);
+  useEffect(() => setV(initial()), [rules]);
+  const save = useMutation({
+    mutationFn: async () => apiRequest("PATCH", `/api/tenants/${tenantId}`, { roadTestRules: v }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId] });
+      toast({ title: "Road test rules saved" });
+    },
+    onError: (e: any) => toast({ title: "Not saved", description: e?.message, variant: "destructive" }),
+  });
+  const num = (k: "minAge" | "permitDaysUnder18" | "permitDaysAdult", label: string) => (
+    <div className="space-y-1">
+      <Label htmlFor={`rt-${k}`}>{label}</Label>
+      <Input id={`rt-${k}`} type="number" min={0} value={v[k]} onChange={(e) => setV({ ...v, [k]: Math.max(0, parseInt(e.target.value || "0", 10)) })} data-testid={`input-road-test-${k}`} />
+    </div>
+  );
+  const toggle = (k: "enforce" | "requireHours" | "blockOnOwed", label: string, help: string) => (
+    <div className="flex items-center justify-between gap-4">
+      <div>
+        <Label>{label}</Label>
+        <p className="text-xs text-muted-foreground">{help}</p>
+      </div>
+      <Switch checked={v[k]} onCheckedChange={(c) => setV({ ...v, [k]: c })} data-testid={`switch-road-test-${k}`} />
+    </div>
+  );
+  return (
+    <Card className="mt-4">
+      <CardHeader>
+        <CardTitle className="text-lg">Road test eligibility</CardTitle>
+        <CardDescription>
+          Shown on each student's profile. The defaults follow Texas rules; change them to match your school.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {num("minAge", "Minimum age")}
+          {num("permitDaysUnder18", "Permit held (days), under 18")}
+          {num("permitDaysAdult", "Permit held (days), 18 and over")}
+        </div>
+        {toggle("requireHours", "All package hours attended", "Classroom, driving practice and observation.")}
+        {toggle("blockOnOwed", "Nothing owed", "Unpaid fees make the student not eligible.")}
+        {toggle("enforce", "Refuse road test bookings when not eligible", "Admins can still book with a reason, which is logged.")}
+        <Button onClick={() => save.mutate()} disabled={save.isPending} data-testid="button-save-road-test">Save rules</Button>
       </CardContent>
     </Card>
   );

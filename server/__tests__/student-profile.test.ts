@@ -133,7 +133,7 @@ test("a guest-checkout student has a working profile", async () => {
   assert.equal(b.vehicleName, "Car 1");
   assert.equal(b.instructorName, "instructor Test");
   assert.deepEqual(r.body.attendance, { upcoming: 1, attended: 0, noShow: 0, cancelled: 0 });
-  assert.deepEqual(r.body.balance, { chargedCents: 50000, paidCents: 20000, owedCents: 30000 }, "pending payments don't count as paid");
+  assert.deepEqual(r.body.balance, { chargedCents: 50000, paidCents: 20000, owedCents: 30000, feesOwedCents: 0 }, "pending payments don't count as paid");
   assert.equal(r.body.payments.length, 2);
   assert.ok(Array.isArray(r.body.emails[guestId]), "email log per enrollment");
   assert.ok(r.body.progress[guestId], "hours per enrollment");

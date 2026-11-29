@@ -50,12 +50,24 @@ interface ComponentProgress {
   remainingHours: number;
 }
 
+interface StudentChargeRow {
+  id: number;
+  enrollmentId: number;
+  type: "NO_SHOW" | "LATE_CANCEL" | "LATE_RESCHEDULE" | "MANUAL";
+  amountCents: number;
+  status: "OWED" | "PAID" | "WAIVED";
+  description: string | null;
+  note: string | null;
+  createdAt: string;
+}
+
 interface StudentDetailData {
   studentKey?: string | null;
   hasAccount?: boolean;
   licence?: { permitNumber: string | null; permitExpiry: string | null; licenseNumber: string | null; licenseExpiry: string | null } | null;
   attendance?: { upcoming: number; attended: number; noShow: number; cancelled: number };
-  balance?: { chargedCents: number; paidCents: number; owedCents: number } | null;
+  balance?: { chargedCents: number; paidCents: number; owedCents: number; feesOwedCents?: number } | null;
+  charges?: StudentChargeRow[];
   emails?: Record<number, EnrollmentEmail[]>;
   progress?: Record<number, { credits: { classroom: number; drive: number }; components: ComponentProgress[] }>;
   enrollments: any[];
@@ -433,7 +445,7 @@ export default function StudentDetailPage() {
         <StatCard icon={UserCheck} label="Attended" value={data.attendance?.attended ?? 0} testId="text-stat-attended" />
         <StatCard icon={UserX} label="No-shows" value={data.attendance?.noShow ?? 0} testId="text-stat-no-shows" />
         {data.balance && (
-          <StatCard icon={Wallet} label="Balance owed" value={money(data.balance.owedCents)} testId="text-stat-balance" />
+          <StatCard icon={Wallet} label="Balance owed" value={money(data.balance.owedCents + (data.balance.feesOwedCents ?? 0))} testId="text-stat-balance" />
         )}
       </div>
 
@@ -665,8 +677,163 @@ export default function StudentDetailPage() {
           )}
         </section>
         )}
+
+        {data.balance && (
+          <FeesSection
+            tenantId={tenantId!}
+            charges={data.charges ?? []}
+            enrollments={data.enrollments.map((e: any) => ({ ...e, packageName: data.packages.find((p: any) => p.id === e.packageId)?.name }))}
+            detailKey={["/api/tenants", tenantId, "students", userId, "detail"]}
+          />
+        )}
       </div>
     </div>
+  );
+}
+
+const CHARGE_LABELS: Record<StudentChargeRow["type"], string> = {
+  NO_SHOW: "No-show",
+  LATE_CANCEL: "Late cancel",
+  LATE_RESCHEDULE: "Late reschedule",
+  MANUAL: "Charge",
+};
+
+/** FEE-1: fees owed, paid and waived, with waive / add / take cash. */
+function FeesSection({ tenantId, charges, enrollments, detailKey }: {
+  tenantId: number; charges: StudentChargeRow[]; enrollments: any[]; detailKey: unknown[];
+}) {
+  const { toast } = useToast();
+  const [waiving, setWaiving] = useState<StudentChargeRow | null>(null);
+  const [note, setNote] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [add, setAdd] = useState({ enrollmentId: enrollments[0]?.id as number | undefined, amount: "", description: "", email: true });
+  const refresh = () => queryClient.invalidateQueries({ queryKey: detailKey });
+  const fail = (e: any) => toast({ title: "Not saved", description: e?.message, variant: "destructive" });
+  const waive = useMutation({
+    mutationFn: async () => apiRequest("POST", `/api/tenants/${tenantId}/charges/${waiving!.id}/waive`, { note }),
+    onSuccess: () => { setWaiving(null); setNote(""); refresh(); toast({ title: "Fee waived" }); },
+    onError: fail,
+  });
+  const create = useMutation({
+    mutationFn: async () => apiRequest("POST", `/api/tenants/${tenantId}/enrollments/${add.enrollmentId}/charges`, {
+      amountCents: Math.round(Number(add.amount) * 100), description: add.description, sendEmail: add.email,
+    }),
+    onSuccess: () => { setAdding(false); setAdd({ ...add, amount: "", description: "" }); refresh(); toast({ title: "Charge added" }); },
+    onError: fail,
+  });
+  const cash = useMutation({
+    mutationFn: async (enrollmentId: number) => apiRequest("POST", `/api/tenants/${tenantId}/enrollments/${enrollmentId}/charges/record-cash`, {}),
+    onSuccess: () => { refresh(); toast({ title: "Cash payment recorded" }); },
+    onError: fail,
+  });
+  const owedByEnrollment = new Map<number, number>();
+  for (const c of charges) if (c.status === "OWED") owedByEnrollment.set(c.enrollmentId, (owedByEnrollment.get(c.enrollmentId) ?? 0) + c.amountCents);
+  const owed = Array.from(owedByEnrollment.values()).reduce((a, b) => a + b, 0);
+
+  return (
+    <section className="space-y-4" data-testid="section-fees">
+      <div className="flex items-center gap-2 flex-wrap">
+        <h2 className="text-lg font-semibold mr-auto">Fees</h2>
+        {Array.from(owedByEnrollment.entries()).map(([enrollmentId, cents]) => (
+          <Button key={enrollmentId} size="sm" variant="outline" onClick={() => cash.mutate(enrollmentId)} disabled={cash.isPending} data-testid={`button-fees-cash-${enrollmentId}`}>
+            Took {money(cents)} cash
+          </Button>
+        ))}
+        <Button size="sm" variant="outline" onClick={() => setAdding(true)} disabled={enrollments.length === 0} data-testid="button-fee-add">Add charge</Button>
+      </div>
+      <p className="text-sm text-muted-foreground" data-testid="text-fees-owed">
+        {owed > 0 ? <span className="text-destructive font-medium">Owes {money(owed)} in fees</span> : "No fees owed."}
+      </p>
+      {charges.length > 0 && (
+        <Card>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full" data-testid="table-student-fees">
+                <thead>
+                  <tr className="border-b text-left text-sm text-muted-foreground">
+                    <th className="px-4 py-3 font-medium">Fee</th>
+                    <th className="px-4 py-3 font-medium">Amount</th>
+                    <th className="px-4 py-3 font-medium">Status</th>
+                    <th className="px-4 py-3 font-medium hidden md:table-cell">Date</th>
+                    <th className="px-4 py-3" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {charges.map((c) => (
+                    <tr key={c.id} className="border-b last:border-b-0" data-testid={`row-fee-${c.id}`}>
+                      <td className="px-4 py-3 text-sm">
+                        <span className="font-medium">{CHARGE_LABELS[c.type]}</span>
+                        {c.description && <span className="text-muted-foreground"> · {c.description}</span>}
+                        {c.status === "WAIVED" && c.note && <div className="text-xs text-muted-foreground">Waived: {c.note}</div>}
+                      </td>
+                      <td className="px-4 py-3 text-sm font-medium">{money(c.amountCents)}</td>
+                      <td className="px-4 py-3">
+                        <Badge variant={c.status === "OWED" ? "destructive" : c.status === "PAID" ? "default" : "outline"}>{c.status.toLowerCase()}</Badge>
+                      </td>
+                      <td className="px-4 py-3 hidden md:table-cell text-sm text-muted-foreground">{formatDate(c.createdAt)}</td>
+                      <td className="px-4 py-3 text-right">
+                        {c.status === "OWED" && (
+                          <Button size="sm" variant="ghost" onClick={() => setWaiving(c)} data-testid={`button-fee-waive-${c.id}`}>Waive</Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      <Dialog open={!!waiving} onOpenChange={(o) => !o && setWaiving(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Waive {waiving ? money(waiving.amountCents) : ""} fee</DialogTitle>
+            <DialogDescription>The note is kept with the fee so others can see why.</DialogDescription>
+          </DialogHeader>
+          <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why it's waived" data-testid="input-fee-waive-note" />
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setWaiving(null)}>Cancel</Button>
+            <Button onClick={() => waive.mutate()} disabled={!note.trim() || waive.isPending} data-testid="button-fee-waive-confirm">Waive</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={adding} onOpenChange={setAdding}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add a charge</DialogTitle>
+            <DialogDescription>For anything not covered by a package, such as a replacement certificate.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            {enrollments.length > 1 && (
+              <div className="space-y-1">
+                <Label>Enrollment</Label>
+                <select className="w-full h-9 rounded-md border bg-background px-2 text-sm" value={add.enrollmentId}
+                  onChange={(e) => setAdd({ ...add, enrollmentId: Number(e.target.value) })} data-testid="select-fee-enrollment">
+                  {enrollments.map((e: any) => <option key={e.id} value={e.id}>{e.packageName ?? `Enrollment #${e.id}`}</option>)}
+                </select>
+              </div>
+            )}
+            <div className="space-y-1">
+              <Label htmlFor="fee-amount">Amount ($)</Label>
+              <Input id="fee-amount" type="number" min={0} step="0.01" value={add.amount} onChange={(e) => setAdd({ ...add, amount: e.target.value })} data-testid="input-fee-amount" />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="fee-desc">What it's for</Label>
+              <Input id="fee-desc" value={add.description} onChange={(e) => setAdd({ ...add, description: e.target.value })} data-testid="input-fee-description" />
+            </div>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={add.email} onChange={(e) => setAdd({ ...add, email: e.target.checked })} /> Email the student
+            </label>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setAdding(false)}>Cancel</Button>
+            <Button onClick={() => create.mutate()} disabled={!(Number(add.amount) > 0) || !add.description.trim() || create.isPending} data-testid="button-fee-add-confirm">Add</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </section>
   );
 }
 

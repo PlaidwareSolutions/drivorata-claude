@@ -85,6 +85,13 @@
       "when": 1795923545524,
       "tag": "0011_pair_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1795930107040,
+      "tag": "0012_student_charges",
+      "breakpoints": true
     }
   ]
 }

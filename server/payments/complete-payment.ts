@@ -19,7 +19,16 @@ export interface CompletionResult {
   completed: boolean;
   alreadyCompleted?: boolean;
   enrollmentIds: number[];
+  /** FEE-1: charges this payment settled. */
+  chargeIds?: number[];
   errors?: string[];
+}
+
+/** FEE-1: a payment for owed charges carries { kind: "charges", chargeIds } in its metadata. */
+export function chargeIdsOf(metadata: unknown): number[] | null {
+  const m = metadata as { kind?: unknown; chargeIds?: unknown } | null;
+  if (!m || m.kind !== "charges" || !Array.isArray(m.chargeIds)) return null;
+  return m.chargeIds.map(Number).filter((n) => Number.isInteger(n) && n > 0);
 }
 
 export async function completeProviderPayment(
@@ -39,6 +48,16 @@ export async function completeProviderPayment(
     .where(and(eq(payments.id, paymentId), ne(payments.status, "COMPLETED")))
     .returning();
   if (!won) return { completed: false, alreadyCompleted: true, enrollmentIds: [] };
+
+  const chargeIds = chargeIdsOf(won.metadataJson);
+  if (chargeIds) {
+    const paid = await storage.markChargesPaid(won.tenantId, chargeIds, won.id);
+    if (paid.length !== chargeIds.length) {
+      // Waived or paid another way meanwhile: the money arrived anyway, so the office must refund or credit it.
+      console.error(`[Payments] payment ${won.id} settled ${paid.length} of ${chargeIds.length} charges; the rest were no longer owed`);
+    }
+    return { completed: true, enrollmentIds: [], chargeIds: paid.map((c) => c.id) };
+  }
 
   // A Stripe Checkout page stays payable for 24h, but the expiry job gives up
   // on a single-package enrollment after expireAfterHours. Paying late must
@@ -62,4 +81,31 @@ export async function completeProviderPayment(
   }
   console.error(`[Payments] payment ${won.id} has neither cartId nor enrollmentId`);
   return { completed: true, enrollmentIds: [], errors: ["Payment has no cart or enrollment"] };
+}
+
+/**
+ * FEE-1: the office takes cash for owed charges. Records a COMPLETED cash
+ * payment and settles the charges with it, like a provider payment would.
+ */
+export async function recordCashForCharges(params: {
+  tenantId: number;
+  enrollmentId: number;
+  chargeIds: number[];
+  amountCents: number;
+  receiverName: string | null;
+  actorUserId: string;
+}): Promise<{ paymentId: number; chargeIds: number[] }> {
+  const payment = await storage.createPayment({
+    tenantId: params.tenantId,
+    enrollmentId: null,
+    provider: "CASH",
+    status: "COMPLETED",
+    amountCents: params.amountCents,
+    currency: "USD",
+    receiverName: params.receiverName,
+    completedAt: new Date(),
+    metadataJson: { kind: "charges", chargeIds: params.chargeIds, enrollmentId: params.enrollmentId, recordedBy: params.actorUserId },
+  } as any);
+  const paid = await storage.markChargesPaid(params.tenantId, params.chargeIds, payment.id);
+  return { paymentId: payment.id, chargeIds: paid.map((c) => c.id) };
 }

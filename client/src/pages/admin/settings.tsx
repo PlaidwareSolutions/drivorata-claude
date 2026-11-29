@@ -429,6 +429,7 @@ function GeneralTab({ tenantId }: { tenantId: number }) {
         </AlertDialogContent>
       </AlertDialog>
       {tenant && <PairLessonCard tenantId={tenantId} minutes={tenant.pairLessonMinutes ?? 120} />}
+      {tenant && <FeesCard tenantId={tenantId} tenant={tenant} />}
     </div>
   );
 }
@@ -463,6 +464,77 @@ function PairLessonCard({ tenantId, minutes }: { tenantId: number; minutes: numb
         <Button onClick={() => save.mutate()} disabled={save.isPending || Number(value) === minutes} data-testid="button-save-pair-minutes">
           Save
         </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** FEE-1: no-show and late-change fees. */
+function FeesCard({ tenantId, tenant }: { tenantId: number; tenant: any }) {
+  const { toast } = useToast();
+  const dollars = (c: number | null | undefined) => ((c ?? 0) / 100).toFixed(2);
+  const initial = () => ({
+    noShow: dollars(tenant.noShowFeeCents),
+    late: dollars(tenant.lateChangeFeeCents),
+    window: tenant.lateChangeWindowHours == null ? "" : String(tenant.lateChangeWindowHours),
+    forfeit: tenant.noShowForfeitsHours ?? true,
+    block: tenant.feesBlockBooking ?? true,
+  });
+  const [v, setV] = useState(initial);
+  useEffect(() => setV(initial()), [tenant]);
+  const save = useMutation({
+    mutationFn: async () => apiRequest("PATCH", `/api/tenants/${tenantId}`, {
+      noShowFeeCents: Math.round(Number(v.noShow || 0) * 100),
+      lateChangeFeeCents: Math.round(Number(v.late || 0) * 100),
+      lateChangeWindowHours: v.window === "" ? null : Number(v.window),
+      noShowForfeitsHours: v.forfeit,
+      feesBlockBooking: v.block,
+    }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId] });
+      toast({ title: "Fee settings saved" });
+    },
+    onError: (e: any) => toast({ title: "Not saved", description: e?.message, variant: "destructive" }),
+  });
+  return (
+    <Card className="mt-4">
+      <CardHeader>
+        <CardTitle className="text-lg">No-show and late-change fees</CardTitle>
+        <CardDescription>
+          Set a fee to $0 to turn it off. The student and parent are emailed when a fee applies, and can pay it from their account or at the office.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="space-y-1">
+            <Label htmlFor="fee-noshow">No-show fee ($)</Label>
+            <Input id="fee-noshow" type="number" min={0} step="0.01" value={v.noShow} onChange={(e) => setV({ ...v, noShow: e.target.value })} data-testid="input-fee-noshow" />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="fee-late">Late cancel or reschedule fee ($)</Label>
+            <Input id="fee-late" type="number" min={0} step="0.01" value={v.late} onChange={(e) => setV({ ...v, late: e.target.value })} data-testid="input-fee-late" />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="fee-window">"Late" means within (hours)</Label>
+            <Input id="fee-window" type="number" min={0} max={336} placeholder={String(tenant.cancellationWindowHours ?? 24)} value={v.window}
+              onChange={(e) => setV({ ...v, window: e.target.value })} data-testid="input-fee-window" />
+          </div>
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <Label>No-shows lose the lesson's hours</Label>
+            <p className="text-xs text-muted-foreground">When off, the student keeps the hours and only pays the fee.</p>
+          </div>
+          <Switch checked={v.forfeit} onCheckedChange={(c) => setV({ ...v, forfeit: c })} data-testid="switch-fee-forfeit" />
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <Label>Fees must be paid before the next booking</Label>
+            <p className="text-xs text-muted-foreground">Waiving a fee also lifts the block.</p>
+          </div>
+          <Switch checked={v.block} onCheckedChange={(c) => setV({ ...v, block: c })} data-testid="switch-fee-block" />
+        </div>
+        <Button onClick={() => save.mutate()} disabled={save.isPending} data-testid="button-save-fees">Save fees</Button>
       </CardContent>
     </Card>
   );

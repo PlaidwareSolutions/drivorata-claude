@@ -206,6 +206,8 @@ export default function StudentBookingsPage() {
           </TabsList>
         </div>
 
+        {tenantId && <FeesOwedBanner tenantId={tenantId} />}
+
         <TabsContent value="available">
           {enrollmentsLoading ? (
             <div className="space-y-4">
@@ -457,5 +459,51 @@ export default function StudentBookingsPage() {
         </TabsContent>
       </Tabs>
     </div>
+  );
+}
+
+/** FEE-1: what the student (or a parent's student) owes, with Pay now. */
+function FeesOwedBanner({ tenantId }: { tenantId: number }) {
+  const { toast } = useToast();
+  const params = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
+  const { data } = useQuery<{ charges: Array<{ id: number; enrollmentId: number; amountCents: number; status: string; type: string; description: string | null }>; owedCents: number }>({
+    queryKey: ["/api/tenants", tenantId, "student", "charges"],
+    enabled: !!tenantId,
+  });
+  const pay = useMutation({
+    mutationFn: async (enrollmentId: number) =>
+      (await apiRequest("POST", `/api/tenants/${tenantId}/student/charges/checkout`, { enrollmentId })).json(),
+    onSuccess: (r: { redirectUrl: string }) => { window.location.href = r.redirectUrl; },
+    onError: (e: any) => toast({ title: "Can't pay online", description: e?.message, variant: "destructive" }),
+  });
+  const owed = (data?.charges ?? []).filter((c) => c.status === "OWED");
+  if (params.get("feesPaid") && owed.length > 0) {
+    return (
+      <Card className="mb-6" data-testid="banner-fees-processing">
+        <CardContent className="p-4 text-sm">Thanks. Your payment is being confirmed; this page updates in a minute.</CardContent>
+      </Card>
+    );
+  }
+  if (owed.length === 0) return null;
+  const byEnrollment = new Map<number, number>();
+  for (const c of owed) byEnrollment.set(c.enrollmentId, (byEnrollment.get(c.enrollmentId) ?? 0) + c.amountCents);
+  const money = (c: number) => `$${(c / 100).toFixed(2)}`;
+  const label = (t: string) => (t === "NO_SHOW" ? "No-show" : t === "MANUAL" ? "Charge" : "Late change");
+  return (
+    <Card className="mb-6 border-destructive" data-testid="banner-fees-owed">
+      <CardContent className="p-4 flex items-center gap-3 flex-wrap text-sm">
+        <span className="font-medium mr-auto">
+          You owe {money(data!.owedCents)} in fees.
+          <span className="block text-xs text-muted-foreground font-normal">
+            {owed.map((c) => `${label(c.type)}${c.description ? ` (${c.description})` : ""}: ${money(c.amountCents)}`).join(" · ")}
+          </span>
+        </span>
+        {Array.from(byEnrollment.entries()).map(([enrollmentId, cents]) => (
+          <Button key={enrollmentId} size="sm" onClick={() => pay.mutate(enrollmentId)} disabled={pay.isPending} data-testid={`button-pay-fees-${enrollmentId}`}>
+            Pay {byEnrollment.size > 1 ? money(cents) : "now"}
+          </Button>
+        ))}
+      </CardContent>
+    </Card>
   );
 }

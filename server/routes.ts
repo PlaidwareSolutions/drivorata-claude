@@ -91,8 +91,11 @@ import { handleAuthnetWebhook, redirectAuthnetReturn, renderAuthnetPayPage } fro
 import { RefundError, refundEnrollment } from "./payments/refund";
 import { handleInboundEmailWebhook } from "./inbound-email-webhook";
 import { activateEnrollment, activateCart, confirmEnrollmentManually, approveEnrollment } from "./payments/activation-service";
-import { sendEnrollmentReceived, sendEnrollmentReceivedForCart, sendPaymentReceived, fireAndForget, TEMPLATE_DEFS, type EnrollmentEmailKey } from "./enrollment-emails";
+import { sendEnrollmentReceived, sendEnrollmentReceivedForCart, sendPaymentReceived, fireAndForget, sendChargeNotice, TEMPLATE_DEFS, type EnrollmentEmailKey } from "./enrollment-emails";
+import { recordCashForCharges } from "./payments/complete-payment";
+import type { StudentCharge } from "@shared/schema";
 import { classDateLines, loadEnrollmentContext } from "./enrollment-context";
+import { chargeLateChange, feesBlock, isLateChange, onAttendanceChange } from "./lib/fees";
 import { groupStudents, parseStudentKey } from "./lib/student-key";
 import { sendAdminEnrollmentNotification, sendCheckoutOwnerNotification } from "./admin-enrollment-notifications";
 import { sendAdminContactNotification, sendContactConfirmationToSender, sendContactReplyEmail } from "./contact-message-notifications";
@@ -748,6 +751,21 @@ export async function registerRoutes(
       const isPlatformAdmin = pmResult && pmResult.role === "admin";
       if (!isTenantAdmin && !isPlatformAdmin) {
         return res.status(403).json({ message: "Forbidden" });
+      }
+      // FEE-1 settings
+      for (const k of ["noShowFeeCents", "lateChangeFeeCents"] as const) {
+        if (req.body[k] === undefined) continue;
+        const v = Number(req.body[k]);
+        if (!Number.isInteger(v) || v < 0 || v > 100_000) return res.status(400).json({ message: "Fees must be between $0 and $1,000." });
+        req.body[k] = v;
+      }
+      if (req.body.lateChangeWindowHours !== undefined && req.body.lateChangeWindowHours !== null) {
+        const v = Number(req.body.lateChangeWindowHours);
+        if (!Number.isInteger(v) || v < 0 || v > 336) return res.status(400).json({ message: "The late-change window must be 0 to 336 hours." });
+        req.body.lateChangeWindowHours = v;
+      }
+      for (const k of ["noShowForfeitsHours", "feesBlockBooking"] as const) {
+        if (req.body[k] !== undefined && typeof req.body[k] !== "boolean") return res.status(400).json({ message: `${k} must be true or false` });
       }
       if (req.body.pairLessonMinutes !== undefined) {
         const m = Number(req.body.pairLessonMinutes);
@@ -2188,6 +2206,8 @@ export async function registerRoutes(
       if (endDate <= startDate) {
         return res.status(400).json({ message: "endAt must be after startAt" });
       }
+      const blocked = await feesBlock((await storage.getTenant(tenantId))!, enrollmentId);
+      if (blocked) return res.status(402).json(blocked);
       const result = await storage.createBtwSessionAtomic({
         tenantId,
         enrollmentId,
@@ -2555,6 +2575,8 @@ export async function registerRoutes(
       const startAt = parsed.data.startAt;
       const endAt = parsed.data.endAt ?? new Date(startAt.getTime() + minutes * 60000);
       if (endAt <= startAt) return res.status(400).json({ message: "endAt must be after startAt" });
+      const blocked = await feesBlock((await storage.getTenant(tenantId))!, parseInt(req.params.id));
+      if (blocked) return res.status(402).json(blocked);
       const result = await storage.createPairSessionAtomic({
         tenantId,
         enrollmentId: parseInt(req.params.id),
@@ -2582,6 +2604,8 @@ export async function registerRoutes(
       if (!access) return;
       const enrollmentId = Number(req.body?.enrollmentId);
       if (!Number.isInteger(enrollmentId) || enrollmentId <= 0) return res.status(400).json({ message: "enrollmentId is required" });
+      const blocked = await feesBlock((await storage.getTenant(tenantId))!, enrollmentId);
+      if (blocked) return res.status(402).json(blocked);
       const result = await storage.joinPairSessionAtomic({ tenantId, sessionId: parseInt(req.params.id), enrollmentId, actorUserId: access.userId });
       if (!result.ok) return res.status(pairStatus(result.code)).json(result);
       if (req.body?.sendConfirmationEmail) await emailPairBooking(tenantId, enrollmentId, result.session!);
@@ -2678,6 +2702,12 @@ export async function registerRoutes(
       if (new Date(newEndAt) <= new Date(newStartAt)) {
         return res.status(400).json({ message: "newEndAt must be after newStartAt" });
       }
+      // FEE-1: the office moves lessons for many reasons; it charges the late
+      // fee only when it says the student asked (chargeLateFee: true).
+      const before = await storage.getScheduleSession(sessionId, tenantId);
+      const lateBookings = req.body?.chargeLateFee === true && before && isLateChange((await storage.getTenant(tenantId))!, before.startAt)
+        ? await storage.getBookings(tenantId, { sessionId, status: "BOOKED" })
+        : [];
 
       const result = await storage.cancelAndRescheduleSession({
         tenantId,
@@ -2690,6 +2720,10 @@ export async function registerRoutes(
         actorUserId: req.user.claims.sub,
       });
       if (!result.ok) return res.status(400).json(result);
+      if (lateBookings.length) {
+        const tenant = (await storage.getTenant(tenantId))!;
+        for (const b of lateBookings) await chargeLateChange(tenant, b, "LATE_RESCHEDULE", req.user.claims.sub);
+      }
 
       const { sendEmail } = await import("./email-service");
       const subjectDefault = `Your session has been rescheduled`;
@@ -2864,6 +2898,9 @@ export async function registerRoutes(
       if (session.type === "BTW_PAIR") {
         return res.status(400).json({ message: "This is a pair lesson; the office adds students to it.", code: "PAIR_SESSION" });
       }
+      // FEE-1: owed fees block new bookings when the school says so.
+      const blocked = await feesBlock((await storage.getTenant(tenantId))!, enrollment.id);
+      if (blocked) return res.status(402).json(blocked);
       const { creditType, creditAmount, componentType } = bookingTerms(session);
 
       const btwTypes = ["BTW_OBSERVATION", "BTW_PRACTICE", "ROAD_TEST"];
@@ -2937,6 +2974,7 @@ export async function registerRoutes(
       if (booking.status !== "BOOKED") return res.status(400).json({ message: "Booking cannot be cancelled" });
 
       const tenant = await storage.getTenant(tenantId);
+      const session = await storage.getScheduleSession(booking.sessionId, tenantId);
       const result = await storage.cancelBookingAtomic({
         tenantId,
         bookingId,
@@ -2949,7 +2987,15 @@ export async function registerRoutes(
           : res.status(400).json({ message: "Booking cannot be cancelled" });
       }
 
-      res.json({ cancelled: true, creditRestored: result.creditRestored });
+      // FEE-1: a student's or parent's late cancel is charged; the office's
+      // only when it says so (chargeLateFee: true).
+      let fee = null;
+      const chargeIt = access.isStaff ? req.body?.chargeLateFee === true : true;
+      if (tenant && session && chargeIt && isLateChange(tenant, session.startAt)) {
+        fee = await chargeLateChange(tenant, booking, "LATE_CANCEL", access.userId);
+      }
+
+      res.json({ cancelled: true, creditRestored: result.creditRestored, fee });
     } catch (error) {
       console.error("Failed to cancel booking:", error);
       res.status(500).json({ message: "Failed to cancel booking" });
@@ -2968,15 +3014,191 @@ export async function registerRoutes(
       const bookingId = parseInt(req.params.id);
       const existing = await storage.getBooking(bookingId, tenantId);
       if (!existing) return res.status(404).json({ message: "Booking not found" });
+      if (existing.status === "CANCELLED") return res.status(400).json({ message: "This booking was cancelled" });
       // An instructor marks attendance only on sessions they teach (SEC-1 rule).
       if (access.isInstructorOnly) {
         const session = await storage.getScheduleSession(existing.sessionId, tenantId);
         if (session?.instructorId !== access.userId) return res.status(403).json({ message: "Forbidden" });
       }
       const booking = await storage.updateBooking(bookingId, tenantId, { status: status as any });
-      res.json(booking);
+      const fee = await onAttendanceChange((await storage.getTenant(tenantId))!, existing, existing.status, status, access.userId);
+      res.json({ ...booking, fee });
     } catch (error) {
+      console.error("Failed to update attendance:", error);
       res.status(500).json({ message: "Failed to update attendance" });
+    }
+  });
+
+  // ===== FEE-1: student charges =====
+
+  const chargeTotals = (rows: StudentCharge[]) => ({
+    owedCents: rows.filter((c) => c.status === "OWED").reduce((n, c) => n + c.amountCents, 0),
+  });
+
+  // Payments page: every charge (default OWED) in the caller's locations, with the student's name.
+  app.get("/api/tenants/:tenantId/charges", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
+      const status = ["OWED", "PAID", "WAIVED"].includes(String(req.query.status)) ? String(req.query.status) as StudentCharge["status"] : req.query.status === "all" ? undefined : "OWED";
+      const scope = await scopeFor(req, tenantId);
+      const enrollmentsInScope = filterToScope(scope, await storage.getEnrollments(tenantId, {}));
+      const byId = new Map(enrollmentsInScope.map((e) => [e.id, e]));
+      const rows = await storage.listCharges(tenantId, { enrollmentIds: Array.from(byId.keys()), status });
+      res.json({
+        charges: rows.map((c) => {
+          const e = byId.get(c.enrollmentId)!;
+          return { ...c, studentName: `${e.firstName} ${e.lastName}`.trim(), studentUserId: e.userId, studentEmail: e.email };
+        }),
+        ...chargeTotals(rows),
+      });
+    } catch (err) {
+      console.error("Failed to list charges:", err);
+      res.status(500).json({ message: "Failed to list charges" });
+    }
+  });
+
+  async function chargeEnrollment(req: any, res: any, tenantId: number, enrollmentId: number) {
+    const enrollment = await storage.getEnrollmentById(enrollmentId, tenantId);
+    if (!enrollment || !inScope(await scopeFor(req, tenantId), enrollment.locationId)) {
+      res.status(404).json({ message: "Enrollment not found" });
+      return null;
+    }
+    return enrollment;
+  }
+
+  app.get("/api/tenants/:tenantId/enrollments/:id/charges", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
+      const enrollment = await chargeEnrollment(req, res, tenantId, parseInt(req.params.id));
+      if (!enrollment) return;
+      const rows = await storage.listCharges(tenantId, { enrollmentIds: [enrollment.id] });
+      res.json({ charges: rows, ...chargeTotals(rows) });
+    } catch (err) {
+      res.status(500).json({ message: "Failed to list charges" });
+    }
+  });
+
+  const manualChargeSchema = z.object({
+    amountCents: z.number().int().min(1).max(1_000_000),
+    description: z.string().trim().min(1).max(300),
+    sendEmail: z.boolean().optional(),
+  });
+  app.post("/api/tenants/:tenantId/enrollments/:id/charges", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN);
+      if (!access) return;
+      const parsed = manualChargeSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.errors });
+      const enrollment = await chargeEnrollment(req, res, tenantId, parseInt(req.params.id));
+      if (!enrollment) return;
+      const charge = await storage.createCharge({
+        tenantId, enrollmentId: enrollment.id, type: "MANUAL",
+        amountCents: parsed.data.amountCents, description: parsed.data.description, createdBy: access.userId,
+      });
+      if (charge && parsed.data.sendEmail) fireAndForget(() => sendChargeNotice(charge.id, tenantId), `charge notice #${charge.id}`);
+      res.status(201).json(charge);
+    } catch (err) {
+      console.error("Failed to add charge:", err);
+      res.status(500).json({ message: "Failed to add charge" });
+    }
+  });
+
+  app.post("/api/tenants/:tenantId/charges/:id/waive", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN);
+      if (!access) return;
+      const note = String(req.body?.note ?? "").trim().slice(0, 1000);
+      if (!note) return res.status(400).json({ message: "Say why the fee is waived" });
+      const charge = await storage.getCharge(parseInt(req.params.id), tenantId);
+      if (!charge || !(await chargeEnrollment(req, res, tenantId, charge.enrollmentId))) {
+        if (!res.headersSent) res.status(404).json({ message: "Charge not found" });
+        return;
+      }
+      const waived = await storage.waiveCharge(charge.id, tenantId, access.userId, note);
+      if (!waived) return res.status(409).json({ message: `This charge is already ${charge.status.toLowerCase()}` });
+      res.json(waived);
+    } catch (err) {
+      res.status(500).json({ message: "Failed to waive charge" });
+    }
+  });
+
+  // Cash at the office: settles the given OWED charges of one enrollment.
+  app.post("/api/tenants/:tenantId/enrollments/:id/charges/record-cash", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN);
+      if (!access) return;
+      const enrollment = await chargeEnrollment(req, res, tenantId, parseInt(req.params.id));
+      if (!enrollment) return;
+      const want = Array.isArray(req.body?.chargeIds) ? new Set(req.body.chargeIds.map(Number)) : null;
+      const owed = (await storage.listCharges(tenantId, { enrollmentIds: [enrollment.id], status: "OWED" }))
+        .filter((c) => !want || want.has(c.id));
+      if (owed.length === 0) return res.status(400).json({ message: "Nothing owed" });
+      const result = await recordCashForCharges({
+        tenantId, enrollmentId: enrollment.id, chargeIds: owed.map((c) => c.id),
+        amountCents: owed.reduce((n, c) => n + c.amountCents, 0),
+        receiverName: typeof req.body?.receiverName === "string" ? req.body.receiverName.slice(0, 120) : null,
+        actorUserId: access.userId,
+      });
+      res.json(result);
+    } catch (err) {
+      console.error("Failed to record cash for charges:", err);
+      res.status(500).json({ message: "Failed to record payment" });
+    }
+  });
+
+  // Student portal: what I (or my linked student) owe.
+  app.get("/api/tenants/:tenantId/student/charges", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ANY);
+      if (!access) return;
+      const mine = (await storage.getEnrollments(tenantId, {})).filter((e) => ownsEnrollment(access, e));
+      const rows = await storage.listCharges(tenantId, { enrollmentIds: mine.map((e) => e.id) });
+      res.json({ charges: rows.map(({ note, waivedBy, createdBy, ...c }) => c), ...chargeTotals(rows) });
+    } catch (err) {
+      res.status(500).json({ message: "Failed to load charges" });
+    }
+  });
+
+  // Student portal: pay every OWED charge on one enrollment by card.
+  app.post("/api/tenants/:tenantId/student/charges/checkout", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ANY);
+      if (!access) return;
+      const enrollment = await storage.getEnrollmentById(Number(req.body?.enrollmentId), tenantId);
+      if (!enrollment || !canActOnEnrollment(access, enrollment)) return res.status(404).json({ message: "Enrollment not found" });
+      const owed = await storage.listCharges(tenantId, { enrollmentIds: [enrollment.id], status: "OWED" });
+      if (owed.length === 0) return res.status(400).json({ message: "Nothing owed" });
+      const settings = await storage.getTenantPaymentSettings(tenantId);
+      const provider = preferredCardProvider(settings);
+      if (!settings || !provider) return res.status(400).json({ message: "Card payments aren't set up. Please pay at the office." });
+      const amountCents = owed.reduce((n, c) => n + c.amountCents, 0);
+      const payment = await storage.createPayment({
+        tenantId, enrollmentId: null, provider, status: "CREATED", amountCents, currency: "USD",
+        idempotencyKey: crypto.randomUUID(),
+        metadataJson: { kind: "charges", chargeIds: owed.map((c) => c.id), enrollmentId: enrollment.id },
+      } as any);
+      const back = `${getRequestBaseUrl(req)}/admin/my-bookings`;
+      const result = await startCardCheckout(provider, settings, payment, {
+        amountCents, currency: "USD",
+        description: `Fees${payment.reference ? ` (${payment.reference})` : ""}`,
+        reference: payment.reference,
+        customerEmail: enrollment.email,
+        successUrl: `${back}?feesPaid=1`,
+        cancelUrl: `${back}?feesCancelled=1`,
+        metadata: { tenantId: String(tenantId), paymentId: String(payment.id), reference: payment.reference ?? "", kind: "charges" },
+      });
+      await storage.updatePayment(payment.id, { providerOrderId: result.providerOrderId, status: "PENDING" } as any);
+      res.json({ redirectUrl: result.redirectUrl, paymentId: payment.id, amountCents });
+    } catch (err: any) {
+      console.error("Failed to start fee checkout:", err);
+      res.status(500).json({ message: "Could not start the payment" });
     }
   });
 
@@ -3134,6 +3356,10 @@ export async function registerRoutes(
         progress[enrollment.id] = { credits: { classroom, drive }, components: outstanding.components };
       }
 
+      // FEE-1: fees, separate from what packages cost.
+      const charges = moneyHidden ? [] : await storage.listCharges(tenantId, { enrollmentIds: studentEnrollments.map((e) => e.id) });
+      const feesOwedCents = charges.filter((c) => c.status === "OWED").reduce((n, c) => n + c.amountCents, 0);
+
       // Permit and licence live on the student's membership row.
       const membership = targetUserId
         ? members.find((m) => m.userId === targetUserId && m.role === "student") || members.find((m) => m.userId === targetUserId)
@@ -3150,7 +3376,8 @@ export async function registerRoutes(
         } : null,
         progress,
         attendance,
-        balance: moneyHidden ? null : { chargedCents, paidCents, owedCents: Math.max(0, chargedCents - paidCents) },
+        balance: moneyHidden ? null : { chargedCents, paidCents, owedCents: Math.max(0, chargedCents - paidCents), feesOwedCents },
+        charges,
         enrollments: moneyHidden ? studentEnrollments.map(e => stripEnrollmentMoney(e)) : studentEnrollments,
         bookings: bookingsWithCohort,
         creditLedger: creditEntries,
@@ -5090,6 +5317,9 @@ export async function registerRoutes(
       if (session.type === "BTW_PAIR") {
         return res.status(400).json({ message: "This is a pair lesson; the office adds students to it.", code: "PAIR_SESSION" });
       }
+      // FEE-1: owed fees block new bookings when the school says so.
+      const blocked = await feesBlock((await storage.getTenant(tenantId))!, enrollment.id);
+      if (blocked) return res.status(402).json(blocked);
       const { creditType, creditAmount, componentType } = bookingTerms(session);
 
       const btwTypes = ["BTW_OBSERVATION", "BTW_PRACTICE", "ROAD_TEST"];
@@ -7882,7 +8112,12 @@ export async function registerRoutes(
       // enrollment, for the admin Payments page.
       const scope = await scopeFor(req, tenantId);
       if (req.query.include === "context") {
-        const withContext = await storage.listPaymentsWithContext(tenantId);
+        const withContext: any[] = await storage.listPaymentsWithContext(tenantId);
+        // FEE-1: a fee payment names its enrollment in metadata only.
+        for (const p of withContext) {
+          const id = Number((p.metadataJson as any)?.kind === "charges" ? (p.metadataJson as any).enrollmentId : NaN);
+          if (!p.enrollment && Number.isInteger(id)) p.enrollment = (await storage.getEnrollmentById(id, tenantId)) ?? null;
+        }
         return res.json(filterToScope(scope, withContext, p => p.enrollment?.locationId));
       }
       const filters: any = {};

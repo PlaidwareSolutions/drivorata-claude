@@ -8,6 +8,7 @@ import type { ScheduleSession } from "@shared/schema";
 import { storage } from "../storage";
 import { expandAvailabilityWindows, type TimeWindow, type TimeZoneResolver } from "../lib/availability";
 import type { InstructorCandidate, VehicleCandidate } from "../lib/slot-suggestions";
+import { feesBlock } from "../lib/fees";
 
 export type DrivingComponent = "BTW_PRACTICE" | "BTW_OBSERVATION" | "ROAD_TEST" | "BTW_PAIR";
 
@@ -107,6 +108,7 @@ export async function studentBusy(tenantId: number, enrollmentId: number, sessio
 }
 
 export type DropProblemCode =
+  | "FEES_OWED"
   | "INSTRUCTOR_NOT_AVAILABLE"
   | "INSTRUCTOR_BUSY"
   | "INSTRUCTOR_TIME_OFF"
@@ -197,6 +199,11 @@ export async function checkDrivingDrop(params: {
     }
     const busy = await studentBusy(params.tenantId, params.enrollmentId, res.sessions);
     if (overlaps(busy, startAt, endAt)) problems.push({ code: "STUDENT_BUSY", message: "The student already has a lesson then." });
+    if (!params.sessionId) {
+      const tenant = await storage.getTenant(params.tenantId);
+      const blocked = tenant ? await feesBlock(tenant, params.enrollmentId) : null;
+      if (blocked) problems.push({ code: "FEES_OWED", message: blocked.message });
+    }
     if (!params.sessionId && params.componentType === "BTW_PAIR") {
       // SCH-3: a new pair lesson; this teen takes the first seat.
       const minutes = Math.round((endAt.getTime() - startAt.getTime()) / 60000);
@@ -275,6 +282,9 @@ export async function checkPairJoin(params: { tenantId: number; sessionId: numbe
     const code: DropProblemCode = e.code === "NOT_ENOUGH_HOURS" || e.code === "IN_CLASS_GATE" || e.code === "AWAITING_APPROVAL" ? e.code : "NOT_ELIGIBLE";
     problems.push({ code, message: e.reason ?? "Can't join a pair lesson." });
   }
+  const tenant = await storage.getTenant(params.tenantId);
+  const blocked = tenant ? await feesBlock(tenant, params.enrollmentId) : null;
+  if (blocked) problems.push({ code: "FEES_OWED", message: blocked.message });
   const enrollment = await storage.getEnrollmentById(params.enrollmentId, params.tenantId);
   if (enrollment?.locationId && session.locationId && enrollment.locationId !== session.locationId) {
     problems.push({ code: "NOT_ELIGIBLE", message: "The student is enrolled at another location." });

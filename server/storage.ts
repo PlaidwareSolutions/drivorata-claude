@@ -150,6 +150,8 @@ import {
   faqs,
   type Faq,
   type InsertFaq,
+  studentCharges,
+  type StudentCharge,
 } from "@shared/schema";
 import { db } from "./db";
 import { generateReference } from "./payments/checkout-reference";
@@ -459,6 +461,14 @@ export interface IStorage {
   updateBooking(id: number, tenantId: number, data: Partial<Booking>): Promise<Booking>;
   getSessionBookings(sessionId: number, tenantId: number): Promise<(Booking & { enrollment?: Enrollment })[]>;
   getCreditBalance(enrollmentId: number, type: string): Promise<number>;
+  // FEE-1
+  listCharges(tenantId: number, filter?: { enrollmentIds?: number[]; status?: StudentCharge["status"] }): Promise<StudentCharge[]>;
+  getCharge(id: number, tenantId: number): Promise<StudentCharge | undefined>;
+  createCharge(row: typeof studentCharges.$inferInsert): Promise<StudentCharge | null>;
+  waiveCharge(id: number, tenantId: number, by: string, note: string): Promise<StudentCharge | null>;
+  markChargesPaid(tenantId: number, chargeIds: number[], paymentId: number): Promise<StudentCharge[]>;
+  amountOwedCents(enrollmentId: number, tenantId: number): Promise<number>;
+  setNoShowCreditRestored(booking: Booking, restored: boolean): Promise<void>;
   pairEligibility(enrollmentId: number, tenantId: number, minutes: number): Promise<{ ok: boolean; code?: PairRefusal; reason?: string }>;
   createPairSessionAtomic(params: PairCreateParams): Promise<PairResult>;
   joinPairSessionAtomic(params: { tenantId: number; sessionId: number; enrollmentId: number; actorUserId: string }): Promise<PairResult>;
@@ -3899,6 +3909,76 @@ export class DatabaseStorage implements IStorage {
    * all-ages) packages with both practice and observation, enough of each
    * left for its half, and enough drive credit for the whole lesson.
    */
+  // ---------------------------------------------------------------- FEE-1
+
+  async listCharges(tenantId: number, filter: { enrollmentIds?: number[]; status?: StudentCharge["status"] } = {}): Promise<StudentCharge[]> {
+    if (filter.enrollmentIds && filter.enrollmentIds.length === 0) return [];
+    const conds: SQL[] = [eq(studentCharges.tenantId, tenantId)];
+    if (filter.enrollmentIds) conds.push(inArray(studentCharges.enrollmentId, filter.enrollmentIds));
+    if (filter.status) conds.push(eq(studentCharges.status, filter.status));
+    return db.select().from(studentCharges).where(and(...conds)).orderBy(desc(studentCharges.createdAt), desc(studentCharges.id));
+  }
+
+  async getCharge(id: number, tenantId: number): Promise<StudentCharge | undefined> {
+    const [row] = await db.select().from(studentCharges).where(and(eq(studentCharges.id, id), eq(studentCharges.tenantId, tenantId)));
+    return row;
+  }
+
+  /** Null when this booking already has a charge of this type. */
+  async createCharge(row: typeof studentCharges.$inferInsert): Promise<StudentCharge | null> {
+    const [created] = await db.insert(studentCharges).values(row).onConflictDoNothing().returning();
+    return created ?? null;
+  }
+
+  async waiveCharge(id: number, tenantId: number, by: string, note: string): Promise<StudentCharge | null> {
+    const [row] = await db.update(studentCharges)
+      .set({ status: "WAIVED", waivedAt: new Date(), waivedBy: by, note })
+      .where(and(eq(studentCharges.id, id), eq(studentCharges.tenantId, tenantId), eq(studentCharges.status, "OWED")))
+      .returning();
+    return row ?? null;
+  }
+
+  /** Marks the still-OWED charges among `chargeIds` as paid by `paymentId`. */
+  async markChargesPaid(tenantId: number, chargeIds: number[], paymentId: number): Promise<StudentCharge[]> {
+    if (chargeIds.length === 0) return [];
+    return db.update(studentCharges)
+      .set({ status: "PAID", paymentId, paidAt: new Date() })
+      .where(and(eq(studentCharges.tenantId, tenantId), inArray(studentCharges.id, chargeIds), eq(studentCharges.status, "OWED")))
+      .returning();
+  }
+
+  async amountOwedCents(enrollmentId: number, tenantId: number): Promise<number> {
+    const [row] = await db.select({ total: sql<number>`coalesce(sum(${studentCharges.amountCents}), 0)::int` })
+      .from(studentCharges)
+      .where(and(eq(studentCharges.tenantId, tenantId), eq(studentCharges.enrollmentId, enrollmentId), eq(studentCharges.status, "OWED")));
+    return Number(row?.total ?? 0);
+  }
+
+  /**
+   * When the school lets a no-show keep its hours, the booking's debit is
+   * given back; if attendance is later corrected, it is taken again. The net
+   * of this booking's NO_SHOW_* ledger rows says which state it's in.
+   */
+  async setNoShowCreditRestored(booking: Booking, restored: boolean): Promise<void> {
+    if (!booking.creditType || !booking.creditAmount) return;
+    await db.transaction(async (tx) => {
+      await tx.select({ id: bookings.id }).from(bookings).where(eq(bookings.id, booking.id)).for("update");
+      const [row] = await tx.select({ net: sql<number>`coalesce(sum(${creditLedger.delta}), 0)::int` }).from(creditLedger)
+        .where(and(eq(creditLedger.enrollmentId, booking.enrollmentId), sql`${creditLedger.refId} like ${`booking-noshow-${booking.id}-%`}`));
+      const net = Number(row?.net ?? 0);
+      const want = restored ? booking.creditAmount! : 0;
+      if (net === want) return;
+      await tx.insert(creditLedger).values({
+        tenantId: booking.tenantId,
+        enrollmentId: booking.enrollmentId,
+        type: booking.creditType!,
+        delta: want - net,
+        reason: "ADJUSTMENT",
+        refId: `booking-noshow-${booking.id}-${Date.now()}`,
+      } as any);
+    });
+  }
+
   async pairEligibility(enrollmentId: number, tenantId: number, minutes: number): Promise<{ ok: boolean; code?: PairRefusal; reason?: string }> {
     const enr = await this.getEnrollmentById(enrollmentId, tenantId);
     if (!enr) return { ok: false, code: "NOT_FOUND", reason: "Enrollment not found." };

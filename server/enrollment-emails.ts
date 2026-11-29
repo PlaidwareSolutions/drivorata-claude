@@ -440,3 +440,25 @@ export async function sendEnrollmentApproved(enrollmentId: number, tenantId: num
 export function fireAndForget(fn: () => Promise<void>, label: string): void {
   fn().catch(err => console.error(`[EnrollmentEmails] ${label} failed:`, err));
 }
+
+/** FEE-1: "you were marked absent; a $X fee applies" (and the late-change equivalent). */
+export async function sendChargeNotice(chargeId: number, tenantId: number): Promise<void> {
+  const charge = await storage.getCharge(chargeId, tenantId);
+  if (!charge) return;
+  const ctx = await loadEnrollmentContext(charge.enrollmentId, tenantId);
+  if (!ctx) return;
+  const amount = formatPrice(charge.amountCents);
+  const opening = charge.type === "NO_SHOW"
+    ? `You were marked absent from your lesson${charge.description ? ` (${charge.description})` : ""}, so a ${amount} no-show fee applies.`
+    : charge.type === "MANUAL"
+      ? `A ${amount} charge has been added to your account${charge.description ? `: ${charge.description}` : ""}.`
+      : `Your lesson${charge.description ? ` (${charge.description})` : ""} was changed too close to its start time, so a ${amount} late-change fee applies.`;
+  const blocks = ctx.tenant.feesBlockBooking
+    ? "\n\nYou can book more lessons once it's paid. Pay it from your student account, or at the office."
+    : "\n\nPay it from your student account, or at the office.";
+  const body = `Hi ${ctx.enrollment.firstName},\n\n${opening}${blocks}\n\nQuestions? Reply to this email or call ${ctx.contactPhone}.`;
+  await sendToStudentAndParent(ctx.tenant, ctx.enrollment.email, ctx.enrollment.parentEmail, {
+    subject: `${ctx.tenant.name}: ${amount} fee`,
+    body,
+  }, { kind: "customer_charge_owed", enrollmentId: charge.enrollmentId, paymentId: null }, ctx.contactEmail);
+}

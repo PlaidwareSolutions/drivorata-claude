@@ -465,6 +465,10 @@ in support conversations: the school sees the same code in the admin, in its
 emails and on the Stripe payment. It is also appended to the success URL as
 `&ref=AA-7K3F9Q`, and returned by `GET /api/public/enrollments/:id/status`.
 
+`GET /api/public/enrollments/:id/status` and `/receipt` answer only for the
+API key's own school. A same-origin request without a key must also send the
+reference from the success URL (`?ref=AA-7K3F9Q`), or it gets `404`.
+
 > CASH and external/headless redirect flows **never** carry a service
 > or admin fee — even when the tenant has configured one. Don't apply
 > the fee client-side for those providers; show the buyer the
@@ -685,7 +689,44 @@ processing…"; `cash_due` → "Reserved — pay at the office"; `not_completed`
 "Payment didn't go through — try again or call {locationPhone}". 404 = unknown
 reference.
 
-### 3.12 Campaign attribution
+### 3.12 Promotions and promo codes
+
+Schools can set a promotion to take money off at checkout (`PERCENT` or
+`FIXED` cents off each matching item). A promotion applies when it is active,
+inside its dates, at the buyer's location (or school-wide), for the item's
+package, and either has no code or the buyer entered its code. When several
+match, the buyer gets the one that saves the most. A promotion with no
+discount (`NONE`) is banner-only, as before.
+
+Everything here is optional. A storefront that never sends a code keeps
+working unchanged; automatic (code-less) promotions still reduce the price.
+
+* **Money fields.** `subtotalCents` is always the amount **after** any
+  discount, so `subtotalCents + serviceFeeCents = totalCents` still holds.
+  `discountCents` (new) is the amount taken off; the list price is
+  `subtotalCents + discountCents`. `promotionId` (new) names the promotion
+  used, or `null`.
+* **Entering a code.**
+  * `POST /api/public/cart/:cartId/promo-code` with `{ "code": "SPRING10" }`
+    saves the code on the cart and answers with the re-priced cart plus
+    `promoCodeApplies` (false while no item in the cart can use it yet).
+    `{ "code": null }` clears it. An unknown or expired code returns
+    `PROMO_CODE_INVALID`.
+  * `POST /cart/:cartId/items` also accepts an optional `promoCode`.
+  * `POST /checkout/start` and the cart checkout bodies accept an optional
+    `promoCode`. At checkout an unknown code returns `PROMO_CODE_INVALID` and
+    a code that fits none of the items returns `PROMO_CODE_NOT_APPLICABLE`.
+    Leaving `promoCode` out of a cart checkout uses the code saved on the cart.
+* **Cart reads.** `GET /cart/:cartId` items carry `promotionId`,
+  `discountCents` and `netPriceCents` (`priceCents` stays the list price);
+  the cart carries `promoCode`, `discountCents`, `subtotalCents` (after
+  discount) and `totalCents`.
+* **Receipts.** Receipt `totals.discountCents` and item `discountCents`
+  show the saving; item `priceCents` is what was paid for that item.
+* `GET /promotions` never returns a code. It returns `requiresCode: true`
+  for promotions that need one, plus `discountType` and `discountValue`.
+
+### 3.13 Campaign attribution
 
 All checkout start bodies (§3.7, §3.8, online courses) accept optional
 `utm_source`, `utm_medium`, `utm_campaign` and `gclid` strings. Capture them
@@ -748,6 +789,8 @@ unknown `details` keys as forward-compatible additions and ignore them.
 | `CART_ALREADY_PROCESSED` | 400 | The cart has already gone through checkout and cannot be re-submitted. | "This cart has already been paid." | Start a fresh cart; check `GET /enrollments/:id/status` if you need the existing payment outcome. |
 | `CART_ID_REQUIRED` | 400 | `POST /cart-checkout/start` was called without a `cartId` in the body. | (Developer error — should never reach the buyer.) | Pass the `cartId` returned by `POST /cart`. |
 | `PAYMENT_PROVIDER_NOT_CONFIGURED` | 400 | The selected `provider` is not enabled for the tenant. `details.provider` identifies which one (`"STRIPE"`, `"PAYPAL"`, or `"CASH"`). | "<Provider> isn't accepted at this school yet." | Hide that payment option and re-render with the providers from `GET /payment-methods`. |
+| `PROMO_CODE_INVALID` | 400 | The `promoCode`/`code` sent isn't an active promotion code of this school (unknown, inactive or outside its dates). | "That promo code isn't valid." | Let the buyer fix or remove the code, then retry. |
+| `PROMO_CODE_NOT_APPLICABLE` | 400 | At checkout, the code is valid but fits none of the items at this location (or has reached its limit). | "That code doesn't apply to these items." | Retry without `promoCode`, or let the buyer change the cart. |
 
 ### 4.2 Branching on `code` (recommended pattern)
 

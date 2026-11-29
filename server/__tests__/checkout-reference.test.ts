@@ -174,7 +174,8 @@ test("express checkout: reference on the payment, the enrollment, Stripe and the
   assert.equal(call.description, `Road Test — Cypress (ref ${body.reference})`);
   assert.match(call.successUrl, new RegExp(`ref=${body.reference}$`));
 
-  const status = await (await fetch(`${baseUrl}/api/public/enrollments/${body.enrollmentId}/status`)).json();
+  // Key-less callers prove they hold the success URL by sending its ?ref=.
+  const status = await (await fetch(`${baseUrl}/api/public/enrollments/${body.enrollmentId}/status?ref=${body.reference}`)).json();
   assert.equal(status.reference, body.reference);
 });
 

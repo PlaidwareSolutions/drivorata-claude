@@ -14,6 +14,8 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
+import { DEFAULT_STEPS } from "@shared/journey";
+import type { JourneyConfig, JourneyAudience } from "@shared/schema";
 import {
   Form,
   FormControl,
@@ -431,6 +433,8 @@ function GeneralTab({ tenantId }: { tenantId: number }) {
       {tenant && <PairLessonCard tenantId={tenantId} minutes={tenant.pairLessonMinutes ?? 120} />}
       {tenant && <FeesCard tenantId={tenantId} tenant={tenant} />}
       {tenant && <RoadTestRulesCard tenantId={tenantId} rules={tenant.roadTestRules ?? null} />}
+      {tenant && <SelfBookingCard tenantId={tenantId} tenant={tenant} />}
+      {tenant && <JourneyCardSettings tenantId={tenantId} config={tenant.journeyConfig ?? null} emails={!!tenant.journeyEmails} />}
     </div>
   );
 }
@@ -518,6 +522,120 @@ function RoadTestRulesCard({ tenantId, rules }: { tenantId: number; rules: Parti
         {toggle("blockOnOwed", "Nothing owed", "Unpaid fees make the student not eligible.")}
         {toggle("enforce", "Refuse road test bookings when not eligible", "Admins can still book with a reason, which is logged.")}
         <Button onClick={() => save.mutate()} disabled={save.isPending} data-testid="button-save-road-test">Save rules</Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** SCH-4: limits on students booking published slots themselves. */
+function SelfBookingCard({ tenantId, tenant }: { tenantId: number; tenant: any }) {
+  const { toast } = useToast();
+  const initial = () => ({
+    ahead: String(tenant.studentBookAheadDays ?? 14),
+    notice: String(tenant.studentMinNoticeHours ?? 24),
+    max: String(tenant.studentMaxFutureBookings ?? 3),
+  });
+  const [v, setV] = useState(initial);
+  useEffect(() => setV(initial()), [tenant.studentBookAheadDays, tenant.studentMinNoticeHours, tenant.studentMaxFutureBookings]);
+  const save = useMutation({
+    mutationFn: async () => apiRequest("PATCH", `/api/tenants/${tenantId}`, {
+      studentBookAheadDays: Number(v.ahead), studentMinNoticeHours: Number(v.notice), studentMaxFutureBookings: Number(v.max),
+    }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId] }); toast({ title: "Booking limits saved" }); },
+    onError: (e: any) => toast({ title: "Not saved", description: e?.message, variant: "destructive" }),
+  });
+  const field = (k: "ahead" | "notice" | "max", label: string) => (
+    <div className="space-y-1">
+      <Label htmlFor={`sb-${k}`}>{label}</Label>
+      <Input id={`sb-${k}`} type="number" min={0} value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} data-testid={`input-self-booking-${k}`} />
+    </div>
+  );
+  return (
+    <Card className="mt-4">
+      <CardHeader>
+        <CardTitle className="text-lg">Students booking online</CardTitle>
+        <CardDescription>Students book only the slots you publish under Open slots. These limits apply to them, not to the office.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {field("ahead", "Book up to (days ahead)")}
+          {field("notice", "Minimum notice (hours)")}
+          {field("max", "Upcoming lessons at a time")}
+        </div>
+        <Button onClick={() => save.mutate()} disabled={save.isPending} data-testid="button-save-self-booking">Save limits</Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** STU-2: reword or hide journey steps; email students when a step completes. */
+function JourneyCardSettings({ tenantId, config, emails }: { tenantId: number; config: JourneyConfig | null; emails: boolean }) {
+  const { toast } = useToast();
+  const [aud, setAud] = useState<JourneyAudience>("TEEN");
+  const [v, setV] = useState<JourneyConfig>(config ?? {});
+  const [mail, setMail] = useState(emails);
+  useEffect(() => { setV(config ?? {}); setMail(emails); }, [config, emails]);
+  const save = useMutation({
+    mutationFn: async () => {
+      // Drop empty entries so defaults keep applying.
+      const clean: JourneyConfig = {};
+      for (const a of ["TEEN", "ADULT"] as const) {
+        const steps = Object.fromEntries(Object.entries(v[a] ?? {})
+          .map(([k, t]) => [k, { ...(t.label?.trim() ? { label: t.label.trim() } : {}), ...(t.action?.trim() ? { action: t.action.trim() } : {}), ...(t.hidden ? { hidden: true } : {}) }])
+          .filter(([, t]) => Object.keys(t as object).length > 0));
+        if (Object.keys(steps).length) clean[a] = steps;
+      }
+      return apiRequest("PATCH", `/api/tenants/${tenantId}`, { journeyConfig: clean, journeyEmails: mail });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId] });
+      toast({ title: "Journey saved" });
+    },
+    onError: (e: any) => toast({ title: "Not saved", description: e?.message, variant: "destructive" }),
+  });
+  const set = (key: string, patch: { label?: string; action?: string; hidden?: boolean }) =>
+    setV({ ...v, [aud]: { ...(v[aud] ?? {}), [key]: { ...(v[aud]?.[key] ?? {}), ...patch } } });
+  return (
+    <Card className="mt-4">
+      <CardHeader>
+        <CardTitle className="text-lg">Student journey</CardTitle>
+        <CardDescription>
+          Students and parents see "Step N of M" and what to do next. Steps complete from your records; leave a box empty to keep the default wording.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <Label>Email when a step is done</Label>
+            <p className="text-xs text-muted-foreground">Payment and approval already send their own emails.</p>
+          </div>
+          <Switch checked={mail} onCheckedChange={setMail} data-testid="switch-journey-emails" />
+        </div>
+        <div className="flex gap-2">
+          {(["TEEN", "ADULT"] as const).map((a) => (
+            <Button key={a} size="sm" variant={aud === a ? "default" : "outline"} onClick={() => setAud(a)} data-testid={`button-journey-${a}`}>
+              {a === "TEEN" ? "Teen" : "Adult"}
+            </Button>
+          ))}
+        </div>
+        <div className="space-y-2">
+          {DEFAULT_STEPS[aud].map((d, i) => {
+            const t = v[aud]?.[d.key] ?? {};
+            return (
+              <div key={d.key} className="grid gap-2 sm:grid-cols-[24px_1fr_1.5fr_auto] items-center" data-testid={`journey-setting-${aud}-${d.key}`}>
+                <span className="text-sm text-muted-foreground">{i + 1}.</span>
+                <Input className="h-8" placeholder={d.label} value={t.label ?? ""} onChange={(e) => set(d.key, { label: e.target.value })} />
+                <Input className="h-8" placeholder={d.action ?? "No action"} value={t.action ?? ""} disabled={!d.action}
+                  onChange={(e) => set(d.key, { action: e.target.value })} />
+                <label className="flex items-center gap-1.5 text-xs whitespace-nowrap">
+                  <Switch checked={!t.hidden} onCheckedChange={(c) => set(d.key, { hidden: !c })} /> Show
+                </label>
+              </div>
+            );
+          })}
+        </div>
+        <p className="text-xs text-muted-foreground">Steps for things a package doesn't include are skipped automatically, as is office approval when you don't require it.</p>
+        <Button onClick={() => save.mutate()} disabled={save.isPending} data-testid="button-save-journey">Save journey</Button>
       </CardContent>
     </Card>
   );

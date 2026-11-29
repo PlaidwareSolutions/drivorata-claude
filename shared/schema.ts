@@ -97,6 +97,12 @@ export const insertPlatformPlanSchema = createInsertSchema(platformPlans).omit({
 export type InsertPlatformPlan = z.infer<typeof insertPlatformPlanSchema>;
 export type PlatformPlan = typeof platformPlans.$inferSelect;
 
+/** STU-2: a school's rewording of a journey step (or hiding it). */
+export interface JourneyStepText { label?: string; action?: string; hidden?: boolean }
+export type JourneyAudience = "TEEN" | "ADULT";
+export type JourneyConfig = Partial<Record<JourneyAudience, Record<string, JourneyStepText>>>;
+export interface JourneyOverride { done: boolean; note: string; by: string; at: string }
+
 /** STU-3: road test eligibility rules a school can change. */
 export interface RoadTestRules {
   /** Refuse road test bookings for students who aren't eligible. */
@@ -137,6 +143,10 @@ export const tenants = pgTable("tenants", {
   requireEnrollmentApproval: boolean("require_enrollment_approval").notNull().default(false),
   // SCH-3: length of a paired teen lesson; each teen drives half and observes half.
   pairLessonMinutes: integer("pair_lesson_minutes").notNull().default(120),
+  // SCH-4: limits on students booking published slots themselves.
+  studentBookAheadDays: integer("student_book_ahead_days").notNull().default(14),
+  studentMinNoticeHours: integer("student_min_notice_hours").notNull().default(24),
+  studentMaxFutureBookings: integer("student_max_future_bookings").notNull().default(3),
   // FEE-1: fees in cents (0 = no fee). The late window falls back to
   // cancellationWindowHours when null.
   noShowFeeCents: integer("no_show_fee_cents").notNull().default(0),
@@ -148,6 +158,9 @@ export const tenants = pgTable("tenants", {
   feesBlockBooking: boolean("fees_block_booking").notNull().default(true),
   // STU-3: road test eligibility rules; null = Texas defaults (server/lib/road-test.ts).
   roadTestRules: jsonb("road_test_rules").$type<Partial<RoadTestRules>>(),
+  // STU-2: the school's wording for journey steps, and whether finishing a step emails the student.
+  journeyConfig: jsonb("journey_config").$type<JourneyConfig>(),
+  journeyEmails: boolean("journey_emails").notNull().default(false),
   staleCreditReminderEnabled: boolean("stale_credit_reminder_enabled").default(false),
   staleCreditReminderDays: integer("stale_credit_reminder_days").default(30),
   showPendingInterest: boolean("show_pending_interest").default(false),
@@ -180,6 +193,9 @@ export const insertTenantSchema = createInsertSchema(tenants, {
     enforce: z.boolean(), requireHours: z.boolean(), blockOnOwed: z.boolean(),
     minAge: z.number().int(), permitDaysUnder18: z.number().int(), permitDaysAdult: z.number().int(),
   }).partial().nullable().optional(),
+  journeyConfig: z.record(z.enum(["TEEN", "ADULT"]), z.record(z.string(), z.object({
+    label: z.string().max(80).optional(), action: z.string().max(200).optional(), hidden: z.boolean().optional(),
+  }))).nullable().optional(),
 }).omit({
   id: true,
   createdAt: true,
@@ -599,6 +615,9 @@ export const enrollments = pgTable(
     // STU-3: permit issue date for a student with no account (YYYY-MM-DD);
     // students with an account keep it on their membership.
     permitIssuedAt: varchar("permit_issued_at", { length: 10 }),
+    // STU-2: admin overrides by step key, and the steps last seen complete (for emails).
+    journeyOverrides: jsonb("journey_overrides").$type<Record<string, JourneyOverride>>(),
+    journeyStepsDone: jsonb("journey_steps_done").$type<string[]>(),
     parentName: varchar("parent_name"),
     parentEmail: varchar("parent_email"),
     parentPhone: varchar("parent_phone"),
@@ -646,6 +665,8 @@ export const insertEnrollmentSchema = createInsertSchema(enrollments, {
     earliest: z.string().optional(),
     latest: z.string().optional(),
   }).nullable().optional(),
+  journeyOverrides: z.record(z.string(), z.object({ done: z.boolean(), note: z.string(), by: z.string(), at: z.string() })).nullable().optional(),
+  journeyStepsDone: z.array(z.string()).nullable().optional(),
 }).omit({
   id: true,
   createdAt: true,
@@ -2133,3 +2154,54 @@ export const formGenerations = pgTable(
   (table) => [index("form_generations_enrollment").on(table.tenantId, table.enrollmentId)],
 );
 export type FormGeneration = typeof formGenerations.$inferSelect;
+
+// SCH-4: driving time the school publishes for students to book themselves.
+// Unpublished availability stays office-only. Booking a slot creates the
+// session and booking; cancelling it reopens the slot.
+export const publishedSlots = pgTable(
+  "published_slots",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: integer("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+    locationId: integer("location_id").notNull(),
+    instructorId: varchar("instructor_id").notNull(),
+    /** BTW_PRACTICE, BTW_OBSERVATION, ROAD_TEST or BTW_PAIR. */
+    componentType: varchar("component_type", { length: 20 }).notNull(),
+    startAt: timestamp("start_at").notNull(),
+    endAt: timestamp("end_at").notNull(),
+    /** OPEN, BOOKED or WITHDRAWN. */
+    status: varchar("status", { length: 12 }).notNull().default("OPEN"),
+    sessionId: integer("session_id"),
+    createdBy: varchar("created_by").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("published_slots_tenant_start").on(table.tenantId, table.startAt),
+    index("published_slots_session").on(table.sessionId),
+  ],
+);
+export type PublishedSlot = typeof publishedSlots.$inferSelect;
+
+// SCH-4: storefront sign-in for students and parents. A 6-digit code is
+// emailed; exchanging it gives a token sent as X-Student-Token. Only hashes
+// are stored.
+export const studentPortalTokens = pgTable(
+  "student_portal_tokens",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: integer("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+    email: varchar("email").notNull(),
+    codeHash: varchar("code_hash", { length: 64 }).notNull(),
+    codeExpiresAt: timestamp("code_expires_at").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    tokenHash: varchar("token_hash", { length: 64 }),
+    tokenExpiresAt: timestamp("token_expires_at"),
+    revokedAt: timestamp("revoked_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("student_portal_tokens_email").on(table.tenantId, table.email),
+    uniqueIndex("student_portal_tokens_token").on(table.tokenHash),
+  ],
+);
+export type StudentPortalToken = typeof studentPortalTokens.$inferSelect;

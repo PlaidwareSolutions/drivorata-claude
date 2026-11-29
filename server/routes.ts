@@ -97,6 +97,7 @@ import type { StudentCharge } from "@shared/schema";
 import { classDateLines, loadEnrollmentContext } from "./enrollment-context";
 import { chargeLateChange, feesBlock, isLateChange, onAttendanceChange } from "./lib/fees";
 import { eligibilityFor, roadTestBlock, rulesFor, toYmd } from "./lib/road-test";
+import { journeyFor, syncJourney, syncJourneySoon, STEP_KEYS } from "./lib/journey";
 import { groupStudents, parseStudentKey } from "./lib/student-key";
 import { sendAdminEnrollmentNotification, sendCheckoutOwnerNotification } from "./admin-enrollment-notifications";
 import { sendAdminContactNotification, sendContactConfirmationToSender, sendContactReplyEmail } from "./contact-message-notifications";
@@ -104,6 +105,8 @@ import { getEffectiveSender } from "./email-service";
 import { insertTenantEmailTemplateSchema } from "@shared/schema";
 import { registerPlatformRoutes } from "./platform-routes";
 import { registerFormRoutes } from "./forms/routes";
+import { registerSlotRoutes } from "./slots/routes";
+import { releaseSlotForSession } from "./slots/service";
 import {
   generateEnrollmentPurchasePDF,
   type PdfEnrollment,
@@ -218,6 +221,7 @@ export async function registerRoutes(
   registerObjectStorageRoutes(app, { requireAuth: isAuthenticated });
   registerPlatformRoutes(app);
   registerFormRoutes(app, isAuthenticated);
+  registerSlotRoutes(app, isAuthenticated, requireApiKey);
 
   async function requireAffiliate(req: any, res: Response, next: NextFunction) {
     const userId = req.user?.claims?.sub;
@@ -765,6 +769,24 @@ export async function registerRoutes(
         }).partial().strict().safeParse(req.body.roadTestRules);
         if (!parsedRules.success) return res.status(400).json({ message: "Invalid road test rules", errors: parsedRules.error.errors });
         req.body.roadTestRules = { ...((await storage.getTenant(id))?.roadTestRules ?? {}), ...parsedRules.data };
+      }
+      // STU-2: journey wording per audience and step; the step-done emails toggle.
+      if (req.body.journeyConfig !== undefined && req.body.journeyConfig !== null) {
+        const text = z.object({ label: z.string().trim().max(80).optional(), action: z.string().trim().max(200).optional(), hidden: z.boolean().optional() }).strict();
+        const steps = z.record(z.enum(STEP_KEYS as [string, ...string[]]), text);
+        const parsedJourney = z.object({ TEEN: steps.optional(), ADULT: steps.optional() }).strict().safeParse(req.body.journeyConfig);
+        if (!parsedJourney.success) return res.status(400).json({ message: "Invalid journey wording", errors: parsedJourney.error.errors });
+        req.body.journeyConfig = parsedJourney.data;
+      }
+      // SCH-4: limits on students booking themselves.
+      for (const [k, max] of [["studentBookAheadDays", 365], ["studentMinNoticeHours", 720], ["studentMaxFutureBookings", 50]] as const) {
+        if (req.body[k] === undefined) continue;
+        const v = Number(req.body[k]);
+        if (!Number.isInteger(v) || v < 0 || v > max) return res.status(400).json({ message: `${k} must be a whole number from 0 to ${max}` });
+        req.body[k] = v;
+      }
+      if (req.body.journeyEmails !== undefined && typeof req.body.journeyEmails !== "boolean") {
+        return res.status(400).json({ message: "journeyEmails must be true or false" });
       }
       // FEE-1 settings
       for (const k of ["noShowFeeCents", "lateChangeFeeCents"] as const) {
@@ -1392,6 +1414,7 @@ export async function registerRoutes(
     licenseExpiry: z.string().optional().nullable(),
     permitNumber: z.string().optional().nullable(),
     permitExpiry: z.string().optional().nullable(),
+    permitIssuedAt: z.string().optional().nullable(),
   });
 
   app.get("/api/tenants/:tenantId/my-profile", isAuthenticated, async (req: any, res) => {
@@ -1419,6 +1442,7 @@ export async function registerRoutes(
         licenseExpiry: allRoles.find(m => m.role === "instructor")?.licenseExpiry || null,
         permitNumber: allRoles.find(m => m.role === "student")?.permitNumber || null,
         permitExpiry: allRoles.find(m => m.role === "student")?.permitExpiry || null,
+        permitIssuedAt: allRoles.find(m => m.role === "student")?.permitIssuedAt || null,
       });
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch profile" });
@@ -1437,6 +1461,12 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Invalid data", errors: parsed.error.errors });
       }
       const { firstName, lastName, phone, dateOfBirth, emergencyContactName, emergencyContactPhone, instructorType, instructorTypeByLocation, licenseNumber, licenseExpiry, permitNumber, permitExpiry } = parsed.data;
+      // STU-2: the student enters their own permit's issue date (left as is when not sent).
+      const rawIssued = parsed.data.permitIssuedAt;
+      const permitIssuedAt = rawIssued ? toYmd(rawIssued) : null;
+      if (rawIssued && (!permitIssuedAt || permitIssuedAt > new Date().toISOString().slice(0, 10))) {
+        return res.status(400).json({ message: "Enter the permit's issue date, not in the future" });
+      }
 
       for (const membership of allRoles) {
         const updateData: any = {
@@ -1457,8 +1487,13 @@ export async function registerRoutes(
         if (membership.role === "student") {
           updateData.permitNumber = permitNumber || null;
           updateData.permitExpiry = permitExpiry || null;
+          if (rawIssued !== undefined) updateData.permitIssuedAt = permitIssuedAt;
         }
         await storage.updateTenantMember(membership.id, tenantId, updateData);
+      }
+      if (allRoles.some((m) => m.role === "student")) {
+        const mine = await storage.getStudentEnrollments(tenantId, { userId, email: null });
+        for (const e of mine) await syncJourney(tenantId, e.id).catch((err) => console.error("journey sync failed:", err));
       }
 
       res.json({ success: true });
@@ -3016,6 +3051,8 @@ export async function registerRoutes(
       if (tenant && session && chargeIt && isLateChange(tenant, session.startAt)) {
         fee = await chargeLateChange(tenant, booking, "LATE_CANCEL", access.userId);
       }
+      // SCH-4: a lesson booked from a published slot frees the slot again.
+      if (session) await releaseSlotForSession(tenantId, session.id);
 
       res.json({ cancelled: true, creditRestored: result.creditRestored, fee });
     } catch (error) {
@@ -3044,6 +3081,7 @@ export async function registerRoutes(
       }
       const booking = await storage.updateBooking(bookingId, tenantId, { status: status as any });
       const fee = await onAttendanceChange((await storage.getTenant(tenantId))!, existing, existing.status, status, access.userId);
+      syncJourneySoon(tenantId, existing.enrollmentId);
       res.json({ ...booking, fee });
     } catch (error) {
       console.error("Failed to update attendance:", error);
@@ -3092,6 +3130,93 @@ export async function registerRoutes(
     }
   });
 
+  // ===== STU-2: journeys =====
+
+  /** An instructor sees the steps but not what's owed. */
+  const journeyWithoutMoney = (j: NonNullable<Awaited<ReturnType<typeof journeyFor>>>) => ({
+    ...j,
+    steps: j.steps.map((st) => st.key === "ROAD_TEST_ELIGIBLE" && /owe/i.test(`${st.detail} ${st.action}`)
+      ? { ...st, detail: null, action: st.action ? "Finish what the road test needs" : null } : st),
+    summary: /owe/i.test(j.summary) ? j.summary.replace(/:.*$/, ": Finish what the road test needs") : j.summary,
+  });
+
+  app.get("/api/tenants/:tenantId/enrollments/:id/journey", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ANY);
+      if (!access) return;
+      const enrollment = await storage.getEnrollmentById(parseInt(req.params.id), tenantId);
+      const allowed = enrollment && (access.isStaff ? inScope(await scopeFor(req, tenantId), enrollment.locationId) : ownsEnrollment(access, enrollment));
+      if (!enrollment || !allowed) return res.status(404).json({ message: "Enrollment not found" });
+      const j = await syncJourney(tenantId, enrollment.id);
+      res.json(access.isInstructorOnly ? journeyWithoutMoney(j!) : j);
+    } catch (err) {
+      console.error("Failed to load journey:", err);
+      res.status(500).json({ message: "Failed to load journey" });
+    }
+  });
+
+  // Student portal: a journey per enrollment of mine (or my linked student's).
+  app.get("/api/tenants/:tenantId/student/journeys", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ANY);
+      if (!access) return;
+      const mine = (await storage.getEnrollments(tenantId, {}))
+        .filter((e) => ownsEnrollment(access, e) && !["cancelled", "refunded", "expired"].includes(e.status ?? ""));
+      const pkgNames = new Map((await storage.getPackages(tenantId)).map((p) => [p.id, p.name]));
+      const journeys = [];
+      for (const e of mine) {
+        const j = await syncJourney(tenantId, e.id);
+        if (!j) continue;
+        journeys.push({
+          ...j,
+          studentName: `${e.firstName ?? ""} ${e.lastName ?? ""}`.trim(),
+          packageName: e.packageId ? pkgNames.get(e.packageId) ?? null : null,
+          steps: j.steps.map(({ override, ...st }) => ({ ...st, overridden: !!override })),
+        });
+      }
+      res.json({ journeys });
+    } catch (err) {
+      console.error("Failed to load journeys:", err);
+      res.status(500).json({ message: "Failed to load journeys" });
+    }
+  });
+
+  // An admin marks a step done (or not done) with a note; `done: null` goes
+  // back to what the records say.
+  app.put("/api/tenants/:tenantId/enrollments/:id/journey/:step", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN);
+      if (!access) return;
+      const enrollment = await storage.getEnrollmentById(parseInt(req.params.id), tenantId);
+      if (!enrollment || !inScope(await scopeFor(req, tenantId), enrollment.locationId)) return res.status(404).json({ message: "Enrollment not found" });
+      const step = String(req.params.step);
+      if (!(STEP_KEYS as string[]).includes(step)) return res.status(400).json({ message: "Unknown step" });
+      const done = req.body?.done;
+      const note = typeof req.body?.note === "string" ? req.body.note.trim().slice(0, 500) : "";
+      if (done !== null && typeof done !== "boolean") return res.status(400).json({ message: "done must be true, false or null" });
+      if (done !== null && !note) return res.status(400).json({ message: "Add a note saying why" });
+      const overrides = { ...(enrollment.journeyOverrides ?? {}) };
+      if (done === null) delete overrides[step];
+      else overrides[step] = { done, note, by: access.userId, at: new Date().toISOString() };
+      await storage.updateEnrollment(enrollment.id, tenantId, { journeyOverrides: overrides } as any);
+      await storage.createAuditEvent({
+        tenantId,
+        actorUserId: access.userId,
+        action: "journey_step_override",
+        targetType: "enrollment",
+        targetId: enrollment.id,
+        details: { step, done, note },
+      } as any);
+      res.json(await syncJourney(tenantId, enrollment.id));
+    } catch (err) {
+      console.error("Failed to override journey step:", err);
+      res.status(500).json({ message: "Failed to save" });
+    }
+  });
+
   // The learner permit's issue date: on the student's membership, or on their
   // enrollments when they have no account. `:key` as for the profile.
   app.patch("/api/tenants/:tenantId/students/:key/permit", isAuthenticated, async (req: any, res) => {
@@ -3115,6 +3240,7 @@ export async function registerRoutes(
       } else {
         for (const e of rows) await storage.updateEnrollment(e.id, tenantId, { permitIssuedAt } as any);
       }
+      for (const e of rows) syncJourneySoon(tenantId, e.id);
       res.json({ permitIssuedAt, storedOn: member ? "membership" : "enrollments" });
     } catch (err) {
       console.error("Failed to save permit date:", err);
@@ -3457,6 +3583,13 @@ export async function registerRoutes(
         roadTest[enrollment.id] = e;
       }
 
+      // STU-2: where each enrollment is.
+      const journeys: Record<number, unknown> = {};
+      for (const enrollment of studentEnrollments) {
+        const j = await syncJourney(tenantId, enrollment.id);
+        if (j) journeys[enrollment.id] = moneyHidden ? journeyWithoutMoney(j) : j;
+      }
+
       // FEE-1: fees, separate from what packages cost.
       const charges = moneyHidden ? [] : await storage.listCharges(tenantId, { enrollmentIds: studentEnrollments.map((e) => e.id) });
       const feesOwedCents = charges.filter((c) => c.status === "OWED").reduce((n, c) => n + c.amountCents, 0);
@@ -3478,6 +3611,7 @@ export async function registerRoutes(
         } : null,
         progress,
         roadTest,
+        journeys,
         permitIssuedAt: membership?.permitIssuedAt ?? studentEnrollments.find((e) => e.permitIssuedAt)?.permitIssuedAt ?? null,
         attendance,
         balance: moneyHidden ? null : { chargedCents, paidCents, owedCents: Math.max(0, chargedCents - paidCents), feesOwedCents },
@@ -3651,7 +3785,8 @@ export async function registerRoutes(
 
       const allEnrollments = await storage.getEnrollments(tenantId, {});
       // Own enrollments, plus a parent's linked students' (never other students').
-      const studentEnrollments = allEnrollments.filter(e => e.status === "active" && ownsEnrollment(access, e));
+      // An approved enrollment (FIX-6) is "confirmed"; it's as bookable as an active one.
+      const studentEnrollments = allEnrollments.filter(e => ["active", "confirmed", "in_progress"].includes(e.status ?? "") && ownsEnrollment(access, e));
 
       const enriched = await Promise.all(studentEnrollments.map(async (e) => {
         const classroom = await storage.getCreditBalance(e.id, "CLASSROOM");
@@ -5382,6 +5517,7 @@ export async function registerRoutes(
         return res.status(status).json({ message: result.error });
       }
       const enrollment = await storage.getEnrollmentById(enrollmentId, tenantId);
+      syncJourneySoon(tenantId, enrollmentId);
       res.json({ ok: true, alreadyApproved: !!result.alreadyActive, enrollment });
     } catch (error) {
       console.error("Failed to approve enrollment:", error);

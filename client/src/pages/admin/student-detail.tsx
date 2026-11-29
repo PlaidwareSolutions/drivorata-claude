@@ -39,6 +39,7 @@ import { EnrollmentEmailActivity, type EnrollmentEmail } from "@/components/admi
 import { IdCard, UserCheck, UserX, Wallet } from "lucide-react";
 import { BtwScheduler } from "@/components/admin/btw-scheduler";
 import { ObjectUploader } from "@/components/ObjectUploader";
+import { JourneyCard, type JourneyView } from "@/components/journey-card";
 import { apiErrorMessage, apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
@@ -77,6 +78,7 @@ interface StudentDetailData {
   licence?: { permitNumber: string | null; permitExpiry: string | null; permitIssuedAt?: string | null; licenseNumber: string | null; licenseExpiry: string | null } | null;
   permitIssuedAt?: string | null;
   roadTest?: Record<number, RoadTestEligibility | null>;
+  journeys?: Record<number, JourneyView>;
   attendance?: { upcoming: number; attended: number; noShow: number; cancelled: number };
   balance?: { chargedCents: number; paidCents: number; owedCents: number; feesOwedCents?: number } | null;
   charges?: StudentChargeRow[];
@@ -358,6 +360,11 @@ export default function StudentDetailPage() {
           <Badge variant="outline" data-testid="badge-guest-student" title="Checked out as a guest; no login yet">Guest (no login)</Badge>
         )}
       </div>
+
+      {tenantId && data.journeys && (
+        <ProfileJourneys tenantId={tenantId} data={data} canOverride={canEditContact}
+          detailKey={["/api/tenants", tenantId, "students", userId, "detail"]} />
+      )}
 
       <Card className="mb-6" data-testid="card-student-contact">
         <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
@@ -840,6 +847,30 @@ function PermitIssuedRow({ tenantId, studentKey, value, canEdit, detailKey }: {
         </>
       )}
     </div>
+  );
+}
+
+/** STU-2: the journey per active enrollment, with step overrides for the office. */
+function ProfileJourneys({ tenantId, data, canOverride, detailKey }: {
+  tenantId: number; data: StudentDetailData; canOverride: boolean; detailKey: unknown[];
+}) {
+  const { toast } = useToast();
+  const override = useMutation({
+    mutationFn: async (v: { enrollmentId: number; step: string; done: boolean | null; note: string }) =>
+      apiRequest("PUT", `/api/tenants/${tenantId}/enrollments/${v.enrollmentId}/journey/${v.step}`, { done: v.done, note: v.note }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: detailKey }); toast({ title: "Step updated" }); },
+    onError: (e) => toast({ title: "Not saved", description: apiErrorMessage(e), variant: "destructive" }),
+  });
+  const rows = data.enrollments.filter((e: any) => data.journeys?.[e.id] && !["cancelled", "refunded"].includes(e.status));
+  if (rows.length === 0) return null;
+  const packageName = (e: any) => data.packages.find((p: any) => p.id === e.packageId)?.name ?? null;
+  return (
+    <>
+      {rows.map((e: any) => (
+        <JourneyCard key={e.id} title="Journey" journey={{ ...data.journeys![e.id], packageName: rows.length > 1 ? packageName(e) : null }}
+          onOverride={canOverride ? (step, done, note) => override.mutate({ enrollmentId: e.id, step, done, note }) : undefined} />
+      ))}
+    </>
   );
 }
 

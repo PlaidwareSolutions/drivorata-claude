@@ -914,3 +914,95 @@ async function addToCart(cartId: string, packageId: number, offeringId?: number,
 | `PAYMENT_PROVIDER_NOT_CONFIGURED` | Hide that provider; refresh `GET /payment-methods` to learn which are enabled (`details.provider` identifies the failing one). |
 | `INVALID_DATA` | Render field-level errors from `details.errors` (Zod issues). Don't retry blindly. |
 | `PACKAGE_INACTIVE` / `PACKAGE_NOT_AVAILABLE` / `INVALID_PACKAGE` | Refetch the catalog and remove the stale package from the UI. |
+
+## 5. Student sign-in and self-booking (SCH-4)
+
+These endpoints are **additions**; nothing above changes. They let a signed-in
+student (or parent) book driving slots the school has published under
+**Open slots** in the admin app. Unpublished availability never appears.
+
+All calls still carry the storefront API key. After sign-in, also send the
+student token in **`X-Student-Token`** (not `Authorization`, which holds the
+API key). Proxy it server-side like the key; don't put the API key in the
+browser.
+
+### 5.1 Sign in with an emailed code
+
+```
+POST /api/public/tenant/:slug/student/login-code   { "email": "ann@example.com" }
+→ 200 { "sent": true, "expiresInMinutes": 15 }
+```
+
+The answer is the same whether or not the email is on an enrollment (or the
+hourly limit of 5 codes is hit), so it can't be used to look people up. A
+6-digit code is emailed when the address is a student's or a parent's email on
+an enrollment. `400 INVALID_EMAIL` for a malformed address.
+
+```
+POST /api/public/tenant/:slug/student/session   { "email": "ann@example.com", "code": "123456" }
+→ 200 { "token": "…", "expiresAt": "2026-12-29T…", "email": "ann@example.com" }
+→ 401 { "code": "INVALID_CODE" }
+```
+
+A code works once, for 15 minutes, with 5 attempts. The token lasts 30 days.
+`POST /student/logout` (with the token) revokes it. Any call below answers
+`401 { "code": "STUDENT_SIGN_IN_REQUIRED" }` when the token is missing,
+expired or revoked: send the student back to sign-in.
+
+### 5.2 Enrollments and hours
+
+```
+GET /api/public/tenant/:slug/student/enrollments
+→ { "email": "…", "enrollments": [ { "id": 812, "status": "confirmed", "studentFirstName": "Ann", "studentLastName": "Lee",
+      "locationId": 3, "packageName": "Teen Complete",
+      "hours": [ { "type": "BTW_PRACTICE", "required": 7, "booked": 1, "attended": 1, "remaining": 5 }, … ] } ] }
+```
+
+A parent's email returns each of their children's enrollments.
+
+### 5.3 Open times
+
+```
+GET /api/public/tenant/:slug/student/slots?enrollmentId=812
+→ { "enrollmentId": 812,
+    "blocked": null,                       // or { "code", "message" }, then "slots" is empty
+    "limits": { "bookAheadDays": 14, "minNoticeHours": 24, "maxFutureBookings": 3, "futureBookings": 1 },
+    "remainingHours": { "BTW_PRACTICE": 5, "BTW_OBSERVATION": 2 },
+    "slots": [ { "id": 5521, "kind": "SLOT", "componentType": "BTW_PRACTICE", "startAt": "…Z", "endAt": "…Z",
+                 "hours": 1, "instructorId": "…", "instructorName": "Sam Ortiz", "locationId": 3, "sessionId": null } ] }
+```
+
+Only slots at the enrollment's location, inside the school's limits, for
+lesson types with hours left (`BTW_PAIR` for teens with practice and
+observation left; `ROAD_TEST` only once road test eligible), and only while
+the instructor, a car and the student are all free. `kind: "PAIR_SEAT"` is the
+free seat in a shared teen lesson another student booked.
+
+`blocked.code` is one of `AWAITING_APPROVAL`, `NOT_ACTIVE`, `FEES_OWED`
+(pay at the office or in the student account), `IN_CLASS_GATE` (classroom
+first) or `MAX_BOOKINGS`. Show `message`.
+
+### 5.4 Book, move, list and cancel
+
+```
+POST /api/public/tenant/:slug/student/slots/:slotId/book   { "enrollmentId": 812 }
+POST /api/public/tenant/:slug/student/slots/:slotId/book   { "enrollmentId": 812, "rescheduleBookingId": 9931 }
+→ 201 { "slotId", "sessionId", "bookingId", "startAt", "endAt", "componentType",
+        "rescheduled": null | { "bookingId": 9931, "fee": null | { …charge } } }
+→ 409 { "code": "SLOT_UNAVAILABLE" | "SLOT_TAKEN" | <blocked code> | <scheduling code>, "message": "…" }
+```
+
+On 409, refetch `/student/slots` and let the student pick again. Booking picks
+the car. Moving a lesson cancels the old one (its hours come back when it's
+outside the school's cancellation window) and charges the school's late-change
+fee when it's inside the late-change window.
+
+```
+GET  /api/public/tenant/:slug/student/lessons
+→ { "lessons": [ { "bookingId", "enrollmentId", "status", "sessionId", "type", "startAt", "endAt", "locationId",
+                   "localTime": "Tue Dec 8, 9:00 AM" } ] }      // newest first
+POST /api/public/tenant/:slug/student/lessons/:bookingId/cancel   { "reason"?: "…" }
+→ 200 { "cancelled": true, "creditRestored": true, "fee": null | { …charge } }
+```
+
+A cancelled lesson that came from a published slot reopens the slot.

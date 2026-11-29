@@ -28,6 +28,8 @@ const KIND_LABELS: Record<string, string> = {
   customer_enrollment_received: "Customer · reservation",
   customer_payment_received: "Customer · confirmation",
   customer_enrollment_approved: "Customer · approved",
+  customer_charge_owed: "Customer · fee owed",
+  customer_journey_step: "Customer · step done",
   owner_paid: "School · PAID",
   owner_cash_due: "School · CASH DUE",
   owner_new: "School · new enrollment",

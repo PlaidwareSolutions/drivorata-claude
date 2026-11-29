@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import { useState, useMemo } from "react";
 import type { Location } from "@shared/schema";
+import { JourneyCard, type JourneyView } from "@/components/journey-card";
 
 interface EnrichedEnrollment {
   id: number;
@@ -203,9 +204,11 @@ export default function StudentBookingsPage() {
           <TabsList>
             <TabsTrigger value="available" data-testid="tab-available-sessions">Available Sessions</TabsTrigger>
             <TabsTrigger value="bookings" data-testid="tab-my-bookings">My Bookings</TabsTrigger>
+            <TabsTrigger value="driving" data-testid="tab-book-driving">Book driving</TabsTrigger>
           </TabsList>
         </div>
 
+        {tenantId && <StudentJourneys tenantId={tenantId} />}
         {tenantId && <FeesOwedBanner tenantId={tenantId} />}
 
         <TabsContent value="available">
@@ -370,6 +373,10 @@ export default function StudentBookingsPage() {
           )}
         </TabsContent>
 
+        <TabsContent value="driving">
+          {tenantId && <DrivingSlots tenantId={tenantId} enrollments={enrollments} bookings={sortedBookings} />}
+        </TabsContent>
+
         <TabsContent value="bookings">
           {bookingsLoading ? (
             <div className="space-y-4">
@@ -463,6 +470,130 @@ export default function StudentBookingsPage() {
 }
 
 /** FEE-1: what the student (or a parent's student) owes, with Pay now. */
+const SLOT_LABELS: Record<string, string> = {
+  BTW_PRACTICE: "Driving lesson", BTW_OBSERVATION: "Observation", BTW_PAIR: "Shared driving lesson", ROAD_TEST: "Road test",
+};
+
+interface OpenSlot {
+  id: number; kind: "SLOT" | "PAIR_SEAT"; componentType: string; startAt: string; endAt: string; hours: number; instructorName: string;
+}
+
+/** SCH-4: book (or move a lesson to) a time the school published. */
+function DrivingSlots({ tenantId, enrollments, bookings }: { tenantId: number; enrollments: EnrichedEnrollment[]; bookings: StudentBooking[] }) {
+  const { toast } = useToast();
+  const [chosen, setChosen] = useState<string>("");
+  const [moving, setMoving] = useState<string>("");
+  const enrollmentId = chosen ? Number(chosen) : enrollments[0]?.id;
+  const key = ["/api/tenants", tenantId, "student", "slots", enrollmentId];
+  const { data, isLoading } = useQuery<{
+    blocked: { code: string; message: string } | null;
+    limits: { bookAheadDays: number; minNoticeHours: number; maxFutureBookings: number; futureBookings: number };
+    remainingHours: Record<string, number>;
+    slots: OpenSlot[];
+  }>({
+    queryKey: key,
+    queryFn: async () => (await fetch(`/api/tenants/${tenantId}/student/slots?enrollmentId=${enrollmentId}`, { credentials: "include" })).json(),
+    enabled: !!enrollmentId,
+  });
+  const movable = bookings.filter((b) => b.enrollmentId === enrollmentId && b.status === "BOOKED" && b.session
+    && b.session.type !== "CLASSROOM" && new Date(b.session.startAt) > new Date());
+  const book = useMutation({
+    mutationFn: async (slotId: number) => (await apiRequest("POST", `/api/tenants/${tenantId}/student/slots/${slotId}/book`, {
+      enrollmentId, ...(moving ? { rescheduleBookingId: Number(moving) } : {}),
+    })).json(),
+    onSuccess: (r: any) => {
+      for (const k of ["slots", "bookings", "enrollments", "journeys", "charges"]) queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "student", k] });
+      setMoving("");
+      toast({ title: r.rescheduled ? "Lesson moved" : "Lesson booked", description: r.rescheduled?.fee ? "A late-change fee applies." : undefined });
+    },
+    onError: (e: Error) => toast({ title: "Not booked", description: e.message, variant: "destructive" }),
+  });
+
+  if (enrollments.length === 0) return <p className="text-sm text-muted-foreground">No enrollments yet.</p>;
+  const groups = new Map<string, OpenSlot[]>();
+  for (const sl of data?.slots ?? []) {
+    const d = new Date(sl.startAt).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+    groups.set(d, [...(groups.get(d) ?? []), sl]);
+  }
+  const hoursLeft = Object.entries(data?.remainingHours ?? {})
+    .filter(([t]) => t in SLOT_LABELS && t !== "BTW_PAIR")
+    .map(([t, h]) => `${SLOT_LABELS[t].toLowerCase()} ${h}h`).join(", ");
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-3 flex-wrap">
+        {enrollments.length > 1 && (
+          <Select value={String(enrollmentId ?? "")} onValueChange={(v) => { setChosen(v); setMoving(""); }}>
+            <SelectTrigger className="w-64" data-testid="select-slot-enrollment"><SelectValue /></SelectTrigger>
+            <SelectContent>{enrollments.map((e) => <SelectItem key={e.id} value={String(e.id)}>{e.package?.name ?? `Enrollment #${e.id}`}</SelectItem>)}</SelectContent>
+          </Select>
+        )}
+        {movable.length > 0 && (
+          <Select value={moving || "none"} onValueChange={(v) => setMoving(v === "none" ? "" : v)}>
+            <SelectTrigger className="w-72" data-testid="select-slot-move"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Book a new lesson</SelectItem>
+              {movable.map((b) => (
+                <SelectItem key={b.id} value={String(b.id)}>Move my {new Date(b.session!.startAt).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} lesson</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      </div>
+      {data && (
+        <p className="text-sm text-muted-foreground">
+          {hoursLeft ? `Hours left: ${hoursLeft}. ` : ""}Book up to {data.limits.bookAheadDays} days ahead, at least {data.limits.minNoticeHours}h before the start, {data.limits.maxFutureBookings} upcoming at a time.
+        </p>
+      )}
+      {isLoading ? <Skeleton className="h-24" /> : data?.blocked ? (
+        <Card><CardContent className="p-4 text-sm" data-testid="text-slots-blocked">{data.blocked.message}</CardContent></Card>
+      ) : groups.size === 0 ? (
+        <Card><CardContent className="p-4 text-sm text-muted-foreground" data-testid="text-no-slots">No open times right now. Check back soon, or call the office.</CardContent></Card>
+      ) : (
+        <div className="space-y-3">
+          {Array.from(groups).map(([d, list]) => (
+            <Card key={d}>
+              <CardHeader className="pb-2"><CardTitle className="text-base">{d}</CardTitle></CardHeader>
+              <CardContent className="grid gap-2 sm:grid-cols-2">
+                {list.map((sl) => (
+                  <div key={sl.id} className="flex items-center gap-2 rounded-md border p-2 text-sm" data-testid={`slot-${sl.id}`}>
+                    <div className="mr-auto">
+                      <div className="font-medium">
+                        {new Date(sl.startAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })} to {new Date(sl.endAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        {SLOT_LABELS[sl.componentType] ?? sl.componentType}{sl.kind === "PAIR_SEAT" ? " (1 seat left)" : ""} with {sl.instructorName}
+                      </div>
+                    </div>
+                    <Button size="sm" disabled={book.isPending} onClick={() => book.mutate(sl.id)} data-testid={`button-book-slot-${sl.id}`}>
+                      {moving ? "Move here" : "Book"}
+                    </Button>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** STU-2: where I am (or each linked student is), and what to do next. */
+function StudentJourneys({ tenantId }: { tenantId: number }) {
+  const { data } = useQuery<{ journeys: JourneyView[] }>({ queryKey: ["/api/tenants", tenantId, "student", "journeys"] });
+  const journeys = data?.journeys ?? [];
+  if (journeys.length === 0) return null;
+  const names = new Set(journeys.map((j) => j.studentName));
+  return (
+    <div className={journeys.length > 1 ? "grid gap-4 md:grid-cols-2" : ""}>
+      {journeys.map((j) => (
+        <JourneyCard key={j.enrollmentId} journey={j}
+          title={names.size > 1 ? j.studentName ?? "Progress" : "Your progress"} />
+      ))}
+    </div>
+  );
+}
+
 function FeesOwedBanner({ tenantId }: { tenantId: number }) {
   const { toast } = useToast();
   const params = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");

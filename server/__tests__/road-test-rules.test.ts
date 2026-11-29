@@ -1,7 +1,10 @@
 // STU-3: the eligibility rules on their own (no database).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { evaluateEligibility, TEXAS_DEFAULTS, toYmd } from "../lib/road-test";
+
+// The module imports storage; a pool that never connects keeps this DB-less.
+process.env.DATABASE_URL ||= "postgres://unused@127.0.0.1:1/none";
+const { evaluateEligibility, TEXAS_DEFAULTS, toYmd } = await import("../lib/road-test");
 
 const hoursDone = [
   { type: "IN_CLASS", requiredHours: 32, attendedHours: 32 },

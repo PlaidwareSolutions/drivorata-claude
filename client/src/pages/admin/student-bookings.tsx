@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import { useState, useMemo } from "react";
 import type { Location } from "@shared/schema";
+import { JourneyCard, type JourneyView } from "@/components/journey-card";
 
 interface EnrichedEnrollment {
   id: number;
@@ -206,6 +207,7 @@ export default function StudentBookingsPage() {
           </TabsList>
         </div>
 
+        {tenantId && <StudentJourneys tenantId={tenantId} />}
         {tenantId && <FeesOwedBanner tenantId={tenantId} />}
 
         <TabsContent value="available">
@@ -463,6 +465,22 @@ export default function StudentBookingsPage() {
 }
 
 /** FEE-1: what the student (or a parent's student) owes, with Pay now. */
+/** STU-2: where I am (or each linked student is), and what to do next. */
+function StudentJourneys({ tenantId }: { tenantId: number }) {
+  const { data } = useQuery<{ journeys: JourneyView[] }>({ queryKey: ["/api/tenants", tenantId, "student", "journeys"] });
+  const journeys = data?.journeys ?? [];
+  if (journeys.length === 0) return null;
+  const names = new Set(journeys.map((j) => j.studentName));
+  return (
+    <div className={journeys.length > 1 ? "grid gap-4 md:grid-cols-2" : ""}>
+      {journeys.map((j) => (
+        <JourneyCard key={j.enrollmentId} journey={j}
+          title={names.size > 1 ? j.studentName ?? "Progress" : "Your progress"} />
+      ))}
+    </div>
+  );
+}
+
 function FeesOwedBanner({ tenantId }: { tenantId: number }) {
   const { toast } = useToast();
   const params = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");

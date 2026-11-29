@@ -97,6 +97,12 @@ export const insertPlatformPlanSchema = createInsertSchema(platformPlans).omit({
 export type InsertPlatformPlan = z.infer<typeof insertPlatformPlanSchema>;
 export type PlatformPlan = typeof platformPlans.$inferSelect;
 
+/** STU-2: a school's rewording of a journey step (or hiding it). */
+export interface JourneyStepText { label?: string; action?: string; hidden?: boolean }
+export type JourneyAudience = "TEEN" | "ADULT";
+export type JourneyConfig = Partial<Record<JourneyAudience, Record<string, JourneyStepText>>>;
+export interface JourneyOverride { done: boolean; note: string; by: string; at: string }
+
 /** STU-3: road test eligibility rules a school can change. */
 export interface RoadTestRules {
   /** Refuse road test bookings for students who aren't eligible. */
@@ -148,6 +154,9 @@ export const tenants = pgTable("tenants", {
   feesBlockBooking: boolean("fees_block_booking").notNull().default(true),
   // STU-3: road test eligibility rules; null = Texas defaults (server/lib/road-test.ts).
   roadTestRules: jsonb("road_test_rules").$type<Partial<RoadTestRules>>(),
+  // STU-2: the school's wording for journey steps, and whether finishing a step emails the student.
+  journeyConfig: jsonb("journey_config").$type<JourneyConfig>(),
+  journeyEmails: boolean("journey_emails").notNull().default(false),
   staleCreditReminderEnabled: boolean("stale_credit_reminder_enabled").default(false),
   staleCreditReminderDays: integer("stale_credit_reminder_days").default(30),
   showPendingInterest: boolean("show_pending_interest").default(false),
@@ -180,6 +189,9 @@ export const insertTenantSchema = createInsertSchema(tenants, {
     enforce: z.boolean(), requireHours: z.boolean(), blockOnOwed: z.boolean(),
     minAge: z.number().int(), permitDaysUnder18: z.number().int(), permitDaysAdult: z.number().int(),
   }).partial().nullable().optional(),
+  journeyConfig: z.record(z.enum(["TEEN", "ADULT"]), z.record(z.string(), z.object({
+    label: z.string().max(80).optional(), action: z.string().max(200).optional(), hidden: z.boolean().optional(),
+  }))).nullable().optional(),
 }).omit({
   id: true,
   createdAt: true,
@@ -599,6 +611,9 @@ export const enrollments = pgTable(
     // STU-3: permit issue date for a student with no account (YYYY-MM-DD);
     // students with an account keep it on their membership.
     permitIssuedAt: varchar("permit_issued_at", { length: 10 }),
+    // STU-2: admin overrides by step key, and the steps last seen complete (for emails).
+    journeyOverrides: jsonb("journey_overrides").$type<Record<string, JourneyOverride>>(),
+    journeyStepsDone: jsonb("journey_steps_done").$type<string[]>(),
     parentName: varchar("parent_name"),
     parentEmail: varchar("parent_email"),
     parentPhone: varchar("parent_phone"),
@@ -646,6 +661,8 @@ export const insertEnrollmentSchema = createInsertSchema(enrollments, {
     earliest: z.string().optional(),
     latest: z.string().optional(),
   }).nullable().optional(),
+  journeyOverrides: z.record(z.string(), z.object({ done: z.boolean(), note: z.string(), by: z.string(), at: z.string() })).nullable().optional(),
+  journeyStepsDone: z.array(z.string()).nullable().optional(),
 }).omit({
   id: true,
   createdAt: true,

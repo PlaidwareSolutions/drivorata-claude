@@ -459,6 +459,10 @@ export interface IStorage {
   updateBooking(id: number, tenantId: number, data: Partial<Booking>): Promise<Booking>;
   getSessionBookings(sessionId: number, tenantId: number): Promise<(Booking & { enrollment?: Enrollment })[]>;
   getCreditBalance(enrollmentId: number, type: string): Promise<number>;
+  pairEligibility(enrollmentId: number, tenantId: number, minutes: number): Promise<{ ok: boolean; code?: PairRefusal; reason?: string }>;
+  createPairSessionAtomic(params: PairCreateParams): Promise<PairResult>;
+  joinPairSessionAtomic(params: { tenantId: number; sessionId: number; enrollmentId: number; actorUserId: string }): Promise<PairResult>;
+  makePairSessionSolo(params: { tenantId: number; sessionId: number; actorUserId: string }): Promise<PairResult>;
   checkSessionConflict(instructorId: string | null, vehicleId: number | null, startAt: Date, endAt: Date, excludeSessionId?: number, tenantId?: number): Promise<boolean>;
 
   getOutstandingComponents(enrollmentId: number, tenantId: number): Promise<{
@@ -3746,6 +3750,15 @@ export class DatabaseStorage implements IStorage {
       let attended = 0;
       for (const b of allBookings) {
         const s = sessionMap.get(b.sessionId);
+        // SCH-3: a pair booking counts its driving and observing minutes
+        // toward the matching components.
+        if (b.practiceMinutes != null || b.observationMinutes != null) {
+          const mins = type === "BTW_PRACTICE" ? b.practiceMinutes ?? 0 : type === "BTW_OBSERVATION" ? b.observationMinutes ?? 0 : 0;
+          if (mins <= 0) continue;
+          if (b.status === "BOOKED") booked += mins / 60;
+          if (b.status === "ATTENDED") attended += mins / 60;
+          continue;
+        }
         const ct = inferComponentType(b, s);
         if (ct !== type) continue;
         const hrs = b.creditAmount && b.creditAmount > 0
@@ -3879,6 +3892,213 @@ export class DatabaseStorage implements IStorage {
     });
   }
 
+  // ===== SCH-3: paired teen sessions =====
+
+  /**
+   * Can this enrollment take a seat in a pair session of `minutes`? Teen (or
+   * all-ages) packages with both practice and observation, enough of each
+   * left for its half, and enough drive credit for the whole lesson.
+   */
+  async pairEligibility(enrollmentId: number, tenantId: number, minutes: number): Promise<{ ok: boolean; code?: PairRefusal; reason?: string }> {
+    const enr = await this.getEnrollmentById(enrollmentId, tenantId);
+    if (!enr) return { ok: false, code: "NOT_FOUND", reason: "Enrollment not found." };
+    if (enr.status === "awaiting_approval") {
+      return { ok: false, code: "AWAITING_APPROVAL", reason: "This enrollment is waiting for the school's approval." };
+    }
+    if (!["confirmed", "active", "in_progress"].includes(enr.status)) {
+      return { ok: false, code: "NOT_ACTIVE", reason: "Only confirmed enrollments can be scheduled." };
+    }
+    const pkg = enr.packageId ? await this.getPackage(enr.packageId) : undefined;
+    if (!pkg || pkg.tenantId !== tenantId) return { ok: false, code: "NOT_ELIGIBLE", reason: "This enrollment has no package." };
+    if (pkg.audience === "ADULTS") {
+      return { ok: false, code: "NOT_ELIGIBLE", reason: "Pair lessons are for teen packages." };
+    }
+    const outstanding = await this.getOutstandingComponents(enrollmentId, tenantId);
+    if (outstanding.inClassGate) {
+      return { ok: false, code: "IN_CLASS_GATE", reason: "The student must finish classroom hours first." };
+    }
+    const practice = outstanding.components.find((c) => c.type === "BTW_PRACTICE");
+    const observation = outstanding.components.find((c) => c.type === "BTW_OBSERVATION");
+    if (!practice || !observation) {
+      return { ok: false, code: "NOT_ELIGIBLE", reason: "Pair lessons need a package with both driving practice and observation." };
+    }
+    const half = pairSplit(minutes);
+    if (practice.remainingHours * 60 < half.practiceMinutes || observation.remainingHours * 60 < half.observationMinutes) {
+      return {
+        ok: false,
+        code: "NOT_ENOUGH_HOURS",
+        reason: `Needs ${half.practiceMinutes / 60}h practice and ${half.observationMinutes / 60}h observation; has ${practice.remainingHours}h and ${observation.remainingHours}h left.`,
+      };
+    }
+    const hours = Math.max(1, Math.ceil(minutes / 60));
+    const drive = await this.getCreditBalance(enrollmentId, "DRIVE");
+    if (drive < hours) return { ok: false, code: "NOT_ENOUGH_HOURS", reason: `Needs ${hours}h of drive credit; ${drive}h left.` };
+    return { ok: true };
+  }
+
+  async createPairSessionAtomic(params: PairCreateParams): Promise<PairResult> {
+    const minutes = Math.round((params.endAt.getTime() - params.startAt.getTime()) / 60000);
+    const eligible = await this.pairEligibility(params.enrollmentId, params.tenantId, minutes);
+    if (!eligible.ok) return { ok: false, code: eligible.code, reason: eligible.reason };
+    if (params.vehicleId) {
+      const vehicle = await this.getVehicle(params.vehicleId, params.tenantId);
+      if (!vehicle) return { ok: false, code: "UNAVAILABLE", reason: "Vehicle not found." };
+      if (vehicle.status !== "ACTIVE") return { ok: false, code: "UNAVAILABLE", reason: `Vehicle ${vehicle.name} is ${vehicle.status.toLowerCase()}.` };
+    }
+    if (await this.checkSessionConflict(params.instructorId, params.vehicleId, params.startAt, params.endAt, undefined, params.tenantId)) {
+      return { ok: false, code: "UNAVAILABLE", reason: "Instructor or vehicle is not available at this time." };
+    }
+    const availability = await this.getInstructorAvailability(params.tenantId, params.instructorId);
+    if (availability.length > 0) {
+      const tzFor = await this.getTimeZoneResolver(params.tenantId);
+      if (!isWithinAvailability(availability, params.startAt, params.endAt, tzFor)) {
+        return { ok: false, code: "UNAVAILABLE", reason: "Requested time is outside the instructor's availability windows." };
+      }
+    }
+    if (await this.studentHasLessonAt(params.tenantId, params.enrollmentId, params.startAt, params.endAt)) {
+      return { ok: false, code: "STUDENT_BUSY", reason: "The student already has a lesson then." };
+    }
+
+    return await db.transaction(async (tx) => {
+      const [session] = await tx.insert(scheduleSessions).values({
+        tenantId: params.tenantId,
+        instructorId: params.instructorId,
+        locationId: params.locationId,
+        vehicleId: params.vehicleId,
+        type: "BTW_PAIR",
+        startAt: params.startAt,
+        endAt: params.endAt,
+        capacity: 2,
+        status: "SCHEDULED",
+        notes: params.notes || null,
+      }).returning();
+      const booking = await this.insertPairBooking(tx, params.tenantId, session, params.enrollmentId, minutes, params.actorUserId);
+      return { ok: true, session, booking };
+    });
+  }
+
+  async joinPairSessionAtomic(params: { tenantId: number; sessionId: number; enrollmentId: number; actorUserId: string }): Promise<PairResult> {
+    const session = await this.getScheduleSession(params.sessionId, params.tenantId);
+    if (!session) return { ok: false, code: "NOT_FOUND", reason: "Session not found." };
+    if (session.type !== "BTW_PAIR") return { ok: false, code: "NOT_PAIR", reason: "That lesson isn't a pair lesson." };
+    if (session.status !== "SCHEDULED") return { ok: false, code: "NOT_PAIR", reason: "That lesson isn't open." };
+    const minutes = Math.round((new Date(session.endAt).getTime() - new Date(session.startAt).getTime()) / 60000);
+    const eligible = await this.pairEligibility(params.enrollmentId, params.tenantId, minutes);
+    if (!eligible.ok) return { ok: false, code: eligible.code, reason: eligible.reason };
+    const enr = await this.getEnrollmentById(params.enrollmentId, params.tenantId);
+    if (enr?.locationId && session.locationId && enr.locationId !== session.locationId) {
+      return { ok: false, code: "NOT_ELIGIBLE", reason: "The student is enrolled at another location." };
+    }
+    if (await this.studentHasLessonAt(params.tenantId, params.enrollmentId, new Date(session.startAt), new Date(session.endAt), session.id)) {
+      return { ok: false, code: "STUDENT_BUSY", reason: "The student already has a lesson then." };
+    }
+
+    return await db.transaction(async (tx) => {
+      const [locked] = await tx.select().from(scheduleSessions)
+        .where(and(eq(scheduleSessions.id, session.id), eq(scheduleSessions.tenantId, params.tenantId))).for("update");
+      const active = await tx.select().from(bookings)
+        .where(and(eq(bookings.sessionId, session.id), eq(bookings.status, "BOOKED")));
+      if (active.some((b) => b.enrollmentId === params.enrollmentId)) {
+        return { ok: false, code: "ALREADY_BOOKED" as const, reason: "The student is already in this lesson." };
+      }
+      if (active.length >= (locked.capacity ?? 2)) return { ok: false, code: "FULL" as const, reason: "Both seats are taken." };
+      const booking = await this.insertPairBooking(tx, params.tenantId, locked, params.enrollmentId, minutes, params.actorUserId);
+      return { ok: true, session: locked, booking };
+    });
+  }
+
+  /** One student left: turn the pair into a solo lesson; they drive the whole time. */
+  async makePairSessionSolo(params: { tenantId: number; sessionId: number; actorUserId: string }): Promise<PairResult> {
+    return await db.transaction(async (tx) => {
+      const [session] = await tx.select().from(scheduleSessions)
+        .where(and(eq(scheduleSessions.id, params.sessionId), eq(scheduleSessions.tenantId, params.tenantId))).for("update");
+      if (!session) return { ok: false, code: "NOT_FOUND" as const, reason: "Session not found." };
+      if (session.type !== "BTW_PAIR") return { ok: false, code: "NOT_PAIR" as const, reason: "That lesson isn't a pair lesson." };
+      const active = await tx.select().from(bookings)
+        .where(and(eq(bookings.sessionId, session.id), eq(bookings.status, "BOOKED")));
+      if (active.length !== 1) {
+        return { ok: false, code: "FULL" as const, reason: "A pair lesson can become solo only with one student booked." };
+      }
+      const b = active[0];
+      const minutes = Math.round((new Date(session.endAt).getTime() - new Date(session.startAt).getTime()) / 60000);
+      const outstanding = await this.getOutstandingComponents(b.enrollmentId, params.tenantId);
+      const practice = outstanding.components.find((c) => c.type === "BTW_PRACTICE");
+      // Their current practice share is already counted as booked.
+      const freePractice = (practice?.remainingHours ?? 0) * 60 + (b.practiceMinutes ?? 0);
+      if (freePractice < minutes) {
+        return { ok: false, code: "NOT_ENOUGH_HOURS" as const, reason: `Driving the whole ${minutes / 60}h needs that much practice left; has ${freePractice / 60}h.` };
+      }
+      const [updatedSession] = await tx.update(scheduleSessions)
+        .set({ type: "BTW_PRACTICE", componentType: "BTW_PRACTICE", capacity: 1, enrollmentId: b.enrollmentId })
+        .where(eq(scheduleSessions.id, session.id)).returning();
+      const [booking] = await tx.update(bookings)
+        .set({ componentType: "BTW_PRACTICE", practiceMinutes: null, observationMinutes: null })
+        .where(eq(bookings.id, b.id)).returning();
+      await tx.insert(sessionActivityLog).values({
+        tenantId: params.tenantId,
+        sessionId: session.id,
+        action: "pair_made_solo",
+        actorUserId: params.actorUserId,
+        message: `Pair lesson turned into a solo lesson for enrollment #${b.enrollmentId}.`,
+        payload: { enrollmentId: b.enrollmentId },
+      });
+      return { ok: true, session: updatedSession, booking };
+    });
+  }
+
+  private async studentHasLessonAt(tenantId: number, enrollmentId: number, startAt: Date, endAt: Date, excludeSessionId?: number): Promise<boolean> {
+    const rows = await db.select({ id: scheduleSessions.id }).from(bookings)
+      .innerJoin(scheduleSessions, eq(bookings.sessionId, scheduleSessions.id))
+      .where(and(
+        eq(bookings.tenantId, tenantId),
+        eq(bookings.enrollmentId, enrollmentId),
+        eq(bookings.status, "BOOKED"),
+        sql`${scheduleSessions.status} != 'CANCELLED'`,
+        lt(scheduleSessions.startAt, endAt),
+        sql`${scheduleSessions.endAt} > ${startAt}`,
+        excludeSessionId ? ne(scheduleSessions.id, excludeSessionId) : sql`true`,
+      )).limit(1);
+    return rows.length > 0;
+  }
+
+  private async insertPairBooking(tx: any, tenantId: number, session: ScheduleSession, enrollmentId: number, minutes: number, actorUserId: string): Promise<Booking> {
+    const [enr] = await tx.select().from(enrollments)
+      .where(and(eq(enrollments.id, enrollmentId), eq(enrollments.tenantId, tenantId)));
+    const split = pairSplit(minutes);
+    const hours = Math.max(1, Math.ceil(minutes / 60));
+    const [booking] = await tx.insert(bookings).values({
+      tenantId,
+      enrollmentId,
+      sessionId: session.id,
+      userId: enr?.userId || null,
+      status: "BOOKED",
+      creditType: "DRIVE",
+      componentType: "BTW_PRACTICE",
+      creditAmount: hours,
+      practiceMinutes: split.practiceMinutes,
+      observationMinutes: split.observationMinutes,
+    }).returning();
+    await tx.update(scheduleSessions).set({ bookedCount: sql`${scheduleSessions.bookedCount} + 1` }).where(eq(scheduleSessions.id, session.id));
+    await tx.insert(creditLedger).values({
+      tenantId,
+      enrollmentId,
+      type: "DRIVE",
+      delta: -hours,
+      reason: "SESSION_CONSUME",
+      refId: `pair-booking-${booking.id}`,
+      note: `Pair lesson: ${split.practiceMinutes} min driving, ${split.observationMinutes} min observing`,
+    } as InsertCreditLedger);
+    await tx.insert(sessionActivityLog).values({
+      tenantId,
+      sessionId: session.id,
+      action: "pair_booked",
+      actorUserId,
+      message: `Enrollment #${enrollmentId} booked into pair lesson (${hours}h).`,
+      payload: { enrollmentId, ...split, hours },
+    });
+    return booking;
+  }
+
   async cancelAndRescheduleSession(params: {
     tenantId: number;
     sessionId: number;
@@ -3904,6 +4124,11 @@ export class DatabaseStorage implements IStorage {
 
       const instructorId = params.newInstructorId || original.instructorId;
       if (!instructorId) return { ok: false, reason: "Instructor required" };
+      // SCH-3: a pair lesson's split is fixed by its length; move it, don't resize it.
+      if (original.type === "BTW_PAIR"
+        && params.newEndAt.getTime() - params.newStartAt.getTime() !== new Date(original.endAt).getTime() - new Date(original.startAt).getTime()) {
+        return { ok: false, reason: "Pair lessons keep their length. Move it, or make it solo first." };
+      }
 
       const conflictRows = await tx.select().from(scheduleSessions).where(and(
         eq(scheduleSessions.tenantId, params.tenantId),
@@ -5144,3 +5369,45 @@ export class DatabaseStorage implements IStorage {
 }
 
 export const storage = new DatabaseStorage();
+
+
+// ===== SCH-3 helpers =====
+
+export type PairRefusal =
+  | "NOT_FOUND"
+  | "AWAITING_APPROVAL"
+  | "NOT_ACTIVE"
+  | "NOT_ELIGIBLE"
+  | "IN_CLASS_GATE"
+  | "NOT_ENOUGH_HOURS"
+  | "UNAVAILABLE"
+  | "STUDENT_BUSY"
+  | "NOT_PAIR"
+  | "FULL"
+  | "ALREADY_BOOKED";
+
+export interface PairCreateParams {
+  tenantId: number;
+  enrollmentId: number;
+  instructorId: string;
+  locationId: number | null;
+  vehicleId: number | null;
+  startAt: Date;
+  endAt: Date;
+  notes?: string | null;
+  actorUserId: string;
+}
+
+export interface PairResult {
+  ok: boolean;
+  code?: PairRefusal;
+  reason?: string;
+  session?: ScheduleSession;
+  booking?: Booking;
+}
+
+/** Default split (Q1 open with the client): drive half, observe half. */
+export function pairSplit(minutes: number): { practiceMinutes: number; observationMinutes: number } {
+  const practiceMinutes = Math.ceil(minutes / 2);
+  return { practiceMinutes, observationMinutes: minutes - practiceMinutes };
+}

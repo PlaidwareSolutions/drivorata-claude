@@ -9,7 +9,7 @@ import { storage } from "../storage";
 import { expandAvailabilityWindows, type TimeWindow, type TimeZoneResolver } from "../lib/availability";
 import type { InstructorCandidate, VehicleCandidate } from "../lib/slot-suggestions";
 
-export type DrivingComponent = "BTW_PRACTICE" | "BTW_OBSERVATION" | "ROAD_TEST";
+export type DrivingComponent = "BTW_PRACTICE" | "BTW_OBSERVATION" | "ROAD_TEST" | "BTW_PAIR";
 
 export interface DrivingInstructor extends InstructorCandidate {
   timeOff: TimeWindow[];
@@ -118,7 +118,10 @@ export type DropProblemCode =
   | "NOT_ENOUGH_HOURS"
   | "AWAITING_APPROVAL"
   | "IN_CLASS_GATE"
-  | "IN_THE_PAST";
+  | "IN_THE_PAST"
+  | "NOT_ELIGIBLE"
+  | "NOT_PAIR"
+  | "FULL";
 
 export interface DropCheck {
   ok: boolean;
@@ -194,7 +197,14 @@ export async function checkDrivingDrop(params: {
     }
     const busy = await studentBusy(params.tenantId, params.enrollmentId, res.sessions);
     if (overlaps(busy, startAt, endAt)) problems.push({ code: "STUDENT_BUSY", message: "The student already has a lesson then." });
-    if (!params.sessionId) {
+    if (!params.sessionId && params.componentType === "BTW_PAIR") {
+      // SCH-3: a new pair lesson; this teen takes the first seat.
+      const minutes = Math.round((endAt.getTime() - startAt.getTime()) / 60000);
+      const e = await storage.pairEligibility(params.enrollmentId, params.tenantId, minutes);
+      if (!e.ok && e.code !== "AWAITING_APPROVAL") {
+        problems.push({ code: e.code === "NOT_ENOUGH_HOURS" || e.code === "IN_CLASS_GATE" ? e.code : "NOT_ELIGIBLE", message: e.reason ?? "Can't join a pair lesson." });
+      }
+    } else if (!params.sessionId) {
       const outstanding = await storage.getOutstandingComponents(params.enrollmentId, params.tenantId);
       if (outstanding.inClassGate) {
         problems.push({ code: "IN_CLASS_GATE", message: "The student must finish classroom hours first." });
@@ -237,4 +247,43 @@ export async function checkDrivingDrop(params: {
     freeVehicleIds: free.map((v) => v.id),
     hours,
   };
+}
+
+
+/** SCH-3: can this student take the free seat in a pair lesson? */
+export async function checkPairJoin(params: { tenantId: number; sessionId: number; enrollmentId: number }): Promise<DropCheck> {
+  const problems: DropCheck["problems"] = [];
+  const session = await storage.getScheduleSession(params.sessionId, params.tenantId);
+  const done = (vehicleId: number | null = null): DropCheck => ({
+    ok: problems.length === 0, problems, vehicleId, vehicleName: null, freeVehicleIds: [],
+    hours: session ? Math.max(1, Math.ceil((new Date(session.endAt).getTime() - new Date(session.startAt).getTime()) / 3600000)) : 0,
+  });
+  if (!session || session.type !== "BTW_PAIR" || session.status !== "SCHEDULED") {
+    problems.push({ code: "NOT_PAIR", message: "Drop onto an open pair lesson, or onto an empty slot." });
+    return done();
+  }
+  const booked = await storage.getBookings(params.tenantId, { sessionId: session.id, status: "BOOKED" });
+  if (booked.some((b) => b.enrollmentId === params.enrollmentId)) {
+    problems.push({ code: "STUDENT_BUSY", message: "The student is already in this lesson." });
+  } else if (booked.length >= (session.capacity ?? 2)) {
+    problems.push({ code: "FULL", message: "Both seats are taken." });
+  }
+  if (new Date(session.startAt) < new Date()) problems.push({ code: "IN_THE_PAST", message: "That lesson has already started." });
+  const minutes = Math.round((new Date(session.endAt).getTime() - new Date(session.startAt).getTime()) / 60000);
+  const e = await storage.pairEligibility(params.enrollmentId, params.tenantId, minutes);
+  if (!e.ok) {
+    const code: DropProblemCode = e.code === "NOT_ENOUGH_HOURS" || e.code === "IN_CLASS_GATE" || e.code === "AWAITING_APPROVAL" ? e.code : "NOT_ELIGIBLE";
+    problems.push({ code, message: e.reason ?? "Can't join a pair lesson." });
+  }
+  const enrollment = await storage.getEnrollmentById(params.enrollmentId, params.tenantId);
+  if (enrollment?.locationId && session.locationId && enrollment.locationId !== session.locationId) {
+    problems.push({ code: "NOT_ELIGIBLE", message: "The student is enrolled at another location." });
+  }
+  const others = (await storage.getScheduleSessions(params.tenantId, { from: new Date(new Date(session.startAt).getTime() - 86400000), to: new Date(session.endAt) }))
+    .filter((x) => x.status !== "CANCELLED" && x.id !== session.id);
+  const busy = await studentBusy(params.tenantId, params.enrollmentId, others);
+  if (busy.some((b) => b.startAt < new Date(session.endAt) && b.endAt > new Date(session.startAt))) {
+    problems.push({ code: "STUDENT_BUSY", message: "The student already has a lesson then." });
+  }
+  return done(session.vehicleId);
 }

@@ -428,7 +428,43 @@ function GeneralTab({ tenantId }: { tenantId: number }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      {tenant && <PairLessonCard tenantId={tenantId} minutes={tenant.pairLessonMinutes ?? 120} />}
     </div>
+  );
+}
+
+/** SCH-3: how long a paired teen lesson runs (half driving, half observing). */
+function PairLessonCard({ tenantId, minutes }: { tenantId: number; minutes: number }) {
+  const { toast } = useToast();
+  const [value, setValue] = useState(String(minutes));
+  useEffect(() => setValue(String(minutes)), [minutes]);
+  const save = useMutation({
+    mutationFn: async () => apiRequest("PATCH", `/api/tenants/${tenantId}`, { pairLessonMinutes: Number(value) }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId] });
+      toast({ title: "Pair lesson length saved" });
+    },
+    onError: (e: any) => toast({ title: "Not saved", description: e?.message, variant: "destructive" }),
+  });
+  return (
+    <Card className="mt-4">
+      <CardHeader>
+        <CardTitle className="text-lg">Pair lessons</CardTitle>
+        <CardDescription>
+          Two teen students share one car. Each drives for half the lesson and observes for the other half.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex items-end gap-3">
+        <div className="space-y-1">
+          <Label htmlFor="pair-minutes">Lesson length (minutes)</Label>
+          <Input id="pair-minutes" type="number" min={30} max={480} step={15} value={value}
+            onChange={(e) => setValue(e.target.value)} className="w-32" data-testid="input-pair-lesson-minutes" />
+        </div>
+        <Button onClick={() => save.mutate()} disabled={save.isPending || Number(value) === minutes} data-testid="button-save-pair-minutes">
+          Save
+        </Button>
+      </CardContent>
+    </Card>
   );
 }
 

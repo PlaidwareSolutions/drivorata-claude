@@ -1,7 +1,8 @@
 import { storage } from "../storage";
 import { db, pool } from "../db";
-import type { Enrollment, Payment } from "@shared/schema";
-import { sendPaymentReceived, fireAndForget } from "../enrollment-emails";
+import { and, eq } from "drizzle-orm";
+import { enrollments, type Enrollment, type Payment } from "@shared/schema";
+import { sendPaymentReceived, sendEnrollmentApproved, fireAndForget } from "../enrollment-emails";
 import { sendAdminEnrollmentNotification } from "../admin-enrollment-notifications";
 
 // Hash a string into a 32-bit signed int for use with Postgres advisory locks.
@@ -135,7 +136,7 @@ export async function activateCart(paymentId: number, opts: ActivationOptions = 
   // creating duplicates because grant/role checks short-circuit.
   const ids: number[] = [];
   for (const enrollment of cartEnrollments) {
-    if (enrollment.status === "confirmed" || enrollment.status === "active") {
+    if (isActivated(enrollment.status)) {
       ids.push(enrollment.id);
       continue;
     }
@@ -222,7 +223,7 @@ async function activateWithEnrollment(
   amountPaidCents: number,
   opts: ActivationOptions = {},
 ): Promise<ActivationResult> {
-  if (enrollment.status === "confirmed" || enrollment.status === "active") {
+  if (isActivated(enrollment.status)) {
     return { ok: true, alreadyActive: true, enrollmentId: enrollment.id };
   }
 
@@ -245,8 +246,12 @@ async function activateWithEnrollment(
   await ensureParentRole(enrollment);
   await grantCreditsIfNeeded(enrollment, `payment-${payment.id}`);
 
+  // FIX-6: a school that approves each new student holds the paid
+  // enrollment in awaiting_approval (credits granted, booking blocked).
+  // Cash is confirmed by the office in person, so it needs no second step.
+  const needsApproval = payment.provider !== "CASH" && await approvalRequired(enrollment.tenantId);
   await storage.updateEnrollment(enrollment.id, enrollment.tenantId, {
-    status: "confirmed",
+    status: needsApproval ? "awaiting_approval" : "confirmed",
     userId: user.id,
     activatedAt: new Date(),
     amountPaid: amountPaidCents,
@@ -280,6 +285,61 @@ async function activateWithEnrollment(
   } catch {}
 
   return { ok: true, enrollmentId: enrollment.id };
+}
+
+/** Paid and set up: confirmed, active, or (FIX-6) waiting for approval. */
+export function isActivated(status: string): boolean {
+  return status === "confirmed" || status === "active" || status === "awaiting_approval";
+}
+
+async function approvalRequired(tenantId: number): Promise<boolean> {
+  const tenant = await storage.getTenant(tenantId);
+  return !!tenant?.requireEnrollmentApproval;
+}
+
+/**
+ * FIX-6: the office approves a paid enrollment. It moves to confirmed and the
+ * "you're approved" email goes out once, even if two admins click together.
+ */
+export async function approveEnrollment(
+  enrollmentId: number,
+  tenantId: number,
+  actorUserId: string,
+  opts: { notifyCustomer?: boolean } = {},
+): Promise<ActivationResult> {
+  const enrollment = await storage.getEnrollmentById(enrollmentId, tenantId);
+  if (!enrollment) return { ok: false, enrollmentId, error: "Enrollment not found" };
+  if (enrollment.status !== "awaiting_approval") {
+    if (enrollment.approvedAt) return { ok: true, alreadyActive: true, enrollmentId };
+    return { ok: false, enrollmentId, error: `Only enrollments awaiting approval can be approved (status: ${enrollment.status})` };
+  }
+  const [approved] = await db.update(enrollments)
+    .set({ status: "confirmed", approvedAt: new Date(), approvedByUserId: actorUserId, updatedAt: new Date() })
+    .where(and(
+      eq(enrollments.id, enrollmentId),
+      eq(enrollments.tenantId, tenantId),
+      eq(enrollments.status, "awaiting_approval"),
+    ))
+    .returning();
+  if (!approved) return { ok: true, alreadyActive: true, enrollmentId };
+
+  if (opts.notifyCustomer !== false) {
+    fireAndForget(
+      () => sendEnrollmentApproved(enrollmentId, tenantId),
+      `enrollment_approved enrollment#${enrollmentId}`,
+    );
+  }
+  try {
+    await storage.createAuditEvent({
+      tenantId,
+      actorUserId,
+      action: "ENROLLMENT_APPROVED",
+      targetType: "ENROLLMENT",
+      targetId: enrollmentId,
+      details: {},
+    });
+  } catch {}
+  return { ok: true, enrollmentId };
 }
 
 async function ensureStudentRole(tenantId: number, userId: string) {

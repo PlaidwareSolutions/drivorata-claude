@@ -1422,7 +1422,7 @@ export class DatabaseStorage implements IStorage {
       .from(enrollments)
       .where(and(eq(enrollments.tenantId, tenantId), eq(enrollments.offeringId, id)));
     const active = enrolleeRows.filter((e) =>
-      ["confirmed", "active", "in_progress", "completed", "pending"].includes(e.status as string),
+      ["confirmed", "active", "in_progress", "completed", "pending", "awaiting_approval"].includes(e.status as string),
     );
     return {
       bookedSessionCount,
@@ -3688,6 +3688,9 @@ export class DatabaseStorage implements IStorage {
     notes?: string | null;
     actorUserId: string;
   }): Promise<{ ok: boolean; reason?: string; session?: ScheduleSession; booking?: Booking; gate?: boolean }> {
+    const AWAITING = "This enrollment is waiting for the school's approval. Approve it before scheduling lessons.";
+    const current = await this.getEnrollmentById(params.enrollmentId, params.tenantId);
+    if (current?.status === "awaiting_approval") return { ok: false, reason: AWAITING };
     const outstanding = await this.getOutstandingComponents(params.enrollmentId, params.tenantId);
     if (outstanding.inClassGate) {
       return {
@@ -3726,6 +3729,8 @@ export class DatabaseStorage implements IStorage {
       const [enr] = await tx.select().from(enrollments)
         .where(and(eq(enrollments.id, params.enrollmentId), eq(enrollments.tenantId, params.tenantId)));
       if (!enr) return { ok: false, reason: "Enrollment not found" };
+      // FIX-6: no lessons until the office approves the enrollment.
+      if (enr.status === "awaiting_approval") return { ok: false, reason: AWAITING };
 
       const [session] = await tx.insert(scheduleSessions).values({
         tenantId: params.tenantId,

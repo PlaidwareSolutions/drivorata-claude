@@ -88,7 +88,7 @@ import { authnetMode, testAuthnetConnection } from "./payments/authorizenet-adap
 import { handleAuthnetWebhook, redirectAuthnetReturn, renderAuthnetPayPage } from "./payments/authorizenet-checkout";
 import { RefundError, refundEnrollment } from "./payments/refund";
 import { handleInboundEmailWebhook } from "./inbound-email-webhook";
-import { activateEnrollment, activateCart, confirmEnrollmentManually } from "./payments/activation-service";
+import { activateEnrollment, activateCart, confirmEnrollmentManually, approveEnrollment } from "./payments/activation-service";
 import { sendEnrollmentReceived, sendEnrollmentReceivedForCart, sendPaymentReceived, fireAndForget, TEMPLATE_DEFS, type EnrollmentEmailKey } from "./enrollment-emails";
 import { classDateLines, loadEnrollmentContext } from "./enrollment-context";
 import { sendAdminEnrollmentNotification, sendCheckoutOwnerNotification } from "./admin-enrollment-notifications";
@@ -161,6 +161,9 @@ function sendCartCheckoutError(
 ): Response {
   return res.status(400).json(cartCheckoutErrorBody(code, message, details));
 }
+
+// FIX-6
+const AWAITING_APPROVAL_MESSAGE = "This enrollment is waiting for the school's approval. Lessons can be booked once it's approved.";
 
 function requireRole(...roles: string[]) {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -2425,6 +2428,9 @@ export async function registerRoutes(
       if (session.status !== "SCHEDULED") return res.status(400).json({ message: "Session is not available for booking" });
       if (session.bookedCount >= session.capacity) return res.status(400).json({ message: "Session is full" });
       const bookableStatuses = ["confirmed", "active", "in_progress"];
+      if (enrollment.status === "awaiting_approval") {
+        return res.status(400).json({ message: AWAITING_APPROVAL_MESSAGE, code: "AWAITING_APPROVAL" });
+      }
       if (!bookableStatuses.includes(enrollment.status)) {
         return res.status(400).json({ message: "Enrollment must be confirmed before booking sessions" });
       }
@@ -4228,7 +4234,7 @@ export async function registerRoutes(
   });
 
   const updateEnrollmentSchema = z.object({
-    status: z.enum(["pending", "pending_payment", "confirmed", "active", "in_progress", "completed", "cancelled", "expired", "refunded"]).optional(),
+    status: z.enum(["pending", "pending_payment", "confirmed", "active", "in_progress", "completed", "cancelled", "expired", "refunded", "awaiting_approval"]).optional(),
     notes: z.string().optional(),
     locationId: z.number().nullable().optional(),
     classroomHoursCompleted: z.number().optional(),
@@ -4472,7 +4478,10 @@ export async function registerRoutes(
       if (!actor || !["tenant_admin", "office_manager", "platform_admin"].includes(actor.role)) {
         return res.status(403).json({ message: "Forbidden" });
       }
-      const result = await confirmEnrollmentManually(enrollmentId, tenantId, req.user.claims.sub);
+      const current = await storage.getEnrollmentById(enrollmentId, tenantId);
+      const result = current?.status === "awaiting_approval"
+        ? await approveEnrollment(enrollmentId, tenantId, req.user.claims.sub)
+        : await confirmEnrollmentManually(enrollmentId, tenantId, req.user.claims.sub);
       if (!result.ok) {
         return res.status(400).json({ message: result.error });
       }
@@ -4483,6 +4492,26 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Failed to confirm enrollment:", error);
       res.status(500).json({ message: "Failed to confirm enrollment" });
+    }
+  });
+
+  // FIX-6: approve a paid enrollment that is waiting for the office.
+  app.post("/api/tenants/:tenantId/enrollments/:id/approve", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      const enrollmentId = parseInt(req.params.id);
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN);
+      if (!access) return;
+      const result = await approveEnrollment(enrollmentId, tenantId, access.userId);
+      if (!result.ok) {
+        const status = result.error === "Enrollment not found" ? 404 : 400;
+        return res.status(status).json({ message: result.error });
+      }
+      const enrollment = await storage.getEnrollmentById(enrollmentId, tenantId);
+      res.json({ ok: true, alreadyApproved: !!result.alreadyActive, enrollment });
+    } catch (error) {
+      console.error("Failed to approve enrollment:", error);
+      res.status(500).json({ message: "Failed to approve enrollment" });
     }
   });
 
@@ -4507,6 +4536,9 @@ export async function registerRoutes(
       const enrollment = await storage.getEnrollmentById(enrollmentId, tenantId);
       if (!enrollment) return res.status(404).json({ message: "Enrollment not found" });
       const bookableStatuses = ["confirmed", "active", "in_progress"];
+      if (enrollment.status === "awaiting_approval") {
+        return res.status(400).json({ message: AWAITING_APPROVAL_MESSAGE, code: "AWAITING_APPROVAL" });
+      }
       if (!bookableStatuses.includes(enrollment.status)) {
         return res.status(400).json({ message: "Enrollment must be confirmed before booking sessions" });
       }
@@ -8248,7 +8280,10 @@ export async function registerRoutes(
         return res.status(403).json({ message: "Forbidden" });
       }
       const scope = await scopeFor(req, tenantId);
-      if (!scope) return res.json(await storage.countAttentionEnrollments(tenantId));
+      // FIX-6: paid enrollments waiting for approval need the office too.
+      const awaitingRows = await db.select({ locationId: enrollments.locationId }).from(enrollments)
+        .where(and(eq(enrollments.tenantId, tenantId), eq(enrollments.status, "awaiting_approval")));
+      if (!scope) return res.json({ ...(await storage.countAttentionEnrollments(tenantId)), awaitingApproval: awaitingRows.length });
       // SEC-4 follow-up: a location-scoped office manager's badge counts
       // cover only their locations.
       const locOf = await paymentLocationLookup(tenantId);
@@ -8258,6 +8293,7 @@ export async function registerRoutes(
       res.json({
         pendingCash: filterToScope(scope, cash, locOf).length,
         abandoned: filterToScope(scope, abandonedCarts).length,
+        awaitingApproval: filterToScope(scope, awaitingRows).length,
       });
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch attention counts" });

@@ -689,6 +689,11 @@ processing…"; `cash_due` → "Reserved — pay at the office"; `not_completed`
 "Payment didn't go through — try again or call {locationPhone}". 404 = unknown
 reference.
 
+An enrollment `status` of `awaiting_approval` (new) means the payment landed
+but the school approves each new student first. Show "Paid — the school will
+email you once your enrollment is approved" instead of a booking link. Schools
+that don't turn approval on never produce this status.
+
 ### 3.12 Promotions and promo codes
 
 Schools can set a promotion to take money off at checkout (`PERCENT` or

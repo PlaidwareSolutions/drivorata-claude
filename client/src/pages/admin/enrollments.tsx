@@ -106,6 +106,7 @@ type Location = {
 const statusLabels: Record<string, string> = {
   pending: "Pending",
   pending_payment: "Awaiting Payment",
+  awaiting_approval: "Awaiting Approval",
   confirmed: "Confirmed",
   active: "Confirmed",
   in_progress: "In Progress",
@@ -120,6 +121,7 @@ function getStatusBadgeVariant(status: string): "default" | "secondary" | "destr
   switch (status) {
     case "pending":
     case "pending_payment":
+    case "awaiting_approval":
       return "outline";
     case "confirmed":
     case "active":
@@ -158,7 +160,7 @@ function getInitials(firstName: string, lastName: string): string {
 }
 
 const editEnrollmentSchema = z.object({
-  status: z.enum(["pending", "pending_payment", "confirmed", "active", "in_progress", "completed", "cancelled", "expired", "refunded"]),
+  status: z.enum(["pending", "pending_payment", "awaiting_approval", "confirmed", "active", "in_progress", "completed", "cancelled", "expired", "refunded"]),
   notes: z.string().optional(),
 });
 
@@ -413,7 +415,7 @@ export default function EnrollmentsPage() {
   const [focusedId, setFocusedId] = useState<number | null>(null);
   const search = useSearch();
 
-  type AttentionTab = "confirmed" | "pending_cash" | "unconfirmed_card" | "abandoned";
+  type AttentionTab = "confirmed" | "awaiting_approval" | "pending_cash" | "unconfirmed_card" | "abandoned";
   const [activeTab, setActiveTab] = useState<AttentionTab>("confirmed");
 
   const { data: unconfirmedCard = [] } = useUnconfirmedCardPayments(tenantId);
@@ -736,6 +738,22 @@ export default function EnrollmentsPage() {
     },
   });
 
+  // FIX-6: approve a paid enrollment that waits for the office.
+  const approveMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const res = await apiRequest("POST", `/api/tenants/${tenantId}/enrollments/${id}/approve`);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "enrollments"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "enrollments", "attention-count"] });
+      toast({ title: "Enrollment approved", description: "The student has been emailed their next step." });
+    },
+    onError: (error: any) => {
+      toast({ title: error?.message || "Failed to approve enrollment", variant: "destructive" });
+    },
+  });
+
   const confirmMutation = useMutation({
     mutationFn: async (id: number) => {
       const res = await apiRequest("POST", `/api/tenants/${tenantId}/enrollments/${id}/confirm`);
@@ -879,6 +897,7 @@ export default function EnrollmentsPage() {
 
   const confirmedEnrollments = enrollments.filter(e => !["expired"].includes(e.status));
   const expiredEnrollments = enrollments.filter(e => e.status === "expired");
+  const awaitingApproval = enrollments.filter(e => e.status === "awaiting_approval");
 
   return (
     <div className="p-6">
@@ -897,6 +916,11 @@ export default function EnrollmentsPage() {
           <TabsTrigger value="confirmed" data-testid="tab-confirmed">
             Confirmed ({confirmedEnrollments.length})
           </TabsTrigger>
+          {awaitingApproval.length > 0 && (
+            <TabsTrigger value="awaiting_approval" data-testid="tab-awaiting-approval">
+              Awaiting approval ({awaitingApproval.length})
+            </TabsTrigger>
+          )}
           <TabsTrigger value="pending_cash" data-testid="tab-pending-cash">
             Pending cash ({pendingCash.length})
           </TabsTrigger>
@@ -1171,6 +1195,35 @@ export default function EnrollmentsPage() {
           })()}
         </TabsContent>
 
+        <TabsContent value="awaiting_approval" className="mt-4" data-testid="panel-awaiting-approval">
+          <p className="text-sm text-muted-foreground mb-4">
+            Paid enrollments waiting for the office. Credits are already granted, but the student can't book lessons until you approve. Approving emails the student their next step.
+          </p>
+          <div className="border rounded-md divide-y">
+            {awaitingApproval.map((e) => (
+              <div key={e.id} className="flex items-center gap-4 px-4 py-3 flex-wrap" data-testid={`row-awaiting-approval-${e.id}`}>
+                <div className="flex-1 min-w-[200px]">
+                  <div className="font-medium">{e.firstName} {e.lastName}</div>
+                  <div className="text-sm text-muted-foreground break-all">{[e.email, e.phone].filter(Boolean).join(" · ")}</div>
+                </div>
+                <div className="text-sm min-w-[160px]">
+                  <div>{getPackageName(e.packageId)}</div>
+                  <div className="text-muted-foreground">{getLocationName(e.locationId)}</div>
+                </div>
+                <div className="text-sm text-muted-foreground min-w-[100px]">{formatDate(e.createdAt)}</div>
+                <Button
+                  size="sm"
+                  onClick={() => approveMutation.mutate(e.id)}
+                  disabled={approveMutation.isPending}
+                  data-testid={`button-approve-enrollment-${e.id}`}
+                >
+                  <CheckCircle className="h-4 w-4 mr-1" /> Approve
+                </Button>
+              </div>
+            ))}
+          </div>
+        </TabsContent>
+
         <TabsContent value="unconfirmed_card" className="mt-4">
           {tenantId && <UnconfirmedCardPaymentsPanel tenantId={tenantId} />}
         </TabsContent>
@@ -1437,6 +1490,7 @@ export default function EnrollmentsPage() {
         {[
           { key: "pending", label: "Pending" },
           { key: "pending_payment", label: "Awaiting Payment" },
+          { key: "awaiting_approval", label: "Awaiting Approval" },
           { key: "confirmed", label: "Confirmed" },
           { key: "in_progress", label: "In Progress" },
           { key: "completed", label: "Completed" },
@@ -1792,6 +1846,18 @@ export default function EnrollmentsPage() {
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center justify-end gap-1">
+                            {enrollment.status === "awaiting_approval" && (
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                onClick={() => approveMutation.mutate(enrollment.id)}
+                                disabled={approveMutation.isPending}
+                                data-testid={`button-approve-row-${enrollment.id}`}
+                                title="Approve enrollment"
+                              >
+                                <CheckCircle className="h-4 w-4 text-green-600" />
+                              </Button>
+                            )}
                             {["pending", "pending_payment"].includes(enrollment.status) && (
                               <Button
                                 size="icon"
@@ -1804,7 +1870,7 @@ export default function EnrollmentsPage() {
                                 <CheckCircle className="h-4 w-4" />
                               </Button>
                             )}
-                            {["pending_payment", "confirmed", "active", "in_progress", "completed"].includes(enrollment.status) && (
+                            {["pending_payment", "awaiting_approval", "confirmed", "active", "in_progress", "completed"].includes(enrollment.status) && (
                               <Button
                                 size="icon"
                                 variant="ghost"
@@ -1899,6 +1965,7 @@ export default function EnrollmentsPage() {
                       <SelectContent>
                         <SelectItem value="pending">Pending</SelectItem>
                         <SelectItem value="pending_payment">Awaiting Payment</SelectItem>
+                        <SelectItem value="awaiting_approval">Awaiting Approval</SelectItem>
                         <SelectItem value="confirmed">Confirmed</SelectItem>
                         <SelectItem value="in_progress">In Progress</SelectItem>
                         <SelectItem value="completed">Completed</SelectItem>

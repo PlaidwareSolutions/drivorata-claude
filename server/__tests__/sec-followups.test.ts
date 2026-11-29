@@ -58,9 +58,9 @@ test("badge counts follow the office manager's location scope", async () => {
     (await fetch(`${baseUrl}/api/tenants/${s.tenantId}${path}`, { headers: s.as(who) })).json();
 
   const adminAttention = await get("admin", "/enrollments/attention-count");
-  assert.deepEqual(adminAttention, { pendingCash: 2, abandoned: 2 });
+  assert.deepEqual(adminAttention, { pendingCash: 2, abandoned: 2, awaitingApproval: 0 });
   const scopedAttention = await get("officeLoc1", "/enrollments/attention-count");
-  assert.deepEqual(scopedAttention, { pendingCash: 1, abandoned: 1 });
+  assert.deepEqual(scopedAttention, { pendingCash: 1, abandoned: 1, awaitingApproval: 0 });
 
   assert.equal((await get("admin", "/payments/stale-count")).count, 2);
   assert.equal((await get("officeLoc1", "/payments/stale-count")).count, 1);

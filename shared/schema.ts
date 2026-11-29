@@ -117,6 +117,9 @@ export const tenants = pgTable("tenants", {
   // FIX-2: when true, availability and time off an instructor enters
   // themselves wait for an admin's approval before they count.
   instructorChangesNeedApproval: boolean("instructor_changes_need_approval").notNull().default(false),
+  // FIX-6: when true, a paid enrollment waits in "awaiting_approval" (credits
+  // granted, booking blocked) until an admin approves it.
+  requireEnrollmentApproval: boolean("require_enrollment_approval").notNull().default(false),
   staleCreditReminderEnabled: boolean("stale_credit_reminder_enabled").default(false),
   staleCreditReminderDays: integer("stale_credit_reminder_days").default(30),
   showPendingInterest: boolean("show_pending_interest").default(false),
@@ -527,6 +530,8 @@ export const enrollmentStatusEnum = pgEnum("enrollment_status", [
   "active",
   "expired",
   "refunded",
+  // FIX-6: paid, credits granted, waiting for the office to approve.
+  "awaiting_approval",
 ]);
 
 export const enrollments = pgTable(
@@ -570,6 +575,8 @@ export const enrollments = pgTable(
     currencySnapshot: varchar("currency_snapshot").default("USD"),
     packageSnapshotJson: jsonb("package_snapshot_json"),
     activatedAt: timestamp("activated_at"),
+    approvedAt: timestamp("approved_at"),
+    approvedByUserId: varchar("approved_by_user_id"),
     confirmationEmailSentAt: timestamp("confirmation_email_sent_at"),
     paymentReceivedEmailSentAt: timestamp("payment_received_email_sent_at"),
     adminNotificationEmailSentAt: timestamp("admin_notification_email_sent_at"),

@@ -88,6 +88,7 @@ const generalSchema = z.object({
   email: z.string().email().optional().or(z.literal("")),
   logoUrl: z.string().optional(),
   showPendingInterest: z.boolean().default(false),
+  requireEnrollmentApproval: z.boolean().default(false),
 });
 
 const domainSchema = z.object({
@@ -169,8 +170,8 @@ function GeneralTab({ tenantId }: { tenantId: number }) {
   const form = useForm({
     resolver: zodResolver(generalSchema),
     values: tenant
-      ? { name: tenant.name || "", slug: tenant.slug || "", phone: tenant.phone || "", email: tenant.email || "", logoUrl: tenant.logoUrl || "", showPendingInterest: !!tenant.showPendingInterest }
-      : { name: "", slug: "", phone: "", email: "", logoUrl: "", showPendingInterest: false },
+      ? { name: tenant.name || "", slug: tenant.slug || "", phone: tenant.phone || "", email: tenant.email || "", logoUrl: tenant.logoUrl || "", showPendingInterest: !!tenant.showPendingInterest, requireEnrollmentApproval: !!tenant.requireEnrollmentApproval }
+      : { name: "", slug: "", phone: "", email: "", logoUrl: "", showPendingInterest: false, requireEnrollmentApproval: false },
   });
 
   const watchedSlug = form.watch("slug");
@@ -351,6 +352,23 @@ function GeneralTab({ tenantId }: { tenantId: number }) {
                       checked={!!field.value}
                       onCheckedChange={field.onChange}
                       data-testid="switch-show-pending-interest"
+                    />
+                  </FormControl>
+                </FormItem>
+              )} />
+              <FormField control={form.control} name="requireEnrollmentApproval" render={({ field }) => (
+                <FormItem className="flex items-center justify-between rounded-md border p-3">
+                  <div className="pr-4">
+                    <FormLabel className="m-0">Approve each new enrollment</FormLabel>
+                    <FormDescription>
+                      After a card payment, the enrollment waits on the Enrollments page under "Awaiting approval". The student gets their credits but can't book lessons until you approve, and approving emails them their next step. Cash payments you confirm in person don't need a second approval.
+                    </FormDescription>
+                  </div>
+                  <FormControl>
+                    <Switch
+                      checked={!!field.value}
+                      onCheckedChange={field.onChange}
+                      data-testid="switch-require-enrollment-approval"
                     />
                   </FormControl>
                 </FormItem>

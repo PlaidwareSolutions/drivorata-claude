@@ -1183,12 +1183,16 @@ export class DatabaseStorage implements IStorage {
     links: number[] | PackageLocationLink[] | null,
   ): Promise<Package> {
     const normalized = links === null ? null : normalizeLocationLinks(links);
+    // Drop undefined keys: Drizzle throws "No values to set" on an empty
+    // SET, which a PATCH carrying only locations or upsell parents hits.
+    const fields = Object.fromEntries(
+      Object.entries(data).filter(([, v]) => v !== undefined),
+    ) as Partial<InsertPackage>;
+    const where = and(eq(packages.id, id), eq(packages.tenantId, tenantId));
     return await db.transaction(async (tx) => {
-      const [updated] = await tx
-        .update(packages)
-        .set(data)
-        .where(and(eq(packages.id, id), eq(packages.tenantId, tenantId)))
-        .returning();
+      const [updated] = Object.keys(fields).length > 0
+        ? await tx.update(packages).set(fields).where(where).returning()
+        : await tx.select().from(packages).where(where);
       if (normalized !== null) {
         await tx
           .delete(packageLocations)
@@ -3468,11 +3472,12 @@ export class DatabaseStorage implements IStorage {
 
   // ===== Phase 2: Schedule Sessions =====
 
-  async getScheduleSessions(tenantId: number, filters?: { type?: string; instructorId?: string; locationId?: number; from?: Date; to?: Date; status?: string }): Promise<ScheduleSession[]> {
+  async getScheduleSessions(tenantId: number, filters?: { type?: string; instructorId?: string; locationId?: number; offeringId?: number; from?: Date; to?: Date; status?: string }): Promise<ScheduleSession[]> {
     const conditions: any[] = [eq(scheduleSessions.tenantId, tenantId)];
     if (filters?.type) conditions.push(eq(scheduleSessions.type, filters.type as any));
     if (filters?.instructorId) conditions.push(eq(scheduleSessions.instructorId, filters.instructorId));
     if (filters?.locationId) conditions.push(eq(scheduleSessions.locationId, filters.locationId));
+    if (filters?.offeringId) conditions.push(eq(scheduleSessions.offeringId, filters.offeringId));
     if (filters?.status) conditions.push(eq(scheduleSessions.status, filters.status as any));
     if (filters?.from) conditions.push(sql`${scheduleSessions.startAt} >= ${filters.from}`);
     if (filters?.to) conditions.push(sql`${scheduleSessions.startAt} <= ${filters.to}`);

@@ -17,6 +17,7 @@ import {
   tenantMembers,
   packages,
   packageLocations,
+  packageUpsellDependencies,
   locations,
 } from "@shared/schema";
 
@@ -89,6 +90,7 @@ before(async () => {
 after(async () => {
   try {
     if (tenantId) {
+      await db.delete(packageUpsellDependencies).where(eq(packageUpsellDependencies.tenantId, tenantId));
       await db.delete(packageLocations).where(eq(packageLocations.tenantId, tenantId));
       await db.delete(packages).where(eq(packages.tenantId, tenantId));
       await db.delete(tenantMembers).where(eq(tenantMembers.tenantId, tenantId));
@@ -283,4 +285,38 @@ test("ALL_LOCATIONS package with no overrides returns empty locationPrices on pu
   const found = list.find((p: any) => p.id === pkg.id);
   assert.ok(found);
   assert.deepEqual(found.locationPrices ?? [], []);
+});
+
+test("PATCH /packages/:id with only upsellParentPackageIds saves the links", async () => {
+  const parent = await createPkg({ name: "Upsell Parent", price: 41500, locationScopeMode: "ALL_LOCATIONS" });
+  const upsell = await createPkg({
+    name: "Upsell Child",
+    price: 7500,
+    locationScopeMode: "SPECIFIC_LOCATIONS",
+    locationIds: [locA],
+    availableAsUpsell: true,
+  });
+
+  const res = await fetch(`${baseUrl}/api/tenants/${tenantId}/packages/${upsell.id}`, {
+    method: "PATCH",
+    headers: adminHeaders(),
+    body: JSON.stringify({ upsellParentPackageIds: [parent.id] }),
+  });
+  assert.equal(res.status, 200, await res.clone().text());
+  const body = await res.json();
+  assert.equal(body.id, upsell.id);
+  assert.equal(body.name, "Upsell Child");
+  assert.deepEqual(body.upsellParentPackageIds, [parent.id]);
+
+  // Location links must be untouched by a parents-only PATCH.
+  const locs = await fetch(
+    `${baseUrl}/api/tenants/${tenantId}/packages/${upsell.id}/locations`,
+    { headers: adminHeaders() },
+  ).then((r) => r.json());
+  assert.deepEqual(locs.locationIds, [locA]);
+
+  const detail = await fetch(`${baseUrl}/api/tenants/${tenantId}/packages/${upsell.id}`, {
+    headers: adminHeaders(),
+  }).then((r) => r.json());
+  assert.deepEqual(detail.upsellParentPackageIds, [parent.id]);
 });

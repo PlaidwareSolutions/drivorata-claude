@@ -231,3 +231,27 @@ test("C2: cash checkout is cash_due; class purchase lists the class and date; un
   const missing = await get(`/api/public/tenant/${slug}/checkout/ZZ-NOPE99/status`);
   assert.equal(missing.status, 404);
 });
+
+test("GET /sessions?offeringId= returns only that class's sessions, tagged with offeringId", async () => {
+  const [stray] = await db.insert(scheduleSessions).values({
+    tenantId, locationId: cypressId, type: "CLASSROOM", capacity: 20, startAt: at(5, 15), endAt: at(5, 17),
+  } as any).returning();
+  try {
+    const all = await get(`/api/public/tenant/${slug}/sessions?from=2030-11-01`);
+    assert.equal(all.status, 200);
+    assert.ok(all.body.some((s: any) => s.id === stray.id), "unfiltered list includes the stray session");
+
+    const r = await get(`/api/public/tenant/${slug}/sessions?offeringId=${ids.cyTeen}&from=2030-11-01`);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.length, 4, "scheduled sessions of the class only (cancelled excluded)");
+    assert.ok(r.body.every((s: any) => s.offeringId === ids.cyTeen));
+
+    const empty = await get(`/api/public/tenant/${slug}/sessions?offeringId=${ids.paTeenFewLeft}&from=2030-11-01`);
+    assert.deepEqual(empty.body, []);
+
+    const bad = await get(`/api/public/tenant/${slug}/sessions?offeringId=abc`);
+    assert.equal(bad.status, 400);
+  } finally {
+    await db.delete(scheduleSessions).where(eq(scheduleSessions.id, stray.id));
+  }
+});

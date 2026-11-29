@@ -2220,27 +2220,43 @@ export async function registerRoutes(
     }
   });
 
+  // SEC-2: booking create/cancel. The caller must be a school admin, or the
+  // student (or linked parent) who owns the enrollment. Seat + credit changes
+  // run in one transaction (storage.bookSessionAtomic / cancelBookingAtomic).
+  const BOOKING_ROLES = [...ROLE_GROUPS.ADMIN, ...ROLE_GROUPS.SELF];
+  const BOOK_ERRORS: Record<string, [number, string]> = {
+    SESSION_NOT_FOUND: [404, "Session not found"],
+    SESSION_UNAVAILABLE: [400, "Session is not available for booking"],
+    SESSION_FULL: [400, "Session is full"],
+    ENROLLMENT_NOT_FOUND: [404, "Enrollment not found"],
+    ALREADY_BOOKED: [409, "Already booked for this session"],
+  };
+
   app.post("/api/tenants/:tenantId/bookings", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);
-      const userId = req.user.claims.sub;
-      const { sessionId, enrollmentId } = req.body;
+      const access = await requireTenantRole(req, res, tenantId, BOOKING_ROLES);
+      if (!access) return;
+      const sessionId = Number(req.body?.sessionId);
+      const enrollmentId = Number(req.body?.enrollmentId);
+      if (!Number.isInteger(sessionId) || !Number.isInteger(enrollmentId)) {
+        return res.status(400).json({ message: "sessionId and enrollmentId are required" });
+      }
 
       const session = await storage.getScheduleSession(sessionId, tenantId);
       if (!session) return res.status(404).json({ message: "Session not found" });
-      if (session.status !== "SCHEDULED") return res.status(400).json({ message: "Session is not available for booking" });
-      if (session.bookedCount >= session.capacity) return res.status(400).json({ message: "Session is full" });
-
       const enrollment = await storage.getEnrollmentById(enrollmentId, tenantId);
       if (!enrollment) return res.status(404).json({ message: "Enrollment not found" });
+      if (!canActOnEnrollment(access, enrollment)) return res.status(403).json({ message: "Forbidden" });
+
+      if (session.status !== "SCHEDULED") return res.status(400).json({ message: "Session is not available for booking" });
+      if (session.bookedCount >= session.capacity) return res.status(400).json({ message: "Session is full" });
       const bookableStatuses = ["confirmed", "active", "in_progress"];
       if (!bookableStatuses.includes(enrollment.status)) {
         return res.status(400).json({ message: "Enrollment must be confirmed before booking sessions" });
       }
 
       const creditType = session.type === "CLASSROOM" ? "CLASSROOM" : "DRIVE";
-      const balance = await storage.getCreditBalance(enrollmentId, creditType);
-      if (balance <= 0) return res.status(400).json({ message: `Insufficient ${creditType.toLowerCase()} credits` });
 
       const btwTypes = ["BTW_OBSERVATION", "BTW_PRACTICE", "ROAD_TEST"];
       const isBtwSession = btwTypes.includes(session.type) || (!!session.componentType && btwTypes.includes(session.componentType));
@@ -2256,28 +2272,23 @@ export async function registerRoutes(
         }
       }
 
-      const existingBookings = await storage.getBookings(tenantId, { sessionId, enrollmentId });
-      const activeBooking = existingBookings.find(b => b.status === "BOOKED");
-      if (activeBooking) return res.status(409).json({ message: "Already booked for this session" });
-
-      const booking = await storage.createBooking({
+      const result = await storage.bookSessionAtomic({
         tenantId,
-        enrollmentId,
         sessionId,
-        userId,
-        status: "BOOKED",
-        creditType: creditType as any,
+        enrollmentId,
+        // The booking belongs to the student, even when an admin or parent books it.
+        userId: enrollment.userId ?? access.userId,
+        creditType,
         creditAmount: 1,
       });
-
-      await storage.createCreditLedgerEntry({
-        tenantId,
-        enrollmentId,
-        type: creditType as any,
-        delta: -1,
-        reason: "SESSION_CONSUME",
-        refId: `booking-${booking.id}`,
-      });
+      if (!result.ok) {
+        if (result.code === "INSUFFICIENT_CREDITS") {
+          return res.status(400).json({ message: `Insufficient ${creditType.toLowerCase()} credits` });
+        }
+        const [status, message] = BOOK_ERRORS[result.code];
+        return res.status(status).json({ message });
+      }
+      const booking = result.booking;
 
       if (enrollment.status === "confirmed" || enrollment.status === "active") {
         await storage.updateEnrollment(enrollmentId, tenantId, {
@@ -2305,50 +2316,31 @@ export async function registerRoutes(
     try {
       const tenantId = parseInt(req.params.tenantId);
       const bookingId = parseInt(req.params.id);
+      const access = await requireTenantRole(req, res, tenantId, BOOKING_ROLES);
+      if (!access) return;
 
       const booking = await storage.getBooking(bookingId, tenantId);
       if (!booking) return res.status(404).json({ message: "Booking not found" });
+      const enrollment = await storage.getEnrollmentById(booking.enrollmentId, tenantId);
+      if (!enrollment || !canActOnEnrollment(access, enrollment)) {
+        return res.status(403).json({ message: "Forbidden" });
+      }
       if (booking.status !== "BOOKED") return res.status(400).json({ message: "Booking cannot be cancelled" });
 
-      const session = await storage.getScheduleSession(booking.sessionId, tenantId);
       const tenant = await storage.getTenant(tenantId);
-      const windowHours = tenant?.cancellationWindowHours ?? 24;
-      let creditRestored = false;
-
-      if (session && session.startAt) {
-        const cutoff = new Date(session.startAt.getTime() - windowHours * 60 * 60 * 1000);
-        if (new Date() <= cutoff) {
-          creditRestored = true;
-        }
-      } else {
-        creditRestored = true;
-      }
-
-      await storage.updateBooking(bookingId, tenantId, {
-        status: "CANCELLED" as any,
-        cancelledAt: new Date(),
-        cancellationReason: req.body.reason || null,
+      const result = await storage.cancelBookingAtomic({
+        tenantId,
+        bookingId,
+        reason: req.body?.reason || null,
+        windowHours: tenant?.cancellationWindowHours ?? 24,
       });
-
-      const { sql: sqlTag } = await import("drizzle-orm");
-      const { db } = await import("./db");
-      const { scheduleSessions: ssTable } = await import("@shared/schema");
-      await db.update(ssTable)
-        .set({ bookedCount: sqlTag`GREATEST(${ssTable.bookedCount} - 1, 0)` })
-        .where(sqlTag`${ssTable.id} = ${booking.sessionId}`);
-
-      if (creditRestored && booking.creditType && booking.creditAmount) {
-        await storage.createCreditLedgerEntry({
-          tenantId,
-          enrollmentId: booking.enrollmentId,
-          type: booking.creditType as any,
-          delta: booking.creditAmount,
-          reason: "BOOKING_CANCEL",
-          refId: `booking-cancel-${bookingId}`,
-        });
+      if (!result.ok) {
+        return result.code === "BOOKING_NOT_FOUND"
+          ? res.status(404).json({ message: "Booking not found" })
+          : res.status(400).json({ message: "Booking cannot be cancelled" });
       }
 
-      res.json({ cancelled: true, creditRestored });
+      res.json({ cancelled: true, creditRestored: result.creditRestored });
     } catch (error) {
       console.error("Failed to cancel booking:", error);
       res.status(500).json({ message: "Failed to cancel booking" });

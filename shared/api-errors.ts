@@ -32,6 +32,9 @@ export const CartCheckoutErrorCode = {
   CART_ID_REQUIRED: "CART_ID_REQUIRED",
   // Payment
   PAYMENT_PROVIDER_NOT_CONFIGURED: "PAYMENT_PROVIDER_NOT_CONFIGURED",
+  // Promotions (FIX-5)
+  PROMO_CODE_INVALID: "PROMO_CODE_INVALID",
+  PROMO_CODE_NOT_APPLICABLE: "PROMO_CODE_NOT_APPLICABLE",
 } as const;
 
 export type CartCheckoutErrorCode =
@@ -62,6 +65,8 @@ export const CART_CHECKOUT_ERROR_MESSAGES: Record<CartCheckoutErrorCode, string>
   CART_ALREADY_PROCESSED: "Cart already processed",
   CART_ID_REQUIRED: "cartId required",
   PAYMENT_PROVIDER_NOT_CONFIGURED: "Payment not configured for this school",
+  PROMO_CODE_INVALID: "That promo code isn't valid",
+  PROMO_CODE_NOT_APPLICABLE: "That promo code doesn't apply to these items",
 };
 
 // Error class thrown by storage helpers (e.g. addCartItem) so route handlers

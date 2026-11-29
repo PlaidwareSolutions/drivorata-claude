@@ -36,6 +36,7 @@ interface PaymentRow {
   status: string;
   amountCents: number;
   serviceFeeCents: number;
+  discountCents?: number;
   currency: string | null;
   providerOrderId: string | null;
   providerPaymentId: string | null;
@@ -45,6 +46,7 @@ interface PaymentRow {
   metadataJson: {
     purchase?: PurchaseItem[];
     packageName?: string;
+    promoCode?: string;
     onlineCourseName?: string;
     attribution?: { utmSource?: string; utmMedium?: string; utmCampaign?: string; gclid?: string };
   } | null;
@@ -121,7 +123,7 @@ function csvCell(v: string | number) {
 
 function downloadCsv(rows: PaymentRow[]) {
   const header = [
-    "Date", "Reference", "Status", "Method", "Amount", "Service fee", "Customer", "Email", "Phone",
+    "Date", "Reference", "Status", "Method", "Amount", "Service fee", "Discount", "Promo code", "Customer", "Email", "Phone",
     "Purchased", "Class date", "Transaction ID", "Paid at", "Started at", "Enrollment ID",
     "Source", "Medium", "Campaign", "Google click ID",
   ];
@@ -135,6 +137,8 @@ function downloadCsv(rows: PaymentRow[]) {
       METHOD[p.provider] ?? p.provider,
       (p.amountCents / 100).toFixed(2),
       (p.serviceFeeCents / 100).toFixed(2),
+      ((p.discountCents ?? 0) / 100).toFixed(2),
+      p.metadataJson?.promoCode ?? "",
       `${c.firstName ?? ""} ${c.lastName ?? ""}`.trim(),
       c.email ?? "",
       c.phone ?? "",
@@ -298,6 +302,11 @@ export default function PaymentsPage() {
                     </TableCell>
                     <TableCell className="text-right text-sm whitespace-nowrap">
                       {money(p.amountCents)}
+                      {(p.discountCents ?? 0) > 0 && (
+                        <div className="text-xs text-green-700 dark:text-green-400" data-testid={`text-discount-${p.id}`}>
+                          −{money(p.discountCents ?? 0)} promo{p.metadataJson?.promoCode ? ` (${p.metadataJson.promoCode})` : ""}
+                        </div>
+                      )}
                       <div className="text-xs text-muted-foreground">{METHOD[p.provider] ?? p.provider}</div>
                     </TableCell>
                     <TableCell>

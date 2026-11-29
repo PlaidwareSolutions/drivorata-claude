@@ -70,6 +70,18 @@ const promotionSchema = z.object({
   validUntil: z.string().nullable().optional(),
   active: z.boolean().default(true),
   sortOrder: z.coerce.number().min(0).default(0),
+  // FIX-5. discountAmount is a percent for PERCENT and dollars for FIXED.
+  discountType: z.enum(["NONE", "PERCENT", "FIXED"]).default("NONE"),
+  discountAmount: z.coerce.number().min(0).default(0),
+  code: z.string().max(40).optional(),
+  maxRedemptions: z.coerce.number().int().min(0).optional(),
+}).superRefine((v, ctx) => {
+  if (v.discountType === "PERCENT" && (v.discountAmount < 1 || v.discountAmount > 100)) {
+    ctx.addIssue({ code: "custom", path: ["discountAmount"], message: "Enter a percent from 1 to 100" });
+  }
+  if (v.discountType === "FIXED" && v.discountAmount < 0.01) {
+    ctx.addIssue({ code: "custom", path: ["discountAmount"], message: "Enter an amount off" });
+  }
 });
 
 type PromotionFormValues = z.infer<typeof promotionSchema>;
@@ -86,7 +98,28 @@ const defaultFormValues: PromotionFormValues = {
   validUntil: null,
   active: true,
   sortOrder: 0,
+  discountType: "NONE",
+  discountAmount: 0,
+  code: "",
+  maxRedemptions: 0,
 };
+
+function discountBody(data: PromotionFormValues) {
+  const { discountAmount, ...others } = data;
+  return {
+    ...others,
+    discountValue: data.discountType === "FIXED" ? Math.round(discountAmount * 100)
+      : data.discountType === "PERCENT" ? Math.round(discountAmount) : 0,
+    code: data.code?.trim() ? data.code.trim().toUpperCase() : null,
+    maxRedemptions: data.maxRedemptions ? data.maxRedemptions : null,
+  };
+}
+
+function discountLabel(p: Promotion): string | null {
+  if (p.discountType === "PERCENT") return `${p.discountValue}% off`;
+  if (p.discountType === "FIXED") return `$${(p.discountValue / 100).toFixed(2)} off`;
+  return null;
+}
 
 function getIconComponent(iconName: string) {
   const found = ICON_OPTIONS.find((o) => o.value === iconName);
@@ -135,7 +168,7 @@ export default function PromotionsPage() {
   const createMutation = useMutation({
     mutationFn: (data: PromotionFormValues) =>
       apiRequest("POST", `/api/tenants/${tenantId}/promotions`, {
-        ...data,
+        ...discountBody(data),
         locationId: data.locationId || null,
         packageId: data.packageId || null,
         validFrom: data.validFrom ? new Date(data.validFrom).toISOString() : null,
@@ -152,7 +185,7 @@ export default function PromotionsPage() {
   const updateMutation = useMutation({
     mutationFn: (data: PromotionFormValues) =>
       apiRequest("PATCH", `/api/tenants/${tenantId}/promotions/${editingPromo!.id}`, {
-        ...data,
+        ...discountBody(data),
         locationId: data.locationId || null,
         packageId: data.packageId || null,
         validFrom: data.validFrom ? new Date(data.validFrom).toISOString() : null,
@@ -212,6 +245,10 @@ export default function PromotionsPage() {
       validUntil: formatDateForInput(promo.validUntil),
       active: promo.active,
       sortOrder: promo.sortOrder,
+      discountType: promo.discountType,
+      discountAmount: promo.discountType === "FIXED" ? promo.discountValue / 100 : promo.discountValue,
+      code: promo.code ?? "",
+      maxRedemptions: promo.maxRedemptions ?? 0,
     });
     setDialogOpen(true);
   }
@@ -362,6 +399,53 @@ export default function PromotionsPage() {
                   )} />
                 </div>
                 <div className="grid grid-cols-2 gap-4">
+                  <FormField control={form.control} name="discountType" render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Discount at checkout</FormLabel>
+                      <Select value={field.value} onValueChange={field.onChange}>
+                        <FormControl>
+                          <SelectTrigger data-testid="select-discount-type">
+                            <SelectValue />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value="NONE">None (banner only)</SelectItem>
+                          <SelectItem value="PERCENT">Percent off</SelectItem>
+                          <SelectItem value="FIXED">Dollar amount off</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )} />
+                  {form.watch("discountType") !== "NONE" && (
+                    <FormField control={form.control} name="discountAmount" render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{form.watch("discountType") === "PERCENT" ? "Percent off" : "Dollars off each item"}</FormLabel>
+                        <FormControl><Input type="number" step={form.watch("discountType") === "PERCENT" ? 1 : 0.01} min={0} {...field} data-testid="input-discount-amount" /></FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )} />
+                  )}
+                </div>
+                {form.watch("discountType") !== "NONE" && (
+                  <div className="grid grid-cols-2 gap-4">
+                    <FormField control={form.control} name="code" render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Promo code (optional)</FormLabel>
+                        <FormControl><Input placeholder="Empty = applies automatically" {...field} value={field.value ?? ""} data-testid="input-promo-code" /></FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )} />
+                    <FormField control={form.control} name="maxRedemptions" render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Max uses (0 = unlimited)</FormLabel>
+                        <FormControl><Input type="number" min={0} {...field} value={field.value ?? 0} data-testid="input-max-redemptions" /></FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )} />
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-4">
                   <FormField control={form.control} name="sortOrder" render={({ field }) => (
                     <FormItem>
                       <FormLabel>Sort Order</FormLabel>
@@ -448,6 +532,11 @@ export default function PromotionsPage() {
                       </Badge>
                       {isExpired && <Badge variant="outline" className="text-orange-600 border-orange-300">Expired</Badge>}
                       <Badge variant="outline">{promo.badgeText}</Badge>
+                      {discountLabel(promo) && (
+                        <Badge variant="secondary" data-testid={`badge-discount-${promo.id}`}>
+                          {discountLabel(promo)}{promo.code ? ` · code ${promo.code}` : ""}
+                        </Badge>
+                      )}
                     </div>
                     <p className="text-sm text-muted-foreground line-clamp-1">{promo.description}</p>
                     <div className="flex items-center gap-3 mt-2 text-xs text-muted-foreground">

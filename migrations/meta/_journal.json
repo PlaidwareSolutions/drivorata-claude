@@ -47,8 +47,15 @@
     {
       "idx": 6,
       "version": "7",
-      "when": 1795918586847,
-      "tag": "0006_instructor_time_off",
+      "when": 1795919348739,
+      "tag": "0006_promotion_discounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795920517480,
+      "tag": "0007_instructor_time_off",
       "breakpoints": true
     }
   ]

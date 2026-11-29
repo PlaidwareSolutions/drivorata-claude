@@ -1,5 +1,5 @@
 {
-  "id": "1f27d483-9cdd-4ccd-afd2-274474a38ef8",
+  "id": "ea2ec83a-7dee-4c63-84c0-a73320623a44",
   "prevId": "2b9f890e-1de8-4a15-8384-3ed7e2e90364",
   "version": "7",
   "dialect": "postgresql",
@@ -761,6 +761,19 @@
           "primaryKey": false,
           "notNull": true
         },
+        "promotion_id": {
+          "name": "promotion_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "discount_cents": {
+          "name": "discount_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "added_at": {
           "name": "added_at",
           "type": "timestamp",
@@ -1062,6 +1075,12 @@
         "location_id": {
           "name": "location_id",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "promo_code": {
+          "name": "promo_code",
+          "type": "varchar(40)",
           "primaryKey": false,
           "notNull": false
         },
@@ -1714,6 +1733,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "promotion_id": {
+          "name": "promotion_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "discount_cents": {
+          "name": "discount_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "currency_snapshot": {
           "name": "currency_snapshot",
           "type": "varchar",
@@ -2044,14 +2076,6 @@
           "notNull": true,
           "default": "'BOTH'"
         },
-        "status": {
-          "name": "status",
-          "type": "availability_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'ACTIVE'"
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp",
@@ -2099,131 +2123,6 @@
             "id"
           ],
           "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.instructor_time_off": {
-      "name": "instructor_time_off",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "serial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "instructor_id": {
-          "name": "instructor_id",
-          "type": "varchar",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "start_at": {
-          "name": "start_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "end_at": {
-          "name": "end_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "availability_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'ACTIVE'"
-        },
-        "created_by_user_id": {
-          "name": "created_by_user_id",
-          "type": "varchar",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "time_off_instructor_start": {
-          "name": "time_off_instructor_start",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "instructor_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "start_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "instructor_time_off_tenant_id_tenants_id_fk": {
-          "name": "instructor_time_off_tenant_id_tenants_id_fk",
-          "tableFrom": "instructor_time_off",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "instructor_time_off_instructor_id_users_id_fk": {
-          "name": "instructor_time_off_instructor_id_users_id_fk",
-          "tableFrom": "instructor_time_off",
-          "tableTo": "users",
-          "columnsFrom": [
-            "instructor_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -3878,6 +3777,19 @@
           "notNull": true,
           "default": 0
         },
+        "promotion_id": {
+          "name": "promotion_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "discount_cents": {
+          "name": "discount_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "currency": {
           "name": "currency",
           "type": "varchar",
@@ -4320,6 +4232,39 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "discount_type": {
+          "name": "discount_type",
+          "type": "promotion_discount_type",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'NONE'"
+        },
+        "discount_value": {
+          "name": "discount_value",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "code": {
+          "name": "code",
+          "type": "varchar(40)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "applies_to_package_ids": {
+          "name": "applies_to_package_ids",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "max_redemptions": {
+          "name": "max_redemptions",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -6418,13 +6363,6 @@
           "notNull": false,
           "default": 24
         },
-        "instructor_changes_need_approval": {
-          "name": "instructor_changes_need_approval",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "stale_credit_reminder_enabled": {
           "name": "stale_credit_reminder_enabled",
           "type": "boolean",
@@ -7011,14 +6949,6 @@
         "inactive"
       ]
     },
-    "public.availability_status": {
-      "name": "availability_status",
-      "schema": "public",
-      "values": [
-        "ACTIVE",
-        "PENDING"
-      ]
-    },
     "public.availability_type": {
       "name": "availability_type",
       "schema": "public",
@@ -7233,6 +7163,15 @@
       "values": [
         "admin",
         "support"
+      ]
+    },
+    "public.promotion_discount_type": {
+      "name": "promotion_discount_type",
+      "schema": "public",
+      "values": [
+        "NONE",
+        "PERCENT",
+        "FIXED"
       ]
     },
     "public.promotion_icon": {

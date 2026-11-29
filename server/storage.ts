@@ -1,3 +1,4 @@
+import { purposeProblem } from "@shared/vehicles";
 import {
   type SessionChangeEmail,
   type User,
@@ -3858,6 +3859,8 @@ export class DatabaseStorage implements IStorage {
       const vehicle = await this.getVehicle(params.vehicleId, params.tenantId);
       if (!vehicle) return { ok: false, reason: "Vehicle not found." };
       if (vehicle.status !== "ACTIVE") return { ok: false, reason: `Vehicle ${vehicle.name} is ${vehicle.status.toLowerCase()}.` };
+      const wrong = purposeProblem(vehicle, params.componentType);
+      if (wrong) return { ok: false, reason: wrong };
     }
     const conflict = await this.checkSessionConflict(params.instructorId, params.vehicleId, params.startAt, params.endAt, undefined, params.tenantId);
     if (conflict) return { ok: false, reason: "Instructor or vehicle is not available at this time." };
@@ -4101,6 +4104,8 @@ export class DatabaseStorage implements IStorage {
       const vehicle = await this.getVehicle(params.vehicleId, params.tenantId);
       if (!vehicle) return { ok: false, code: "UNAVAILABLE", reason: "Vehicle not found." };
       if (vehicle.status !== "ACTIVE") return { ok: false, code: "UNAVAILABLE", reason: `Vehicle ${vehicle.name} is ${vehicle.status.toLowerCase()}.` };
+      const wrong = purposeProblem(vehicle, "BTW_PAIR");
+      if (wrong) return { ok: false, code: "UNAVAILABLE", reason: wrong };
     }
     if (await this.checkSessionConflict(params.instructorId, params.vehicleId, params.startAt, params.endAt, undefined, params.tenantId)) {
       return { ok: false, code: "UNAVAILABLE", reason: "Instructor or vehicle is not available at this time." };
@@ -4310,13 +4315,20 @@ export class DatabaseStorage implements IStorage {
 
       const vId = params.newVehicleId !== undefined ? params.newVehicleId : original.vehicleId;
       if (vId) {
+        // SCH-5: the car's buffer keeps time free around each session.
+        const car = await this.getVehicle(vId, params.tenantId);
+        const buf = (car?.bufferMinutes ?? 0) * 60000;
+        if (car) {
+          const wrong = purposeProblem(car, original.type);
+          if (wrong) return { ok: false, reason: wrong };
+        }
         const vConflict = await tx.select().from(scheduleSessions).where(and(
           eq(scheduleSessions.tenantId, params.tenantId),
           sql`${scheduleSessions.id} != ${params.sessionId}`,
           sql`${scheduleSessions.status} != 'CANCELLED'`,
           eq(scheduleSessions.vehicleId, vId),
-          sql`${scheduleSessions.startAt} < ${params.newEndAt}`,
-          sql`${scheduleSessions.endAt} > ${params.newStartAt}`,
+          sql`${scheduleSessions.startAt} < ${new Date(params.newEndAt.getTime() + buf)}`,
+          sql`${scheduleSessions.endAt} > ${new Date(params.newStartAt.getTime() - buf)}`,
         ));
         if (vConflict.length > 0) return { ok: false, reason: "Vehicle has a conflicting session at the new time." };
         // SCH-1: servicing blocks and cars out of service.
@@ -4436,10 +4448,19 @@ export class DatabaseStorage implements IStorage {
     }
 
     if (vehicleId) {
+      // SCH-5: the car's buffer keeps time free before and after each session.
+      const [car] = await db.select({ bufferMinutes: vehicles.bufferMinutes }).from(vehicles).where(eq(vehicles.id, vehicleId));
+      const buf = (car?.bufferMinutes ?? 0) * 60000;
+      const vehicleConditions = [
+        sql`${scheduleSessions.status} != 'CANCELLED'`,
+        sql`${scheduleSessions.startAt} < ${new Date(endAt.getTime() + buf)}`,
+        sql`${scheduleSessions.endAt} > ${new Date(startAt.getTime() - buf)}`,
+        ...baseConditions.slice(3),
+      ];
       const vehicleConflict = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(scheduleSessions)
-        .where(and(eq(scheduleSessions.vehicleId, vehicleId), ...baseConditions));
+        .where(and(eq(scheduleSessions.vehicleId, vehicleId), ...vehicleConditions));
       if ((vehicleConflict[0]?.count || 0) > 0) return true;
       if (await this.hasVehicleBlockOverlap(vehicleId, startAt, endAt, tenantId)) return true;
     }

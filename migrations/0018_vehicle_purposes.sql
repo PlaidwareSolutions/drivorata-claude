@@ -1,0 +1,2 @@
+ALTER TABLE "vehicles" ADD COLUMN "purposes" jsonb DEFAULT '["LESSON","PAIR","ROAD_TEST"]'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "vehicles" ADD COLUMN "buffer_minutes" integer DEFAULT 0 NOT NULL;

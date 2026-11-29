@@ -13,12 +13,17 @@ export interface InstructorCandidate {
   name: string;
   windows: TimeWindow[]; // availability at this location, as instants
   busy: TimeWindow[]; // sessions and time off
+  /** SCH-5: the instructor's sessions alone, to prefer lessons next to them. */
+  lessons?: TimeWindow[];
 }
 
 export interface VehicleCandidate {
   id: number;
   name: string;
-  busy: TimeWindow[]; // sessions and vehicle blocks
+  busy: TimeWindow[]; // sessions (widened by the car's buffer) and vehicle blocks
+  /** SCH-5: LESSON / PAIR / ROAD_TEST; null or empty means any. */
+  purposes?: string[] | null;
+  bufferMinutes?: number;
 }
 
 export interface SuggestInput {
@@ -35,7 +40,14 @@ export interface SuggestInput {
   studentBusy: TimeWindow[];
   preferences?: SchedulingPreferences | null;
   timeZone: string;
+  /** SCH-5: the student's previous instructor, ranked first. */
+  preferInstructorId?: string | null;
+  /** SCH-5: "best" (default) ranks preferred slots first; "soonest" is plain time order. */
+  order?: "best" | "soonest";
 }
+
+/** Why a suggestion ranks where it does. */
+export type SuggestionReason = "PREVIOUS_INSTRUCTOR" | "NO_GAP";
 
 export interface SlotSuggestion {
   startAt: string;
@@ -46,7 +58,13 @@ export interface SlotSuggestion {
   vehicleName: string | null;
   /** Other free cars at that time, so the office can switch. */
   otherVehicleIds: number[];
+  /** SCH-5: higher is better (previous instructor 2, next to the instructor's other lessons 1). */
+  score: number;
+  reasons: SuggestionReason[];
 }
+
+/** A lesson that starts or ends within this of another of the instructor's lessons leaves no real gap. */
+const NO_GAP_MS = 15 * 60000;
 
 const MIN = 60000;
 
@@ -106,6 +124,11 @@ export function suggestSlots(input: SuggestInput): SlotSuggestion[] {
           vehicleName = free[0].name;
           otherVehicleIds = free.slice(1).map((v) => v.id);
         }
+        const reasons: SuggestionReason[] = [];
+        if (input.preferInstructorId && inst.id === input.preferInstructorId) reasons.push("PREVIOUS_INSTRUCTOR");
+        if ((inst.lessons ?? []).some((l) => Math.abs(l.endAt.getTime() - t) <= NO_GAP_MS || Math.abs(l.startAt.getTime() - end) <= NO_GAP_MS)) {
+          reasons.push("NO_GAP");
+        }
         out.push({
           startAt: new Date(t).toISOString(),
           endAt: new Date(end).toISOString(),
@@ -114,6 +137,8 @@ export function suggestSlots(input: SuggestInput): SlotSuggestion[] {
           vehicleId,
           vehicleName,
           otherVehicleIds,
+          score: (reasons.includes("PREVIOUS_INSTRUCTOR") ? 2 : 0) + (reasons.includes("NO_GAP") ? 1 : 0),
+          reasons,
         });
       }
     }
@@ -128,6 +153,7 @@ export function suggestSlots(input: SuggestInput): SlotSuggestion[] {
       seen.add(key);
       return true;
     })
-    .sort((a, b) => a.startAt.localeCompare(b.startAt) || a.instructorName.localeCompare(b.instructorName))
+    .sort((a, b) => (input.order === "soonest" ? 0 : b.score - a.score)
+      || a.startAt.localeCompare(b.startAt) || a.instructorName.localeCompare(b.instructorName))
     .slice(0, input.limit);
 }

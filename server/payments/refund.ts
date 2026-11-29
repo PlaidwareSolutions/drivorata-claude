@@ -55,7 +55,7 @@ export async function refundEnrollment(o: {
     );
   }
 
-  const credits = await storage.getCreditsByEnrollment(o.enrollmentId);
+  const credits = await storage.getCreditsByEnrollment(o.enrollmentId, o.tenantId);
   const reversals = credits
     .filter((c) => c.reason === "PACKAGE_GRANT" && c.delta > 0)
     .map((c) => ({

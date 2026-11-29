@@ -373,7 +373,7 @@ export interface IStorage {
   createPayment(payment: InsertPayment): Promise<Payment>;
   getPayment(id: number): Promise<Payment | undefined>;
   getPaymentByProviderOrderId(provider: string, providerOrderId: string): Promise<Payment | undefined>;
-  getPaymentsByEnrollment(enrollmentId: number): Promise<Payment[]>;
+  getPaymentsByEnrollment(enrollmentId: number, tenantId: number): Promise<Payment[]>;
   getPaymentsByTenant(tenantId: number, filters?: { status?: string; provider?: string }): Promise<Payment[]>;
   updatePayment(id: number, data: Partial<Payment>): Promise<Payment>;
   mergePaymentMetadata(
@@ -384,7 +384,7 @@ export interface IStorage {
 
   createCreditLedgerEntry(entry: InsertCreditLedger): Promise<CreditLedgerEntry>;
   createCreditLedgerEntries(entries: InsertCreditLedger[]): Promise<CreditLedgerEntry[]>;
-  getCreditsByEnrollment(enrollmentId: number): Promise<CreditLedgerEntry[]>;
+  getCreditsByEnrollment(enrollmentId: number, tenantId: number): Promise<CreditLedgerEntry[]>;
   hasPackageGrant(enrollmentId: number): Promise<boolean>;
 
   getTenantPaymentSettings(tenantId: number): Promise<TenantPaymentSettings | undefined>;
@@ -430,7 +430,7 @@ export interface IStorage {
   bookSessionAtomic(params: BookSessionParams): Promise<BookSessionResult>;
   cancelBookingAtomic(params: CancelBookingParams): Promise<CancelBookingResult>;
   updateBooking(id: number, tenantId: number, data: Partial<Booking>): Promise<Booking>;
-  getSessionBookings(sessionId: number): Promise<(Booking & { enrollment?: Enrollment })[]>;
+  getSessionBookings(sessionId: number, tenantId: number): Promise<(Booking & { enrollment?: Enrollment })[]>;
   getCreditBalance(enrollmentId: number, type: string): Promise<number>;
   checkSessionConflict(instructorId: string, vehicleId: number | null, startAt: Date, endAt: Date, excludeSessionId?: number, tenantId?: number): Promise<boolean>;
 
@@ -3009,8 +3009,11 @@ export class DatabaseStorage implements IStorage {
     return p;
   }
 
-  async getPaymentsByEnrollment(enrollmentId: number): Promise<Payment[]> {
-    return db.select().from(payments).where(eq(payments.enrollmentId, enrollmentId)).orderBy(desc(payments.createdAt));
+  // SEC-3: enrollment-keyed lookups are always tenant-scoped.
+  async getPaymentsByEnrollment(enrollmentId: number, tenantId: number): Promise<Payment[]> {
+    return db.select().from(payments)
+      .where(and(eq(payments.enrollmentId, enrollmentId), eq(payments.tenantId, tenantId)))
+      .orderBy(desc(payments.createdAt));
   }
 
   async getPaymentsByTenant(tenantId: number, filters?: { status?: string; provider?: string }): Promise<Payment[]> {
@@ -3063,8 +3066,10 @@ export class DatabaseStorage implements IStorage {
     return db.insert(creditLedger).values(entries).returning();
   }
 
-  async getCreditsByEnrollment(enrollmentId: number): Promise<CreditLedgerEntry[]> {
-    return db.select().from(creditLedger).where(eq(creditLedger.enrollmentId, enrollmentId)).orderBy(desc(creditLedger.createdAt));
+  async getCreditsByEnrollment(enrollmentId: number, tenantId: number): Promise<CreditLedgerEntry[]> {
+    return db.select().from(creditLedger)
+      .where(and(eq(creditLedger.enrollmentId, enrollmentId), eq(creditLedger.tenantId, tenantId)))
+      .orderBy(desc(creditLedger.createdAt));
   }
 
   async hasPackageGrant(enrollmentId: number): Promise<boolean> {
@@ -3174,7 +3179,7 @@ export class DatabaseStorage implements IStorage {
       .set({ status: "expired", updatedAt: new Date() })
       .where(and(eq(enrollments.id, enrollmentId), eq(enrollments.tenantId, tenantId)));
 
-    const paymentsList = await this.getPaymentsByEnrollment(enrollmentId);
+    const paymentsList = await this.getPaymentsByEnrollment(enrollmentId, tenantId);
     for (const p of paymentsList) {
       if (p.status === "PENDING" || p.status === "CREATED") {
         await db
@@ -3501,15 +3506,15 @@ export class DatabaseStorage implements IStorage {
     return updated;
   }
 
-  async getSessionBookings(sessionId: number): Promise<(Booking & { enrollment?: Enrollment })[]> {
+  async getSessionBookings(sessionId: number, tenantId: number): Promise<(Booking & { enrollment?: Enrollment })[]> {
     const rows = await db
       .select({
         booking: bookings,
         enrollment: enrollments,
       })
       .from(bookings)
-      .leftJoin(enrollments, eq(bookings.enrollmentId, enrollments.id))
-      .where(eq(bookings.sessionId, sessionId));
+      .leftJoin(enrollments, and(eq(bookings.enrollmentId, enrollments.id), eq(enrollments.tenantId, tenantId)))
+      .where(and(eq(bookings.sessionId, sessionId), eq(bookings.tenantId, tenantId)));
     return rows.map((r) => ({ ...r.booking, enrollment: r.enrollment || undefined }));
   }
 

@@ -1896,7 +1896,7 @@ export async function registerRoutes(
       if (!existing) return res.status(404).json({ message: "Session not found" });
       if (existing.status === "CANCELLED") return res.status(400).json({ message: "Session is already cancelled" });
 
-      const sessionBookings = await storage.getSessionBookings(sessionId);
+      const sessionBookings = await storage.getSessionBookings(sessionId, tenantId);
       const activeBookings = sessionBookings.filter(b => b.status === "BOOKED");
       let creditsRestored = 0;
 
@@ -2193,7 +2193,7 @@ export async function registerRoutes(
       if (access.isInstructorOnly && session.instructorId !== access.userId) {
         return res.status(403).json({ message: "Forbidden" });
       }
-      const bookingsList = await storage.getSessionBookings(sessionId);
+      const bookingsList = await storage.getSessionBookings(sessionId, tenantId);
       res.json(access.isInstructorOnly
         ? bookingsList.map(b => ({ ...b, enrollment: b.enrollment ? stripEnrollmentMoney(b.enrollment) : b.enrollment }))
         : bookingsList);
@@ -2397,12 +2397,12 @@ export async function registerRoutes(
 
       const creditEntries: Record<number, any[]> = {};
       for (const enrollment of studentEnrollments) {
-        creditEntries[enrollment.id] = await storage.getCreditsByEnrollment(enrollment.id);
+        creditEntries[enrollment.id] = await storage.getCreditsByEnrollment(enrollment.id, tenantId);
       }
 
       const payments: any[] = [];
       for (const enrollment of studentEnrollments) {
-        const ep = await storage.getPaymentsByEnrollment(enrollment.id);
+        const ep = await storage.getPaymentsByEnrollment(enrollment.id, tenantId);
         payments.push(...ep.map(p => ({ ...p, enrollmentId: enrollment.id })));
       }
 
@@ -2450,7 +2450,7 @@ export async function registerRoutes(
         return res.status(403).json({ message: "Forbidden" });
       }
 
-      const bookingsList = await storage.getSessionBookings(sessionId);
+      const bookingsList = await storage.getSessionBookings(sessionId, tenantId);
 
       const members = await storage.getTenantMembers(tenantId);
       const instructor = members.find(m => m.userId === session.instructorId && m.role === "instructor")
@@ -5881,9 +5881,13 @@ export async function registerRoutes(
       if (isNaN(id)) return res.status(400).json({ message: "Invalid ID" });
       const enrollment = await findEnrollmentDirectly(id);
       if (!enrollment) return res.status(404).json({ message: "Enrollment not found" });
+      // SEC-3: an API key only reads its own school's enrollments.
+      if (req.apiKeyTenantId && enrollment.tenantId !== req.apiKeyTenantId) {
+        return res.status(404).json({ message: "Enrollment not found" });
+      }
 
       const tenant = await storage.getTenant(enrollment.tenantId);
-      const paymentsList = await storage.getPaymentsByEnrollment(id);
+      const paymentsList = await storage.getPaymentsByEnrollment(id, enrollment.tenantId);
       const paid = paymentsList.find((p: any) => p.status === "SUCCEEDED") || paymentsList[0];
 
       const item = {
@@ -6783,7 +6787,8 @@ export async function registerRoutes(
         }
       }
       if (!payment && eId) {
-        const paymentsList = await storage.getPaymentsByEnrollment(eId);
+        const eRow = await findEnrollmentDirectly(eId);
+        const paymentsList = eRow ? await storage.getPaymentsByEnrollment(eId, eRow.tenantId) : [];
         payment = paymentsList.find((p) => p.provider === "PAYPAL" && p.status === "PENDING") || null;
       }
 
@@ -6926,8 +6931,12 @@ export async function registerRoutes(
       if (!enrollment) {
         return res.status(404).json({ message: "Enrollment not found" });
       }
+      // SEC-3: an API key only reads its own school's enrollments.
+      if (req.apiKeyTenantId && enrollment.tenantId !== req.apiKeyTenantId) {
+        return res.status(404).json({ message: "Enrollment not found" });
+      }
 
-      const paymentsList = await storage.getPaymentsByEnrollment(id);
+      const paymentsList = await storage.getPaymentsByEnrollment(id, enrollment.tenantId);
       const latestPayment = paymentsList[0];
 
       res.json({
@@ -6980,7 +6989,7 @@ export async function registerRoutes(
       const tenantId = parseInt(req.params.tenantId);
       const enrollmentId = parseInt(req.params.id);
       if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
-      const paymentsList = await storage.getPaymentsByEnrollment(enrollmentId);
+      const paymentsList = await storage.getPaymentsByEnrollment(enrollmentId, tenantId);
       res.json(paymentsList);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch payments" });
@@ -7006,7 +7015,7 @@ export async function registerRoutes(
       const [pkg, location, paymentsList, onlineCourse, cart] = await Promise.all([
         enrollment.packageId ? storage.getPackage(enrollment.packageId) : Promise.resolve(undefined),
         enrollment.locationId ? storage.getLocation(enrollment.locationId) : Promise.resolve(undefined),
-        storage.getPaymentsByEnrollment(enrollmentId),
+        storage.getPaymentsByEnrollment(enrollmentId, tenantId),
         enrollment.onlineCourseId ? storage.getOnlineCourse(enrollment.onlineCourseId) : Promise.resolve(undefined),
         enrollment.cartId ? storage.getCart(enrollment.cartId) : Promise.resolve(undefined),
       ]);
@@ -7183,7 +7192,7 @@ export async function registerRoutes(
         storage.getTenant(tenantId),
         enrollment.packageId ? storage.getPackage(enrollment.packageId) : Promise.resolve(undefined),
         enrollment.locationId ? storage.getLocation(enrollment.locationId) : Promise.resolve(undefined),
-        storage.getPaymentsByEnrollment(enrollmentId),
+        storage.getPaymentsByEnrollment(enrollmentId, tenantId),
         enrollment.onlineCourseId ? storage.getOnlineCourse(enrollment.onlineCourseId) : Promise.resolve(undefined),
         enrollment.cartId ? storage.getCart(enrollment.cartId) : Promise.resolve(undefined),
       ]);
@@ -7266,7 +7275,7 @@ export async function registerRoutes(
       const tenantId = parseInt(req.params.tenantId);
       const enrollmentId = parseInt(req.params.id);
       if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
-      const credits = await storage.getCreditsByEnrollment(enrollmentId);
+      const credits = await storage.getCreditsByEnrollment(enrollmentId, tenantId);
       res.json(credits);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch credits" });

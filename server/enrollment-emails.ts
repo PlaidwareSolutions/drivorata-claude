@@ -13,7 +13,11 @@ import {
 } from "./enrollment-context";
 import { formatClassDate, type PurchaseItem } from "./payments/checkout-reference";
 
-export type EnrollmentEmailKey = "enrollment_received" | "payment_received";
+export type EnrollmentEmailKey =
+  | "enrollment_received"
+  | "payment_received"
+  | "payment_received_awaiting_approval"
+  | "enrollment_approved";
 
 interface TemplateDef {
   key: EnrollmentEmailKey;
@@ -65,6 +69,38 @@ export const TEMPLATE_DEFS: Record<EnrollmentEmailKey, TemplateDef> = {
       `We've received your payment of {{priceFormatted}} and your enrollment at {{schoolName}} is confirmed.\n\n` +
       `{{enrollmentDetails}}\n\n` +
       `{{nextSteps}}\n\n` +
+      `Questions? Call us at {{schoolPhone}} or email {{schoolEmail}}, and mention your reference {{reference}}.\n\n` +
+      `— The team at {{schoolName}}`,
+    placeholders: PLACEHOLDERS,
+  },
+  // FIX-6: used instead of Payment Received when the school approves each
+  // new enrollment.
+  payment_received_awaiting_approval: {
+    key: "payment_received_awaiting_approval",
+    label: "Payment Received (awaiting approval)",
+    description:
+      "Sent once payment lands when the school approves each new enrollment. " +
+      "The student can't book lessons until the office approves.",
+    defaultSubject: "{{schoolName}}: Payment received for {{packageName}}",
+    defaultBody:
+      `Hi {{firstName}},\n\n` +
+      `We've received your payment of {{priceFormatted}} for {{packageName}} at {{schoolName}}.\n\n` +
+      `Our office will review your enrollment and email you as soon as it's approved. After that you can schedule your lessons.\n\n` +
+      `{{enrollmentDetails}}\n\n` +
+      `Questions? Call us at {{schoolPhone}} or email {{schoolEmail}}, and mention your reference {{reference}}.\n\n` +
+      `— The team at {{schoolName}}`,
+    placeholders: PLACEHOLDERS,
+  },
+  enrollment_approved: {
+    key: "enrollment_approved",
+    label: "Enrollment Approved",
+    description: "Sent when the office approves a paid enrollment (only when the school approves each new enrollment).",
+    defaultSubject: "{{schoolName}}: You're approved for {{packageName}}",
+    defaultBody:
+      `Hi {{firstName}},\n\n` +
+      `Good news: your enrollment in {{packageName}} at {{schoolName}} is approved.\n\n` +
+      `{{nextSteps}}\n\n` +
+      `{{enrollmentDetails}}\n\n` +
       `Questions? Call us at {{schoolPhone}} or email {{schoolEmail}}, and mention your reference {{reference}}.\n\n` +
       `— The team at {{schoolName}}`,
     placeholders: PLACEHOLDERS,
@@ -372,9 +408,26 @@ export async function sendPaymentReceived(
     .returning();
   if (!claimed) return;
 
-  const msg = render(await getTemplate(tenantId, "payment_received"), contextFromEnrollment(ctx, { paid: true }));
+  const awaiting = ctx.enrollment.status === "awaiting_approval";
+  const msg = render(
+    await getTemplate(tenantId, awaiting ? "payment_received_awaiting_approval" : "payment_received"),
+    contextFromEnrollment(ctx, { paid: true }),
+  );
   await sendToStudentAndParent(ctx.tenant, ctx.enrollment.email, ctx.enrollment.parentEmail, msg, {
     kind: "customer_payment_received",
+    enrollmentId,
+    paymentId: ctx.payment?.id ?? null,
+  }, ctx.contactEmail);
+}
+
+// FIX-6: "you're approved, here's your next step". The caller sends it once,
+// right after the enrollment moves out of awaiting_approval.
+export async function sendEnrollmentApproved(enrollmentId: number, tenantId: number): Promise<void> {
+  const ctx = await loadEnrollmentContext(enrollmentId, tenantId);
+  if (!ctx) return;
+  const msg = render(await getTemplate(tenantId, "enrollment_approved"), contextFromEnrollment(ctx, { paid: true }));
+  await sendToStudentAndParent(ctx.tenant, ctx.enrollment.email, ctx.enrollment.parentEmail, msg, {
+    kind: "customer_enrollment_approved",
     enrollmentId,
     paymentId: ctx.payment?.id ?? null,
   }, ctx.contactEmail);

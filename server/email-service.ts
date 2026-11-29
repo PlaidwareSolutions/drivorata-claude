@@ -24,6 +24,7 @@ export interface SendEmailInput {
 export type EmailKind =
   | "customer_enrollment_received"
   | "customer_payment_received"
+  | "customer_enrollment_approved"
   | "owner_paid"
   | "owner_cash_due"
   | "owner_new"

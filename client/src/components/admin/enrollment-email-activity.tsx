@@ -27,6 +27,7 @@ export interface EnrollmentEmail {
 const KIND_LABELS: Record<string, string> = {
   customer_enrollment_received: "Customer · reservation",
   customer_payment_received: "Customer · confirmation",
+  customer_enrollment_approved: "Customer · approved",
   owner_paid: "School · PAID",
   owner_cash_due: "School · CASH DUE",
   owner_new: "School · new enrollment",

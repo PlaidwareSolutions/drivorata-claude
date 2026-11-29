@@ -97,6 +97,18 @@ export function AppSidebar() {
 
   const tenantId = currentTenant?.tenant.id;
 
+  // FIX-6: paid enrollments waiting for approval also need the office.
+  const { data: attentionCounts } = useQuery<{ awaitingApproval?: number }>({
+    queryKey: ["/api/tenants", tenantId, "enrollments", "attention-count"],
+    queryFn: async () => {
+      const res = await fetch(`/api/tenants/${tenantId}/enrollments/attention-count`, { credentials: "include" });
+      if (!res.ok) return {};
+      return res.json();
+    },
+    enabled: !!tenantId && isAdmin,
+    refetchInterval: 60_000,
+  });
+
   const { data: pendingCashCount } = useQuery<{ count: number }>({
     queryKey: ["/api/tenants", tenantId, "pending-cash-payments", "count"],
     queryFn: async () => {
@@ -222,7 +234,7 @@ export function AppSidebar() {
                 <SidebarMenu>
                   {managementItems.map((item) => {
                     const total = item.url === "/admin/enrollments"
-                      ? (pendingCashCount?.count || 0)
+                      ? (pendingCashCount?.count || 0) + (attentionCounts?.awaitingApproval || 0)
                       : 0;
                     return (
                       <SidebarMenuItem key={item.title}>

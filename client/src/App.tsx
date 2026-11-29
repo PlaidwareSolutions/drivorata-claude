@@ -18,6 +18,7 @@ import { PlatformSidebar } from "@/components/platform-sidebar";
 import { AffiliateSidebar } from "@/components/affiliate-sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AdminHeaderControls } from "@/components/admin-header-controls";
+import { HeaderStudentSearch } from "@/components/admin/student-search";
 import { HeaderRightControls } from "@/components/header-right-controls";
 import { SchoolSelector } from "@/components/school-selector";
 import { PreviewModeBanner } from "@/components/preview-mode-banner";
@@ -250,6 +251,7 @@ function AdminLayout() {
                 <SidebarTrigger data-testid="button-sidebar-toggle" />
                 {!isPortalMode && <SchoolSelector />}
                 {currentTenant && <AdminHeaderControls />}
+                {currentTenant && <HeaderStudentSearch />}
               </div>
               <HeaderRightControls />
             </header>

@@ -46,6 +46,7 @@ interface PaymentRow {
   metadataJson: {
     purchase?: PurchaseItem[];
     packageName?: string;
+    kind?: string;
     promoCode?: string;
     onlineCourseName?: string;
     attribution?: { utmSource?: string; utmMedium?: string; utmCampaign?: string; gclid?: string };
@@ -105,6 +106,7 @@ function itemsOf(p: PaymentRow): Array<{ label: string; date: string }> {
       date: classDate(it.offering?.startsAt),
     }));
   }
+  if (p.metadataJson?.kind === "charges") return [{ label: "Fees (no-show / late change)", date: "" }];
   const name = p.enrollment?.packageSnapshotJson?.name || p.metadataJson?.packageName || p.metadataJson?.onlineCourseName;
   return name ? [{ label: name, date: "" }] : [];
 }

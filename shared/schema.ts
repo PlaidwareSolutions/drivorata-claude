@@ -122,6 +122,15 @@ export const tenants = pgTable("tenants", {
   requireEnrollmentApproval: boolean("require_enrollment_approval").notNull().default(false),
   // SCH-3: length of a paired teen lesson; each teen drives half and observes half.
   pairLessonMinutes: integer("pair_lesson_minutes").notNull().default(120),
+  // FEE-1: fees in cents (0 = no fee). The late window falls back to
+  // cancellationWindowHours when null.
+  noShowFeeCents: integer("no_show_fee_cents").notNull().default(0),
+  lateChangeFeeCents: integer("late_change_fee_cents").notNull().default(0),
+  lateChangeWindowHours: integer("late_change_window_hours"),
+  // When false, a no-show gets its lesson hours back (the fee still applies).
+  noShowForfeitsHours: boolean("no_show_forfeits_hours").notNull().default(true),
+  // When true, owed charges block new bookings until paid or waived.
+  feesBlockBooking: boolean("fees_block_booking").notNull().default(true),
   staleCreditReminderEnabled: boolean("stale_credit_reminder_enabled").default(false),
   staleCreditReminderDays: integer("stale_credit_reminder_days").default(30),
   showPendingInterest: boolean("show_pending_interest").default(false),
@@ -2007,3 +2016,36 @@ export const insertFaqSchema = createInsertSchema(faqs).omit({
 });
 export type InsertFaq = z.infer<typeof insertFaqSchema>;
 export type Faq = typeof faqs.$inferSelect;
+
+// FEE-1: money a student owes outside a package purchase (no-show, late
+// cancel/reschedule, or added by hand). PAID only via markChargesPaid, which
+// provider payments reach through complete-payment.ts.
+export const studentChargeTypeEnum = pgEnum("student_charge_type", ["NO_SHOW", "LATE_CANCEL", "LATE_RESCHEDULE", "MANUAL"]);
+export const studentChargeStatusEnum = pgEnum("student_charge_status", ["OWED", "PAID", "WAIVED"]);
+
+export const studentCharges = pgTable(
+  "student_charges",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: integer("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+    enrollmentId: integer("enrollment_id").notNull().references(() => enrollments.id, { onDelete: "cascade" }),
+    bookingId: integer("booking_id").references(() => bookings.id, { onDelete: "set null" }),
+    type: studentChargeTypeEnum("type").notNull(),
+    amountCents: integer("amount_cents").notNull(),
+    status: studentChargeStatusEnum("status").notNull().default("OWED"),
+    description: varchar("description", { length: 300 }),
+    note: text("note"),
+    paymentId: integer("payment_id").references(() => payments.id, { onDelete: "set null" }),
+    paidAt: timestamp("paid_at"),
+    waivedAt: timestamp("waived_at"),
+    waivedBy: varchar("waived_by"),
+    createdBy: varchar("created_by"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("student_charges_enrollment").on(table.tenantId, table.enrollmentId, table.status),
+    // One automatic fee per booking and reason.
+    uniqueIndex("student_charges_booking_type").on(table.bookingId, table.type),
+  ],
+);
+export type StudentCharge = typeof studentCharges.$inferSelect;

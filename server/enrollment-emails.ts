@@ -298,6 +298,7 @@ function contextFromEnrollment(ctx: EnrollmentContext, opts: { paid: boolean }):
       [dates.length > 1 ? "Dates" : "Date", dates],
       ["Location", locationLine(location)],
       [amountLabel, priceCents != null ? `${formatPrice(priceCents, currency)}${provider ? ` (${paymentMethodLabel(provider)})` : ""}` : null],
+      ["Promotion discount", (enrollment.discountCents ?? 0) > 0 ? `${formatPrice(enrollment.discountCents, currency)} off (included)` : null],
     ]),
   };
 }
@@ -377,6 +378,7 @@ export async function sendEnrollmentReceivedForCart(
       ["Reference", payment.reference],
       [itemLines.length > 1 ? "Items" : "Item", itemLines],
       ["Amount due", formatPrice(payment.amountCents, payment.currency || "USD")],
+      ["Promotion discount", (payment.discountCents ?? 0) > 0 ? `${formatPrice(payment.discountCents, payment.currency || "USD")} off (included)` : null],
     ]),
   };
   const msg = render(await getTemplate(tenant.id, "enrollment_received"), ctx);

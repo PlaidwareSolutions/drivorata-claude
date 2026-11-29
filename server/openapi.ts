@@ -1265,6 +1265,8 @@ export const openApiSpec = {
               "CART_ALREADY_PROCESSED",
               "CART_ID_REQUIRED",
               "PAYMENT_PROVIDER_NOT_CONFIGURED",
+              "PROMO_CODE_INVALID",
+              "PROMO_CODE_NOT_APPLICABLE",
             ],
             example: "COHORT_SELECTION_REQUIRED",
           },

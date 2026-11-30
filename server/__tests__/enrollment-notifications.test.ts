@@ -392,12 +392,14 @@ test("replies go somewhere useful: customer → school, owner → student", asyn
   const sent: any[] = [];
   __setResendClientForTests({ emails: { send: async (p: any) => { sent.push(p); return { data: { id: `msg_${sent.length}` } }; } } });
   try {
-    const { paymentId, student } = await startClassCartCheckout("STRIPE");
+    const { paymentId, student, reference } = await startClassCartCheckout("STRIPE");
     await pay(paymentId);
     await activateCart(paymentId);
     await settle();
+    // Emails from the previous test can still be in flight: match this checkout's reference.
+    const ours = (p: any) => [p.subject, p.html, p.text].some((x) => typeof x === "string" && x.includes(reference));
     const toStudent = sent.find((p) => p.to === student.email);
-    const toOwner = sent.find((p) => p.to === adminEmail && /^PAID/.test(p.subject));
+    const toOwner = sent.find((p) => p.to === adminEmail && /^PAID/.test(p.subject) && ours(p));
     assert.equal(toStudent?.replyTo, "school@example.com", "customer replies reach the school");
     assert.equal(toOwner?.replyTo, student.email, "owner replies reach the student");
   } finally {

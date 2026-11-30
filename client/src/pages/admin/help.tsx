@@ -1,0 +1,111 @@
+// HLP-1: the short help page that replaces the long School Admin Guide.
+// The menu explains itself: each hub lists its tabs with the same one-line
+// tip shown above each page (office-nav.ts), so help and pages never drift.
+
+import { Link } from "wouter";
+import { ExternalLink, FileText, MessageSquare } from "lucide-react";
+import { useTenant } from "@/lib/tenant-context";
+import { visibleHubs } from "@/lib/office-nav";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+
+const HUB_INTRO: Record<string, string> = {
+  today: "Start here each morning. It also shows the setup checklist until your school is ready to take students.",
+  schedule: "Lessons, classes and when instructors work.",
+  students: "Everyone who has enrolled, what step they are on, and their paperwork.",
+  programs: "What students can buy, and discount codes.",
+  money: "Payments, who still owes money, and revenue.",
+  website: "What your public website shows.",
+  settings: "Your school, locations, team, vehicles and how you take payments.",
+};
+
+const WORDS: Array<[string, string]> = [
+  ["Program", "Something a student buys, such as Teen driver ed or a road test."],
+  ["Class group", "One dated run of a program, such as the June evening class."],
+  ["Class", "One classroom session of a class group."],
+  ["Lesson", "One behind-the-wheel session with an instructor."],
+  ["Enrollment", "One student buying one program."],
+  ["Balance owed", "Program price not yet paid, plus any fees such as a no-show fee."],
+];
+
+export default function HelpPage() {
+  const { currentTenant, hasAnyRole } = useTenant();
+  const isOffice = hasAnyRole("platform_admin", "tenant_admin", "office_manager");
+  const isInstructor = !isOffice && hasAnyRole("instructor");
+  const hubs = visibleHubs(currentTenant?.tenant.websiteEnabled !== false);
+
+  return (
+    <div className="p-4 sm:p-6 max-w-4xl mx-auto space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold" data-testid="text-help-title">Help</h1>
+        <p className="text-muted-foreground mt-1">
+          {isOffice ? "Each page shows a short tip at the top. This page puts them together, with the words we use." : "What each page is for, and the words we use."}
+        </p>
+      </div>
+
+      {isInstructor && (
+        <Card data-testid="card-help-instructor">
+          <CardHeader className="pb-2"><CardTitle className="text-base">For instructors</CardTitle></CardHeader>
+          <CardContent className="text-sm space-y-2">
+            <p><Link href="/admin/my-day" className="font-medium underline">My day</Link>: your lessons today and the next 7 days. After a lesson, mark Attended or No-show and write a short note on what to work on next.</p>
+            <p><Link href="/admin/instructor-availability" className="font-medium underline">My availability</Link>: the hours you can teach. Open lesson times come from these hours.</p>
+            <p><Link href="/admin/my-day?tab=students" className="font-medium underline">My students</Link>: who you taught recently or will teach soon, with hours left and your last note.</p>
+          </CardContent>
+        </Card>
+      )}
+
+      {isOffice && (
+        <section className="space-y-3" data-testid="section-help-menu">
+          <h2 className="text-lg font-semibold">Your menu</h2>
+          <div className="grid gap-3 md:grid-cols-2">
+            {hubs.map((h) => (
+              <Card key={h.key} data-testid={`card-help-${h.key}`}>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-base">{h.title}</CardTitle>
+                  <p className="text-sm text-muted-foreground">{HUB_INTRO[h.key]}</p>
+                </CardHeader>
+                <CardContent className="space-y-2 text-sm">
+                  {h.pages.filter((p) => p.tip).map((p) => (
+                    <p key={p.url}>
+                      <Link href={p.url} className="font-medium underline">{p.title}</Link>
+                      {": "}{p.tip}
+                    </p>
+                  ))}
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold">Words we use</h2>
+        <Card><CardContent className="p-4">
+          <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[10rem_1fr] text-sm">
+            {WORDS.map(([w, d]) => (
+              <div key={w} className="contents">
+                <dt className="font-medium">{w}</dt>
+                <dd className="text-muted-foreground">{d}</dd>
+              </div>
+            ))}
+          </dl>
+        </CardContent></Card>
+      </section>
+
+      <section className="grid gap-3 sm:grid-cols-2">
+        <Link href="/admin/tickets" className="border rounded-md p-3 hover:bg-muted block" data-testid="link-help-feedback">
+          <div className="flex items-center gap-2 font-medium text-sm"><MessageSquare className="h-4 w-4" />Ask us a question</div>
+          <p className="text-xs text-muted-foreground mt-1">Send a question or report a problem to the Drivorata team.</p>
+        </Link>
+        {isOffice && (
+          <div className="border rounded-md p-3" data-testid="card-help-developer">
+            <div className="flex items-center gap-2 font-medium text-sm"><FileText className="h-4 w-4" />For your web developer</div>
+            <p className="text-xs text-muted-foreground mt-1">
+              The <a href="/api/headless-guide.md" target="_blank" rel="noopener noreferrer" className="underline" data-testid="link-dev-headless-guide">guide to building your own website<ExternalLink className="inline h-3 w-3 ml-0.5" /></a> on Drivorata,
+              and the <a href="/api/docs" target="_blank" rel="noopener noreferrer" className="underline" data-testid="link-dev-swagger">API reference</a>.
+            </p>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

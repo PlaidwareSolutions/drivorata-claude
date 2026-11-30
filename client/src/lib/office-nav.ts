@@ -9,6 +9,8 @@ export interface HubPage {
   url: string;
   /** Other paths that belong to this tab (detail pages), matched as prefixes. */
   also?: string[];
+  /** HLP-1: a one-line tip shown above the page until dismissed. */
+  tip?: string;
 }
 
 export interface Hub {
@@ -20,24 +22,24 @@ export interface Hub {
 }
 
 export const OFFICE_HUBS: Hub[] = [
-  { key: "today", title: "Today", pages: [{ title: "Today", url: "/admin" }] },
+  { key: "today", title: "Today", pages: [{ title: "Today", url: "/admin", tip: "Today lists what needs the office: enrollments to approve, cash to collect, no-show fees, students ready for a road test and students who need a lesson." }] },
   {
     key: "schedule",
     title: "Schedule",
     pages: [
-      { title: "Lessons", url: "/admin/driving" },
-      { title: "Classes", url: "/admin/calendar" },
+      { title: "Lessons", url: "/admin/driving", tip: "Driving lessons by instructor and day. Drag a lesson to move it." },
+      { title: "Classes", url: "/admin/calendar", tip: "Classroom sessions. A class group is one dated run of a program, such as the June evening class; add its classes from the Class groups tab." },
       // SCH-6: "Students can book" (open slots) is a tab inside Availability.
-      { title: "Availability", url: "/admin/instructor-availability", also: ["/admin/slots"] },
+      { title: "Availability", url: "/admin/instructor-availability", also: ["/admin/slots"], tip: "Set each instructor's working hours here. The Students can book tab shows the open lesson times students see on your website." },
     ],
   },
   {
     key: "students",
     title: "Students",
     pages: [
-      { title: "Students", url: "/admin/students", also: ["/admin/students/"] },
-      { title: "Enrollments", url: "/admin/enrollments" },
-      { title: "Forms", url: "/admin/forms" },
+      { title: "Students", url: "/admin/students", also: ["/admin/students/"], tip: "One row per student. Filter by step, balance or road test ready, and open a student to see their journey, lessons, payments and parents." },
+      { title: "Enrollments", url: "/admin/enrollments", tip: "Every program purchase, grouped by stage. Open one to see its payments, hours and refund options." },
+      { title: "Forms", url: "/admin/forms", tip: "Documents your students need, such as consent and permit forms. Upload them once here." },
     ],
   },
   {
@@ -45,17 +47,17 @@ export const OFFICE_HUBS: Hub[] = [
     title: "Programs",
     pages: [
       // PRG-1: online courses are a program type inside Programs.
-      { title: "Programs", url: "/admin/packages", also: ["/admin/packages/", "/admin/sessions/", "/admin/online-courses"] },
-      { title: "Promotions", url: "/admin/promotions" },
+      { title: "Programs", url: "/admin/packages", also: ["/admin/packages/", "/admin/sessions/", "/admin/online-courses"], tip: "What students can buy. Classes and lessons programs have class groups; online courses are sold for a partner site." },
+      { title: "Promotions", url: "/admin/promotions", tip: "Discount codes for checkout. Limit a code to some programs or to a number of uses." },
     ],
   },
   {
     key: "money",
     title: "Money",
     pages: [
-      { title: "Payments", url: "/admin/payments" },
-      { title: "Balances owed", url: "/admin/money/balances" },
-      { title: "Revenue", url: "/admin/money/revenue" },
+      { title: "Payments", url: "/admin/payments", tip: "Every payment attempt with who paid and for what. Search by reference to match a bank or card line." },
+      { title: "Balances owed", url: "/admin/money/balances", tip: "Students who still owe part of a program price or a fee. Open a student to take the payment." },
+      { title: "Revenue", url: "/admin/money/revenue", tip: "Money collected, by location and program. Pick a location in the header to see just that location." },
     ],
   },
   {
@@ -72,7 +74,7 @@ export const OFFICE_HUBS: Hub[] = [
     key: "settings",
     title: "Settings",
     pages: [
-      { title: "School", url: "/admin/settings" },
+      { title: "School", url: "/admin/settings", tip: "School details and rules. Scheduling rules, journey steps, fees and emails each have their own tab." },
       { title: "Locations", url: "/admin/locations" },
       { title: "Team", url: "/admin/members" },
       { title: "Vehicles", url: "/admin/vehicles" },

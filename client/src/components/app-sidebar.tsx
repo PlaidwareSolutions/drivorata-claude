@@ -153,7 +153,8 @@ export function AppSidebar() {
     money: Wallet, website: Globe, settings: Settings,
   };
   const activeHub = findHubPage(location)?.hub.key;
-  const officeItems = visibleHubs(currentTenant?.tenant.websiteEnabled !== false).map((h) => ({
+  // Only office staff get the hubs; instructors and students keep their own menu.
+  const officeItems = !isAdmin ? [] : visibleHubs(currentTenant?.tenant.websiteEnabled !== false).map((h) => ({
     key: h.key, title: h.title, url: h.pages[0].url, icon: hubIcons[h.key],
   }));
 
@@ -355,7 +356,7 @@ export function AppSidebar() {
               <SidebarMenuButton asChild data-active={location === "/admin/guide"}>
                 <Link href="/admin/guide" onClick={() => setOpenMobile(false)} data-testid="link-reference-guide">
                   <HelpCircle className="h-4 w-4" />
-                  <span>Reference Guide</span>
+                  <span>Help</span>
                 </Link>
               </SidebarMenuButton>
             </SidebarMenuItem>

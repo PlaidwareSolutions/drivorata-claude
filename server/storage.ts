@@ -166,6 +166,7 @@ import { generateReference } from "./payments/checkout-reference";
 import { PAYMENT_SECRET_COLUMNS, decryptSecret, encryptSecret, isEncrypted, mapSecrets, secretsKeyConfigured } from "./lib/secrets";
 import { isWithinAvailability, timeZoneResolver, type TimeZoneResolver } from "./lib/availability";
 import { ensureStudent, linkStudentUser } from "./lib/students";
+import { syncGuardianFromEnrollment } from "./lib/guardians";
 import { eq, and, or, ilike, inArray, isNotNull, isNull, ne, sql, desc, lt, count, type SQL } from "drizzle-orm";
 import {
   CartCheckoutError,
@@ -2088,6 +2089,7 @@ export class DatabaseStorage implements IStorage {
             reference: payment.reference ?? null,
             offeringId: item.offeringId ?? null,
           } as any).returning();
+          await syncGuardianFromEnrollment(enr, {}, tx);
           createdEnrollments.push(enr);
 
           if (item.offeringId && bookOfferings) {
@@ -2883,6 +2885,8 @@ export class DatabaseStorage implements IStorage {
     // MOD-1: every enrollment belongs to a student record.
     const studentId = enrollment.studentId ?? await ensureStudent(enrollment.tenantId, enrollment);
     const [created] = await db.insert(enrollments).values({ ...enrollment, studentId }).returning();
+    // MOD-2: the parent the buyer typed becomes a guardian of the student.
+    await syncGuardianFromEnrollment(created);
     return created;
   }
 
@@ -2890,6 +2894,8 @@ export class DatabaseStorage implements IStorage {
     const [updated] = await db.update(enrollments).set({ ...data, updatedAt: new Date() }).where(and(eq(enrollments.id, id), eq(enrollments.tenantId, tenantId))).returning();
     // MOD-1: an account created at activation is linked to the student.
     if (updated?.studentId && data.userId) await linkStudentUser(updated.studentId, data.userId);
+    // MOD-2: a parent typed or corrected later becomes a guardian too.
+    if (updated && data.parentEmail) await syncGuardianFromEnrollment(updated);
     return updated;
   }
 

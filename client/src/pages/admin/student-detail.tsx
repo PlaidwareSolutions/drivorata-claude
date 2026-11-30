@@ -76,6 +76,7 @@ interface StudentChargeRow {
 interface StudentDetailData {
   studentKey?: string | null;
   hasAccount?: boolean;
+  guardians?: Array<{ id: number; name: string; email: string | null; phone: string | null; relationship: string; hasAccount: boolean }>;
   licence?: { permitNumber: string | null; permitExpiry: string | null; permitIssuedAt?: string | null; licenseNumber: string | null; licenseExpiry: string | null } | null;
   permitIssuedAt?: string | null;
   roadTest?: Record<number, RoadTestEligibility | null>;
@@ -414,7 +415,24 @@ export default function StudentDetailPage() {
                 value={dobLabel ? `${dobLabel}${age != null ? ` (${age} yrs)` : ""}` : ""}
                 testId="text-contact-student-dob" />
             </div>
-            {hasParentInfo && (
+            {(data.guardians?.length ?? 0) > 0 ? (
+              <div className="space-y-3" data-testid="list-guardians">
+                <p className="text-xs uppercase tracking-wide text-muted-foreground font-medium flex items-center gap-2">
+                  <Users className="h-3 w-3" />
+                  Parents and guardians
+                </p>
+                {data.guardians!.map((g) => (
+                  <div key={g.id} className="space-y-2" data-testid={`guardian-${g.id}`}>
+                    <ContactRow icon={User} label={g.relationship === "parent" ? "Parent" : g.relationship}
+                      value={`${g.name}${g.hasAccount ? "" : " (no account yet)"}`} testId={`text-guardian-name-${g.id}`} />
+                    <ContactRow icon={Mail} label="Email" value={g.email ?? ""}
+                      href={g.email ? `mailto:${g.email}` : undefined} testId={`text-guardian-email-${g.id}`} />
+                    <ContactRow icon={Phone} label="Phone" value={g.phone ?? ""}
+                      href={g.phone ? `tel:${g.phone}` : undefined} testId={`text-guardian-phone-${g.id}`} />
+                  </div>
+                ))}
+              </div>
+            ) : hasParentInfo && (
               <div className="space-y-2">
                 <p className="text-xs uppercase tracking-wide text-muted-foreground font-medium flex items-center gap-2">
                   <Users className="h-3 w-3" />

@@ -1,3 +1,4 @@
+import { syncGuardianFromEnrollment } from "../lib/guardians";
 import { storage } from "../storage";
 import { db, pool } from "../db";
 import { and, eq } from "drizzle-orm";
@@ -367,6 +368,9 @@ async function ensureParentRole(enrollment: Enrollment) {
       parentName,
       enrollment.parentPhone
     );
+
+    // MOD-2: the parent's account is the guardian's account.
+    await syncGuardianFromEnrollment(enrollment, { userId: parentUser.id });
 
     const existingRoles = await storage.getTenantMemberRoles(enrollment.tenantId, parentUser.id);
     const hasParentRole = existingRoles.some(m => m.role === "parent");

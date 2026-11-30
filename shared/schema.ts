@@ -645,6 +645,51 @@ export const students = pgTable(
 export type Student = typeof students.$inferSelect;
 export type InsertStudent = typeof students.$inferInsert;
 
+// MOD-2: a parent or guardian, one per (school, email), linked to the
+// students they look after. A guardian with an account signs in with the
+// `parent` role.
+export const guardians = pgTable(
+  "guardians",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: integer("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    userId: varchar("user_id").references(() => users.id, { onDelete: "set null" }),
+    name: varchar("name").notNull(),
+    // Lower-cased.
+    email: varchar("email"),
+    phone: varchar("phone"),
+    createdAt: timestamp("created_at").defaultNow(),
+    updatedAt: timestamp("updated_at").defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("guardian_tenant_email_unique").on(table.tenantId, table.email),
+    index("guardian_tenant_user").on(table.tenantId, table.userId),
+  ]
+);
+
+export const studentGuardians = pgTable(
+  "student_guardians",
+  {
+    studentId: integer("student_id")
+      .notNull()
+      .references(() => students.id, { onDelete: "cascade" }),
+    guardianId: integer("guardian_id")
+      .notNull()
+      .references(() => guardians.id, { onDelete: "cascade" }),
+    relationship: varchar("relationship", { length: 40 }).notNull().default("parent"),
+    createdAt: timestamp("created_at").defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("student_guardian_pair_unique").on(table.studentId, table.guardianId),
+    index("student_guardian_guardian").on(table.guardianId),
+  ]
+);
+
+export type Guardian = typeof guardians.$inferSelect;
+export type StudentGuardian = typeof studentGuardians.$inferSelect;
+
 export const enrollments = pgTable(
   "enrollments",
   {

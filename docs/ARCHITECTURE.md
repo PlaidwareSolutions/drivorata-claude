@@ -26,6 +26,7 @@ Drivorata is a multi-tenant SaaS platform designed to optimize operations and en
 - **Multi-Role Support**: Users can hold multiple roles with role-aware navigation and conditional field display.
 - **Students (MOD-1)**: one `students` row per person per school (unique on tenant + lower-cased email); every enrollment has `studentId`. `server/lib/students.ts` finds or creates it on every enrollment write. Enrollment contact fields are the snapshot at purchase.
 - **Enrollment stage and payment state (MOD-3)**: `enrollments.stage` (applied, approved, in_progress, completed, cancelled) and `enrollments.paymentState` (unpaid, partly_paid, paid, refunded, expired) are derived from the legacy `status` by the `enrollments_derive_state` trigger on every insert and update, so no write path (including raw SQL) can let them drift; the app never writes them. The mapping is mirrored in `shared/enrollment-state.ts`. The public API still returns `status`.
+- **Guardians (MOD-2)**: `guardians` (one per school and lower-cased email, optional `userId`) and `student_guardians` (studentId, guardianId, relationship). `server/lib/guardians.ts` links an enrollment's student to the parent the buyer typed whenever an enrollment is created, checked out, edited or activated; activation sets the guardian's account to the parent account it creates. The enrollment parent fields stay as typed. Back-filled in `migrations/0021_guardians.sql`.
 
 ### Core Features
 - **Tenant Management**: Creation, customization, and branding for driving schools.

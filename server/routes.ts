@@ -102,6 +102,7 @@ import { buildToday } from "./today";
 import { listStudents } from "./students-list";
 import { journeyFor, syncJourney, syncJourneySoon, STEP_KEYS } from "./lib/journey";
 import { groupStudents, parseStudentKey, resolveStudentKey } from "./lib/student-key";
+import { guardiansForStudent } from "./lib/guardians";
 import { sendAdminEnrollmentNotification, sendCheckoutOwnerNotification } from "./admin-enrollment-notifications";
 import { sendAdminContactNotification, sendContactConfirmationToSender, sendContactReplyEmail } from "./contact-message-notifications";
 import { getEffectiveSender } from "./email-service";
@@ -3697,9 +3698,14 @@ export async function registerRoutes(
         ? members.find((m) => m.userId === targetUserId && m.role === "student") || members.find((m) => m.userId === targetUserId)
         : undefined;
 
+      // MOD-2: the student's parents and guardians.
+      const detailStudentId = key.studentId ?? studentEnrollments.find((e) => e.studentId)?.studentId ?? null;
+      const guardianRows = detailStudentId ? await guardiansForStudent(detailStudentId) : [];
+
       res.json({
         studentKey: targetUserId ?? (key.email ? `email:${key.email}` : null),
-        studentId: key.studentId ?? studentEnrollments.find((e) => e.studentId)?.studentId ?? null,
+        studentId: detailStudentId,
+        guardians: guardianRows.map((g) => ({ id: g.id, name: g.name, email: g.email, phone: g.phone, relationship: g.relationship, hasAccount: !!g.userId })),
         hasAccount: !!account,
         licence: membership ? {
           permitNumber: membership.permitNumber ?? null,

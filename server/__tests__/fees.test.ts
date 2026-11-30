@@ -9,12 +9,13 @@ import assert from "node:assert/strict";
 import type { Server } from "http";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "../db";
-import { payments, scheduleSessions, sessionChangeEmails as emails, studentCharges, tenants } from "@shared/schema";
+import { enrollments, payments, scheduleSessions, sessionChangeEmails as emails, studentCharges, tenants } from "@shared/schema";
 import { storage } from "../storage";
 import { completeProviderPayment } from "../payments/complete-payment";
 import { isLateChange } from "../lib/fees";
 import { shopCheckout } from "../shop/add-ons";
 import { getCheckoutStatus } from "../payments/checkout-status";
+import { familyFor } from "../family";
 import { startServer, seedSchool, type School, type FixtureUser } from "./fixtures/school-fixture";
 
 let server: Server;
@@ -273,5 +274,59 @@ test("storefront: a signed-in family lists fees and pays them by card", async ()
     assert.equal((await pub("POST", "/student/charges/checkout", { enrollmentId: s.enrollmentA }, token)).body.code, "NOTHING_OWED");
   } finally {
     Object.assign(shopCheckout, saved);
+  }
+});
+
+test("storefront: a family pays what's left of a program price by card", async () => {
+  const [t] = await db.select().from(tenants).where(eq(tenants.id, s.tenantId));
+  const pub = async (method: string, path: string, body?: unknown, token?: string) => {
+    const res = await fetch(`${baseUrl}/api/public/tenant/${t.slug}${path}`, {
+      method, headers: { "content-type": "application/json", ...(token ? { "x-student-token": token } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: res.status, body: res.headers.get("content-type")?.includes("json") ? await res.json() : null };
+  };
+  const email = `${s.user.studentA}@access-test.local`.toLowerCase();
+  // Make sure something is owed on the program: raise its price by $100.
+  const [e] = await db.select().from(enrollments).where(eq(enrollments.id, s.enrollmentA));
+  await db.update(enrollments).set({ priceSnapshotCents: (e.priceSnapshotCents ?? 0) + 10000 } as any).where(eq(enrollments.id, s.enrollmentA));
+  try {
+    const child = (await familyFor(s.tenantId, email)).children.find((c) => c.enrollments.some((x) => x.id === s.enrollmentA))!;
+    assert.ok(child.tuitionCents >= 10000);
+
+    assert.equal((await pub("POST", "/student/login-code", { email })).status, 200);
+    const [sent] = (await db.select().from(emails).where(and(eq(emails.tenantId, s.tenantId), eq(emails.recipientEmail, email))).orderBy(desc(emails.id)))
+      .filter((m) => /sign-in code/.test(m.subject));
+    const token = (await pub("POST", "/student/session", { email, code: /is (\d{6})/.exec(sent.body)![1] })).body.token;
+    assert.equal((await pub("POST", "/student/balance/checkout", { enrollmentId: s.enrollmentB }, token)).status, 404);
+
+    const saved = { ...shopCheckout };
+    const started: any[] = [];
+    shopCheckout.processor = async () => ({ settings: {} as any, provider: "STRIPE" as any });
+    shopCheckout.start = (async (_p: string, _s: unknown, payment: { id: number }, opts: any) => {
+      started.push(opts);
+      return { redirectUrl: `https://checkout.example/${payment.id}`, providerOrderId: `cs_${payment.id}` };
+    }) as any;
+    try {
+      const co = await pub("POST", "/student/balance/checkout", { enrollmentId: s.enrollmentA, successUrl: "https://school.example/account/payments" }, token);
+      assert.equal(co.status, 200, JSON.stringify(co.body));
+      assert.equal(co.body.amountCents, child.tuitionCents);
+      assert.match(started[0].successUrl, /ref=/);
+      const [p] = await db.select().from(payments).where(eq(payments.id, co.body.paymentId));
+      assert.equal(p.enrollmentId, s.enrollmentA);
+
+      // Confirmed by the processor: nothing re-activates, and nothing is left to pay.
+      const r = await completeProviderPayment(co.body.paymentId, { providerPaymentId: "pi_bal" });
+      assert.equal(r.completed, true);
+      const [after] = await db.select().from(enrollments).where(eq(enrollments.id, s.enrollmentA));
+      assert.equal(after.status, e.status);
+      const again = (await familyFor(s.tenantId, email)).children.find((c) => c.enrollments.some((x) => x.id === s.enrollmentA))!;
+      assert.equal(again.tuitionCents, 0);
+      assert.equal((await pub("POST", "/student/balance/checkout", { enrollmentId: s.enrollmentA }, token)).body.code, "NOTHING_OWED");
+    } finally {
+      Object.assign(shopCheckout, saved);
+    }
+  } finally {
+    await db.update(enrollments).set({ priceSnapshotCents: e.priceSnapshotCents } as any).where(eq(enrollments.id, s.enrollmentA));
   }
 });

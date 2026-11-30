@@ -10,6 +10,7 @@ import { storage } from "../storage";
 import { getRequestBaseUrl } from "../lib/request";
 import { enrollmentsForEmail } from "../slots/service";
 import { studentFromToken } from "../slots/routes";
+import { familyFor } from "../family";
 import { shopCheckout, withRef } from "./add-ons";
 
 export class ChargeError extends Error {
@@ -43,6 +44,41 @@ export async function startChargesCheckout(tenantId: number, enrollment: Enrollm
   return { redirectUrl: result.redirectUrl, paymentId: payment.id, reference: payment.reference ?? null, amountCents };
 }
 
+/** Enrollments whose program is already running; a pending one pays through its own checkout. */
+const BALANCE_PAYABLE = new Set(["confirmed", "active", "in_progress", "awaiting_approval", "completed"]);
+
+/**
+ * FEE-2: pay what's left of a child's program prices by card. The amount is
+ * the family view's tuitionCents for the child this enrollment belongs to;
+ * the payment is tied to the enrollment, so every balance (family view,
+ * Students list, Money) counts it. Completing it activates nothing: the
+ * enrollment is already running.
+ */
+export async function startBalanceCheckout(tenantId: number, email: string, enrollment: Enrollment, urls: { success: string; cancel: string }): Promise<ChargesCheckout> {
+  if (!BALANCE_PAYABLE.has(enrollment.status ?? "")) throw new ChargeError(400, "Nothing owed", "NOTHING_OWED");
+  const child = (await familyFor(tenantId, email)).children.find((c) => c.enrollments.some((e) => e.id === enrollment.id));
+  const amountCents = child?.tuitionCents ?? 0;
+  if (amountCents <= 0) throw new ChargeError(400, "Nothing owed", "NOTHING_OWED");
+  const proc = await shopCheckout.processor(tenantId);
+  if (!proc) throw new ChargeError(400, "Card payments aren't set up. Please pay at the office.", "PAYMENT_PROVIDER_NOT_CONFIGURED");
+  const payment = await storage.createPayment({
+    tenantId, enrollmentId: enrollment.id, provider: proc.provider, status: "CREATED", amountCents, currency: "USD",
+    idempotencyKey: crypto.randomUUID(),
+    metadataJson: { kind: "balance", enrollmentId: enrollment.id },
+  } as any);
+  const result = await shopCheckout.start(proc.provider, proc.settings, payment, {
+    amountCents, currency: "USD",
+    description: `Program balance${payment.reference ? ` (${payment.reference})` : ""}`,
+    reference: payment.reference,
+    customerEmail: enrollment.email,
+    successUrl: withRef(urls.success, payment.reference),
+    cancelUrl: urls.cancel,
+    metadata: { tenantId: String(tenantId), paymentId: String(payment.id), reference: payment.reference ?? "", kind: "balance" },
+  });
+  await storage.updatePayment(payment.id, { providerOrderId: result.providerOrderId, status: "PENDING" } as any);
+  return { redirectUrl: result.redirectUrl, paymentId: payment.id, reference: payment.reference ?? null, amountCents };
+}
+
 /** What a family sees: no office notes or staff ids. */
 export const publicCharge = (c: StudentCharge, studentName: string | null) => ({
   id: c.id, enrollmentId: c.enrollmentId, studentName, type: c.type, description: c.description,
@@ -56,6 +92,18 @@ const sendError = (res: any, err: unknown, fallback: string) => {
   console.error(`[Charges] ${fallback}:`, err);
   return res.status(500).json({ message: fallback });
 };
+
+/** The storefront's return URLs (https), or the school's page on drivorata.com. Null after a 400. */
+function returnUrls(req: any, res: any, slug: string, what: "fees" | "balance"): { success: string; cancel: string } | null {
+  const success = req.body?.successUrl === undefined ? null : httpsUrl.safeParse(req.body.successUrl);
+  const cancel = req.body?.cancelUrl === undefined ? null : httpsUrl.safeParse(req.body.cancelUrl);
+  if ((success && !success.success) || (cancel && !cancel.success)) {
+    res.status(400).json({ message: "successUrl and cancelUrl must be https URLs", code: "INVALID_DATA" });
+    return null;
+  }
+  const base = `${getRequestBaseUrl(req)}/site/${slug}`;
+  return { success: success?.data ?? `${base}?${what}Paid=1`, cancel: cancel?.data ?? `${base}?${what}Cancelled=1` };
+}
 
 export function registerStorefrontChargeRoutes(app: Express, requireApiKey: RequestHandler) {
   const signedIn = async (req: any, res: any) => {
@@ -83,20 +131,29 @@ export function registerStorefrontChargeRoutes(app: Express, requireApiKey: Requ
     }
   });
 
+  app.post("/api/public/tenant/:slug/student/balance/checkout", requireApiKey, async (req: any, res) => {
+    try {
+      const me = await signedIn(req, res);
+      if (!me) return;
+      const enrollment = me.enrollments.find((e) => e.id === Number(req.body?.enrollmentId));
+      if (!enrollment) return res.status(404).json({ message: "Enrollment not found" });
+      const urls = returnUrls(req, res, me.tenant.slug, "balance");
+      if (!urls) return;
+      res.json(await startBalanceCheckout(me.tenant.id, me.email, enrollment, urls));
+    } catch (err) {
+      sendError(res, err, "Could not start the payment");
+    }
+  });
+
   app.post("/api/public/tenant/:slug/student/charges/checkout", requireApiKey, async (req: any, res) => {
     try {
       const me = await signedIn(req, res);
       if (!me) return;
       const enrollment = me.enrollments.find((e) => e.id === Number(req.body?.enrollmentId));
       if (!enrollment) return res.status(404).json({ message: "Enrollment not found" });
-      const success = req.body?.successUrl === undefined ? null : httpsUrl.safeParse(req.body.successUrl);
-      const cancel = req.body?.cancelUrl === undefined ? null : httpsUrl.safeParse(req.body.cancelUrl);
-      if ((success && !success.success) || (cancel && !cancel.success)) return res.status(400).json({ message: "successUrl and cancelUrl must be https URLs", code: "INVALID_DATA" });
-      const base = `${getRequestBaseUrl(req)}/site/${me.tenant.slug}`;
-      res.json(await startChargesCheckout(me.tenant.id, enrollment, {
-        success: success?.data ?? `${base}?feesPaid=1`,
-        cancel: cancel?.data ?? `${base}?feesCancelled=1`,
-      }));
+      const urls = returnUrls(req, res, me.tenant.slug, "fees");
+      if (!urls) return;
+      res.json(await startChargesCheckout(me.tenant.id, enrollment, urls));
     } catch (err) {
       sendError(res, err, "Could not start the payment");
     }

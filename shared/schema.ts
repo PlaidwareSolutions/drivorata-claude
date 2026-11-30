@@ -724,8 +724,6 @@ export const enrollments = pgTable(
     stage: enrollmentStageEnum("stage").notNull().default("applied"),
     paymentState: enrollmentPaymentStateEnum("payment_state").notNull().default("unpaid"),
     notes: text("notes"),
-    classroomHoursCompleted: integer("classroom_hours_completed").default(0),
-    drivingHoursCompleted: integer("driving_hours_completed").default(0),
     cartId: varchar("cart_id"),
     offeringId: integer("offering_id"),
     isWaitlisted: boolean("is_waitlisted").default(false),

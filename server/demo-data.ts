@@ -470,8 +470,6 @@ export async function applyDemoData(tenantId: number): Promise<void> {
       status: ed.status,
       amountPaid: ed.pkg.price,
       priceSnapshotCents: ed.pkg.price,
-      classroomHoursCompleted: ed.status === "completed" ? ed.pkg.classroomHoursRequired : ed.status === "in_progress" ? Math.floor((ed.pkg.classroomHoursRequired ?? 0) * 0.6) : 0,
-      drivingHoursCompleted: ed.status === "completed" ? ed.pkg.driveHoursRequired : ed.status === "in_progress" ? Math.floor((ed.pkg.driveHoursRequired ?? 0) * 0.4) : 0,
     }).returning();
     insertedEnrollments.push({ ...enr, pkgDef: ed.pkg, studentUser: ed.student, daysAgo: ed.daysAgo, enrollStatus: ed.status });
   }

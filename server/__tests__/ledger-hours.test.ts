@@ -1,6 +1,6 @@
 // MOD-4: hours left come from the credit ledger only. The enrollments list
-// returns creditClassroom/creditDrive as ledger balances, whatever the legacy
-// *HoursCompleted columns say.
+// returns creditClassroom/creditDrive as ledger balances (the legacy
+// *HoursCompleted columns were dropped in CLN-2).
 process.env.TEST_AUTH_BYPASS = "1";
 process.env.SESSION_SECRET = process.env.SESSION_SECRET || "test-secret-mod4";
 process.env.NODE_ENV = process.env.NODE_ENV || "test";
@@ -41,8 +41,7 @@ after(async () => {
 });
 
 test("ledger balances per enrollment, batched", async () => {
-  const a = await storage.createEnrollment({ tenantId, firstName: "Ann", lastName: "Ray", email: `ann-${ts}@example.test`, status: "confirmed",
-    classroomHoursCompleted: 99, drivingHoursCompleted: 99 } as any);
+  const a = await storage.createEnrollment({ tenantId, firstName: "Ann", lastName: "Ray", email: `ann-${ts}@example.test`, status: "confirmed" } as any);
   const b = await storage.createEnrollment({ tenantId, firstName: "Bo", lastName: "Ray", email: `bo-${ts}@example.test`, status: "confirmed" } as any);
   const add = (enrollmentId: number, type: "CLASSROOM" | "DRIVE", delta: number, reason: any) =>
     storage.createCreditLedgerEntry({ tenantId, enrollmentId, type, delta, reason });
@@ -62,7 +61,7 @@ test("ledger balances per enrollment, batched", async () => {
   assert.equal(res.status, 200);
   const rows = await res.json();
   const ra = rows.find((r: any) => r.id === a.id);
-  assert.equal(ra.creditClassroom, 32, "from the ledger, not classroomHoursCompleted");
+  assert.equal(ra.creditClassroom, 32, "from the ledger");
   assert.equal(ra.creditDrive, 6);
   assert.equal(rows.find((r: any) => r.id === b.id).creditDrive, 0);
 });

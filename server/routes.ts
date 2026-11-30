@@ -5418,8 +5418,6 @@ export async function registerRoutes(
     status: z.enum(["pending", "pending_payment", "confirmed", "active", "in_progress", "completed", "cancelled", "expired", "refunded", "awaiting_approval"]).optional(),
     notes: z.string().optional(),
     locationId: z.number().nullable().optional(),
-    classroomHoursCompleted: z.number().optional(),
-    drivingHoursCompleted: z.number().optional(),
     firstName: z.string().min(1).optional(),
     lastName: z.string().min(1).optional(),
     email: z.string().email().optional(),

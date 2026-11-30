@@ -98,6 +98,7 @@ import type { StudentCharge } from "@shared/schema";
 import { classDateLines, loadEnrollmentContext } from "./enrollment-context";
 import { chargeLateChange, feesBlock, isLateChange, onAttendanceChange } from "./lib/fees";
 import { eligibilityFor, roadTestBlock, rulesFor, toYmd } from "./lib/road-test";
+import { buildToday } from "./today";
 import { journeyFor, syncJourney, syncJourneySoon, STEP_KEYS } from "./lib/journey";
 import { groupStudents, parseStudentKey, resolveStudentKey } from "./lib/student-key";
 import { sendAdminEnrollmentNotification, sendCheckoutOwnerNotification } from "./admin-enrollment-notifications";
@@ -4474,6 +4475,25 @@ export async function registerRoutes(
       res.json({ classroom, drive });
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch credit balance" });
+    }
+  });
+
+  // TODAY-1: the office work queue (and SETUP-1's checklist).
+  app.get("/api/tenants/:tenantId/today", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
+      const scope = await scopeFor(req, tenantId);
+      const pick = req.query.locationId ? parseInt(String(req.query.locationId)) : NaN;
+      let allowed = scope;
+      if (Number.isInteger(pick)) {
+        if (!inScope(scope, pick)) return res.status(403).json({ message: "That location is outside your access" });
+        allowed = new Set([pick]);
+      }
+      res.json(await buildToday(tenantId, allowed));
+    } catch (error) {
+      console.error("Failed to build today:", error);
+      res.status(500).json({ message: "Failed to load today" });
     }
   });
 

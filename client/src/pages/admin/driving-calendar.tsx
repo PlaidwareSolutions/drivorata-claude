@@ -258,8 +258,16 @@ export default function DrivingCalendarPage() {
   const { locations, selectedLocationId } = useLocationFilter();
   const { toast } = useToast();
   const activeLocations = locations.filter((l) => l.active !== false);
-  const [locationId, setLocationId] = useState<number | null>(null);
+  // TODAY-1: Today links here with ?enrollmentId=&locationId= to book one student.
+  const [focus] = useState(() => {
+    const q = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
+    const n = (k: string) => { const v = parseInt(q.get(k) ?? ""); return Number.isInteger(v) && v > 0 ? v : null; };
+    return { enrollmentId: n("enrollmentId"), locationId: n("locationId") };
+  });
+  const [focusEnrollmentId, setFocusEnrollmentId] = useState<number | null>(focus.enrollmentId);
+  const [locationId, setLocationId] = useState<number | null>(focus.locationId);
   useEffect(() => {
+    if (focus.locationId && !selectedLocationId) return;
     if (selectedLocationId) setLocationId(selectedLocationId);
     else if (!locationId && activeLocations[0]) setLocationId(activeLocations[0].id);
   }, [selectedLocationId, activeLocations.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -292,7 +300,10 @@ export default function DrivingCalendarPage() {
     },
     enabled: !!tenantId && !!locationId,
   });
-  const students = (queue?.students ?? []).filter((s) => !search || s.name.toLowerCase().includes(search.toLowerCase()));
+  const focused = focusEnrollmentId ? (queue?.students ?? []).find((s) => s.enrollmentId === focusEnrollmentId) : undefined;
+  const students = (queue?.students ?? [])
+    .filter((s) => !focusEnrollmentId || s.enrollmentId === focusEnrollmentId)
+    .filter((s) => !search || s.name.toLowerCase().includes(search.toLowerCase()));
 
   // Visible hours: the day's availability, padded, at least 8:00–18:00.
   const [gridStart, gridEnd] = useMemo(() => {
@@ -670,6 +681,12 @@ export default function DrivingCalendarPage() {
         <div className="flex gap-4 items-start">
           <aside className="w-64 shrink-0 space-y-2 hidden md:block" data-testid="panel-driving-queue">
             <p className="text-sm font-medium">Students needing lessons ({queue?.students.length ?? 0})</p>
+            {focusEnrollmentId && (
+              <div className="flex items-center justify-between gap-2 rounded-md bg-muted px-2 py-1 text-xs" data-testid="chip-queue-focus">
+                <span className="truncate">{focused ? `Booking ${focused.name}: drag onto a free time` : "This student has no driving hours left here"}</span>
+                <button className="underline shrink-0" onClick={() => setFocusEnrollmentId(null)} data-testid="button-queue-show-all">Show all</button>
+              </div>
+            )}
             <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a student" className="h-8" data-testid="input-queue-search" />
             <div className="space-y-1.5 max-h-[70vh] overflow-y-auto pr-1">
               {students.map((st) => <StudentCard key={st.enrollmentId} s={st} />)}

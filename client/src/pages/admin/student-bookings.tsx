@@ -146,10 +146,10 @@ export default function StudentBookingsPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "student", "available-sessions"] });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "student", "bookings"] });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "student", "enrollments"] });
-      toast({ title: "Session booked!" });
+      toast({ title: "Lesson booked!" });
     },
     onError: (error: Error) => {
-      toast({ title: error.message || "Failed to book session", variant: "destructive" });
+      toast({ title: error.message || "Failed to book lesson", variant: "destructive" });
     },
   });
 
@@ -161,7 +161,7 @@ export default function StudentBookingsPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "student", "bookings"] });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "student", "available-sessions"] });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "student", "enrollments"] });
-      toast({ title: "Booking cancelled. Credits will be restored if within the cancellation window." });
+      toast({ title: "Booking cancelled. Hours will be restored if within the cancellation window." });
     },
     onError: (error: Error) => {
       toast({ title: error.message || "Failed to cancel booking", variant: "destructive" });
@@ -200,9 +200,9 @@ export default function StudentBookingsPage() {
     <div className="p-6">
       <Tabs defaultValue="available">
         <div className="flex items-center justify-between gap-4 flex-wrap mb-6">
-          <h1 className="text-2xl font-bold" data-testid="text-page-title">Book a Session</h1>
+          <h1 className="text-2xl font-bold" data-testid="text-page-title">Book a Lesson</h1>
           <TabsList>
-            <TabsTrigger value="available" data-testid="tab-available-sessions">Available Sessions</TabsTrigger>
+            <TabsTrigger value="available" data-testid="tab-available-sessions">Available Lessons</TabsTrigger>
             <TabsTrigger value="bookings" data-testid="tab-my-bookings">My Bookings</TabsTrigger>
             <TabsTrigger value="driving" data-testid="tab-book-driving">Book driving</TabsTrigger>
           </TabsList>
@@ -253,9 +253,9 @@ export default function StudentBookingsPage() {
               {selectedEnrollment && (
                 <div className="flex items-center gap-2 flex-wrap" data-testid="credit-summary">
                   <BookOpen className="h-4 w-4 text-muted-foreground" />
-                  <span className="text-sm font-medium">{selectedEnrollment.package?.name || "Package"}</span>
-                  <Badge variant="outline">Classroom Credits: {selectedEnrollment.creditClassroom} remaining</Badge>
-                  <Badge variant="outline">Drive Credits: {selectedEnrollment.creditDrive} remaining</Badge>
+                  <span className="text-sm font-medium">{selectedEnrollment.package?.name || "Program"}</span>
+                  <Badge variant="outline">Classroom Hours: {selectedEnrollment.creditClassroom} remaining</Badge>
+                  <Badge variant="outline">Drive Hours: {selectedEnrollment.creditDrive} remaining</Badge>
                 </div>
               )}
 
@@ -294,7 +294,7 @@ export default function StudentBookingsPage() {
                 <Card>
                   <CardContent className="p-6">
                     <p className="text-muted-foreground" data-testid="text-no-sessions">
-                      No available sessions match your filters.
+                      No available lessons match your filters.
                     </p>
                   </CardContent>
                 </Card>
@@ -323,7 +323,7 @@ export default function StudentBookingsPage() {
                           </AlertDialogTrigger>
                           <AlertDialogContent>
                             <AlertDialogHeader>
-                              <AlertDialogTitle>Book this session?</AlertDialogTitle>
+                              <AlertDialogTitle>Book this lesson?</AlertDialogTitle>
                               <AlertDialogDescription>
                                 This will use 1 {session.type.toLowerCase()} credit.
                               </AlertDialogDescription>
@@ -388,7 +388,7 @@ export default function StudentBookingsPage() {
             <Card>
               <CardContent className="p-6">
                 <p className="text-muted-foreground" data-testid="text-no-bookings">
-                  You haven't booked any sessions yet.
+                  You haven't booked any lessons yet.
                 </p>
               </CardContent>
             </Card>

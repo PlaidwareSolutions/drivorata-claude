@@ -80,7 +80,7 @@ function PackageCombobox({
   excludeId,
   testIdTrigger,
   testIdOptionPrefix,
-  placeholder = "Pick a package…",
+  placeholder = "Pick a program…",
   disabled,
 }: PackageComboboxProps) {
   const sorted = useMemo(() => {
@@ -103,7 +103,7 @@ function PackageCombobox({
       <SelectContent>
         {sorted.length === 0 ? (
           <div className="px-2 py-1.5 text-sm text-muted-foreground">
-            No eligible packages.
+            No eligible programs.
           </div>
         ) : (
           sorted.map((p) => (
@@ -188,7 +188,7 @@ export function ChangeOfferingPackageDialog({
 
   const mutation = useMutation({
     mutationFn: async () => {
-      if (!offering || !targetPkg) throw new Error("Pick a target package");
+      if (!offering || !targetPkg) throw new Error("Pick a target program");
       const res = await fetch(`/api/tenants/${tenantId}/schedule-offerings/${offering.id}`, {
         method: "PATCH",
         credentials: "include",
@@ -198,7 +198,7 @@ export function ChangeOfferingPackageDialog({
       if (!res.ok) {
         let body: any = null;
         try { body = await res.json(); } catch { /* noop */ }
-        const err = new Error(body?.message || "Failed to change package") as Error & {
+        const err = new Error(body?.message || "Failed to change program") as Error & {
           status?: number;
           code?: string;
           conflictingEnrollmentIds?: number[];
@@ -220,7 +220,7 @@ export function ChangeOfferingPackageDialog({
           queryKey: ["/api/tenants", tenantId, "schedule-offerings", offering.id, "audit"],
         });
       }
-      toast({ title: "Package changed", description: `Cohort moved to "${targetPkg?.name}".` });
+      toast({ title: "Program changed", description: `Class group moved to "${targetPkg?.name}".` });
       onOpenChange(false);
       if (targetPkg) onChanged?.(targetPkg.id);
     },
@@ -231,11 +231,11 @@ export function ChangeOfferingPackageDialog({
           title: "Audience mismatch",
           description:
             err.message ||
-            `Target package's age range excludes ${n} existing enrollee${n === 1 ? "" : "s"}. Resolve those bookings first.`,
+            `Target program's age range excludes ${n} existing enrollee${n === 1 ? "" : "s"}. Resolve those bookings first.`,
           variant: "destructive",
         });
       } else {
-        toast({ title: err.message || "Failed to change package", variant: "destructive" });
+        toast({ title: err.message || "Failed to change program", variant: "destructive" });
       }
     },
   });
@@ -261,14 +261,14 @@ export function ChangeOfferingPackageDialog({
 
         <div className="space-y-4">
           <div className="text-sm">
-            <p className="text-muted-foreground">Current package</p>
+            <p className="text-muted-foreground">Current program</p>
             <p className="font-medium" data-testid="text-current-package">
               {currentPkg?.name ?? "—"}
             </p>
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-sm font-medium">Target package</label>
+            <label className="text-sm font-medium">Target program</label>
             <PackageCombobox
               packages={cohortPackages}
               value={targetId}
@@ -278,7 +278,7 @@ export function ChangeOfferingPackageDialog({
               testIdOptionPrefix="option-target-package"
             />
             <p className="text-xs text-muted-foreground">
-              Only Cohort packages are shown — Non-cohort packages can't hold a
+              Only programs with class groups are shown — single-item programs can't hold a
               cohort.
             </p>
           </div>
@@ -315,7 +315,7 @@ export function ChangeOfferingPackageDialog({
               <div>
                 <p className="font-medium">Existing bookings keep their original pricing</p>
                 <p>
-                  Sessions, bookings, and enrollment price snapshots stay with the cohort and will
+                  Classes, bookings, and enrollment price snapshots stay with the class group and will
                   not change. New bookings and receipts will use the target package's terms going
                   forward.
                 </p>
@@ -355,7 +355,7 @@ export function ChangeOfferingPackageDialog({
             disabled={saveDisabled}
             data-testid="button-confirm-change-package"
           >
-            {mutation.isPending ? "Moving…" : "Move to package"}
+            {mutation.isPending ? "Moving…" : "Move to program"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -468,7 +468,7 @@ export function BulkMovePackageDialog({
     setRunning(false);
     queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "schedule-offerings"] });
     if (failures.length === 0) {
-      toast({ title: "Cohorts moved", description: `${moved} moved${skipped ? `, ${skipped} already on target` : ""}.` });
+      toast({ title: "Class groups moved", description: `${moved} moved${skipped ? `, ${skipped} already on target` : ""}.` });
     } else {
       toast({
         title: `${moved} moved, ${failures.length} blocked`,
@@ -488,13 +488,13 @@ export function BulkMovePackageDialog({
         <DialogHeader>
           <DialogTitle>Move {offerings.length} cohort{offerings.length === 1 ? "" : "s"} to package…</DialogTitle>
           <DialogDescription>
-            All selected cohorts will be re-parented to the chosen package. Cohorts with active
+            All selected class groups will be re-parented to the chosen program. Class groups with active
             enrollees outside the target package's age range will be skipped with an error.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <label className="text-sm font-medium">Target package</label>
+            <label className="text-sm font-medium">Target program</label>
             <PackageCombobox
               packages={cohortPackages}
               value={targetId}
@@ -503,12 +503,12 @@ export function BulkMovePackageDialog({
               testIdOptionPrefix="option-bulk-target-package"
             />
             <p className="text-xs text-muted-foreground">
-              Only Cohort packages are shown.
+              Only programs with class groups are shown.
             </p>
           </div>
 
           <div className="text-sm space-y-1">
-            <p className="text-muted-foreground">Selected cohorts ({offerings.length})</p>
+            <p className="text-muted-foreground">Selected class groups ({offerings.length})</p>
             <ul className="text-xs max-h-40 overflow-y-auto rounded border divide-y">
               {perOffering.map(({ offering: o, impact, mismatch, sameAsTarget }) => (
                 <li
@@ -554,7 +554,7 @@ export function BulkMovePackageDialog({
                   bookings or enrollments
                 </p>
                 <p>
-                  Their session bookings and price snapshots will stay with the cohort. New bookings
+                  Their class bookings and price snapshots will stay with the class group. New bookings
                   will use the target package's terms.
                 </p>
               </div>
@@ -573,7 +573,7 @@ export function BulkMovePackageDialog({
                   skipped
                 </p>
                 <p>
-                  Active enrollees fall outside the target package's age range
+                  Active enrollees fall outside the target program's age range
                   ({targetPkg.ageMin ?? "—"}–{targetPkg.ageMax ?? "—"}). Only the remaining{" "}
                   {movableCount} cohort{movableCount === 1 ? "" : "s"} will move.
                 </p>
@@ -602,7 +602,7 @@ export function BulkMovePackageDialog({
             disabled={saveDisabled}
             data-testid="button-confirm-bulk-move"
           >
-            {running ? "Moving…" : `Move ${movableCount || ""} cohort${movableCount === 1 ? "" : "s"}`}
+            {running ? "Moving…" : `Move ${movableCount || ""} class group${movableCount === 1 ? "" : "s"}`}
           </Button>
         </DialogFooter>
       </DialogContent>

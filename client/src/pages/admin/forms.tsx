@@ -189,7 +189,7 @@ function TemplateEditor({ tenantId, id }: { tenantId: number; id: number }) {
 
         <section className="space-y-2">
           <h3 className="font-medium text-sm">Offer for</h3>
-          <p className="text-xs text-muted-foreground">Leave all unticked to offer it for every package.</p>
+          <p className="text-xs text-muted-foreground">Leave all unticked to offer it for every program.</p>
           <div className="flex flex-wrap gap-3">
             {packages.map((p) => (
               <label key={p.id} className="flex items-center gap-1.5 text-sm">

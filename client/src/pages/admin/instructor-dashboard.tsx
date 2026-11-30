@@ -161,7 +161,7 @@ function SessionCard({ session, tenantId }: { session: InstructorSession; tenant
             </div>
           ) : bookings.length === 0 ? (
             <p className="text-sm text-muted-foreground" data-testid={`text-no-bookings-${session.id}`}>
-              No students booked for this session.
+              No students booked for this lesson.
             </p>
           ) : (
             <div className="space-y-2">
@@ -251,7 +251,7 @@ export default function InstructorDashboardPage() {
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
           <div className="flex items-center gap-3 flex-wrap">
-            <h1 className="text-2xl font-bold" data-testid="text-page-title">My Sessions</h1>
+            <h1 className="text-2xl font-bold" data-testid="text-page-title">My Lessons</h1>
             <LocationFilterIndicator appliesHere />
           </div>
           <p className="text-muted-foreground" data-testid="text-display-date">
@@ -276,7 +276,7 @@ export default function InstructorDashboardPage() {
         </div>
       ) : sortedSessions.length === 0 ? (
         <p className="text-muted-foreground" data-testid="text-no-sessions">
-          No sessions scheduled for this date.
+          No lessons scheduled for this date.
         </p>
       ) : (
         <div className="space-y-4">

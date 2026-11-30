@@ -344,9 +344,9 @@ function GeneralTab({ tenantId }: { tenantId: number }) {
               <FormField control={form.control} name="showPendingInterest" render={({ field }) => (
                 <FormItem className="flex items-center justify-between rounded-md border p-3">
                   <div className="pr-4">
-                    <FormLabel className="m-0">Show "considering" hint on cohort picker</FormLabel>
+                    <FormLabel className="m-0">Show "considering" hint on class group picker</FormLabel>
                     <FormDescription>
-                      Displays a soft social-proof indicator (e.g. "3 considering") next to scheduled classes on your public site when shoppers have started checkout for a cohort. Capacity and seat availability are unaffected.
+                      Displays a soft social-proof indicator (e.g. "3 considering") next to scheduled classes on your public site when shoppers have started checkout for a class group. Capacity and seat availability are unaffected.
                     </FormDescription>
                   </div>
                   <FormControl>
@@ -363,7 +363,7 @@ function GeneralTab({ tenantId }: { tenantId: number }) {
                   <div className="pr-4">
                     <FormLabel className="m-0">Approve each new enrollment</FormLabel>
                     <FormDescription>
-                      After a card payment, the enrollment waits on the Enrollments page under "Awaiting approval". The student gets their credits but can't book lessons until you approve, and approving emails them their next step. Cash payments you confirm in person don't need a second approval.
+                      After a card payment, the enrollment waits on the Enrollments page under "Awaiting approval". The student gets their hours but can't book lessons until you approve, and approving emails them their next step. Cash payments you confirm in person don't need a second approval.
                     </FormDescription>
                   </div>
                   <FormControl>
@@ -518,7 +518,7 @@ function RoadTestRulesCard({ tenantId, rules }: { tenantId: number; rules: Parti
           {num("permitDaysUnder18", "Permit held (days), under 18")}
           {num("permitDaysAdult", "Permit held (days), 18 and over")}
         </div>
-        {toggle("requireHours", "All package hours attended", "Classroom, driving practice and observation.")}
+        {toggle("requireHours", "All program hours attended", "Classroom, driving practice and observation.")}
         {toggle("blockOnOwed", "Nothing owed", "Unpaid fees make the student not eligible.")}
         {toggle("enforce", "Refuse road test bookings when not eligible", "Admins can still book with a reason, which is logged.")}
         <Button onClick={() => save.mutate()} disabled={save.isPending} data-testid="button-save-road-test">Save rules</Button>
@@ -634,7 +634,7 @@ function JourneyCardSettings({ tenantId, config, emails }: { tenantId: number; c
             );
           })}
         </div>
-        <p className="text-xs text-muted-foreground">Steps for things a package doesn't include are skipped automatically, as is office approval when you don't require it.</p>
+        <p className="text-xs text-muted-foreground">Steps for things a program doesn't include are skipped automatically, as is office approval when you don't require it.</p>
         <Button onClick={() => save.mutate()} disabled={save.isPending} data-testid="button-save-journey">Save journey</Button>
       </CardContent>
     </Card>

@@ -275,7 +275,7 @@ function OnlineCourseFormFields({
           name="locationIds"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Locations Offering This Course</FormLabel>
+              <FormLabel>Locations offering this course</FormLabel>
               {!locations || locations.length === 0 ? (
                 <FormDescription>
                   No locations defined yet. Add locations on the Locations page first.

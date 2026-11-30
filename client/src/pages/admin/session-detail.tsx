@@ -149,7 +149,7 @@ export default function SessionDetailPage() {
     queryKey: ["/api/tenants", tenantId, "sessions", sessionId, "detail"],
     queryFn: async () => {
       const res = await fetch(`/api/tenants/${tenantId}/sessions/${sessionId}/detail`, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch session detail");
+      if (!res.ok) throw new Error("Failed to fetch class detail");
       return res.json();
     },
     enabled: !!tenantId && !!sessionId,
@@ -203,13 +203,13 @@ export default function SessionDetailPage() {
         <Link href={fallbackHref}>
           <Button variant="ghost" size="sm" className="mb-4" data-testid="button-back-schedule">
             <ArrowLeft className="h-4 w-4 mr-1" />
-            Back to Cohort
+            Back to Class group
           </Button>
         </Link>
         <Card>
           <CardContent className="py-12 text-center text-muted-foreground">
             <Calendar className="h-10 w-10 mx-auto mb-3 opacity-50" />
-            <p className="text-base font-medium">Session not found</p>
+            <p className="text-base font-medium">Class not found</p>
           </CardContent>
         </Card>
       </div>
@@ -233,20 +233,20 @@ export default function SessionDetailPage() {
     <div className="p-6">
       <Breadcrumbs
         items={[
-          { label: "Packages", href: "/admin/packages" },
+          { label: "Programs", href: "/admin/packages" },
           pkgIdForNav
-            ? { label: pkgData?.name ?? "Package", href: `/admin/packages/${pkgIdForNav}` }
-            : { label: "Package", href: "/admin/packages" },
+            ? { label: pkgData?.name ?? "Program", href: `/admin/packages/${pkgIdForNav}` }
+            : { label: "Program", href: "/admin/packages" },
           cohortId && pkgIdForNav
-            ? { label: offeringData?.name ?? "Cohort", href: `/admin/packages/${pkgIdForNav}/cohorts/${cohortId}` }
-            : { label: "Cohort" },
+            ? { label: offeringData?.name ?? "Class group", href: `/admin/packages/${pkgIdForNav}/cohorts/${cohortId}` }
+            : { label: "Class group" },
           { label: `${formatDate(session.startAt)} · ${formatTime(session.startAt)}` },
         ]}
       />
       <Link href={backHref}>
         <Button variant="ghost" size="sm" className="mb-4" data-testid="button-back-schedule">
           <ArrowLeft className="h-4 w-4 mr-1" />
-          Back to Cohort
+          Back to Class group
         </Button>
       </Link>
 
@@ -383,7 +383,7 @@ export default function SessionDetailPage() {
           {bookings.length === 0 ? (
             <div className="py-8 text-center text-muted-foreground">
               <Users className="h-8 w-8 mx-auto mb-2 opacity-50" />
-              <p className="text-sm">No students booked for this session</p>
+              <p className="text-sm">No students booked for this class</p>
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -391,9 +391,9 @@ export default function SessionDetailPage() {
                 <thead>
                   <tr className="border-b text-left text-sm text-muted-foreground">
                     <th className="px-4 py-3 font-medium">Student</th>
-                    <th className="px-4 py-3 font-medium hidden md:table-cell">Package</th>
+                    <th className="px-4 py-3 font-medium hidden md:table-cell">Program</th>
                     <th className="px-4 py-3 font-medium">Attendance</th>
-                    <th className="px-4 py-3 font-medium hidden md:table-cell">Credits Used</th>
+                    <th className="px-4 py-3 font-medium hidden md:table-cell">Hours Used</th>
                     <th className="px-4 py-3 font-medium hidden lg:table-cell">Booked On</th>
                   </tr>
                 </thead>
@@ -470,7 +470,7 @@ export default function SessionDetailPage() {
         </CardHeader>
         <CardContent>
           {fulfillablePackages.length === 0 ? (
-            <p className="text-sm text-muted-foreground">This session does not currently fulfill any package's required hours.</p>
+            <p className="text-sm text-muted-foreground">This class does not currently fulfill any program's required hours.</p>
           ) : (
             <div className="flex flex-wrap gap-2" data-testid="list-fulfillable-packages">
               {fulfillablePackages.map((p) => (
@@ -483,7 +483,7 @@ export default function SessionDetailPage() {
             </div>
           )}
           <p className="text-xs text-muted-foreground mt-2">
-            Students enrolled in these packages can book this session and have it deduct from their credit balance.
+            Students enrolled in these programs can book this class and have it deduct from their hours balance.
           </p>
         </CardContent>
       </Card>

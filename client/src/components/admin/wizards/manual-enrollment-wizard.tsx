@@ -63,8 +63,8 @@ interface ManualEnrollmentWizardProps {
 
 const STEPS: WizardStep[] = [
   { key: "student", title: "Student" },
-  { key: "package", title: "Package & Location" },
-  { key: "offering", title: "Cohort" },
+  { key: "package", title: "Program & Location" },
+  { key: "offering", title: "Class group" },
   { key: "payment", title: "Payment" },
   { key: "review", title: "Review" },
 ];
@@ -437,10 +437,10 @@ export function ManualEnrollmentWizard({ tenantId, open, onOpenChange }: ManualE
       {stepIdx === 1 && (
         <div className="space-y-3">
           <div className="space-y-1">
-            <Label>Package *</Label>
+            <Label>Program *</Label>
             <Select value={packageId ? String(packageId) : ""} onValueChange={(v) => setPackageId(parseInt(v, 10))}>
               <SelectTrigger data-testid="select-me-package">
-                <SelectValue placeholder="Choose a package..." />
+                <SelectValue placeholder="Choose a program..." />
               </SelectTrigger>
               <SelectContent>
                 {packages.filter((p) => p.active).map((p) => (
@@ -470,7 +470,7 @@ export function ManualEnrollmentWizard({ tenantId, open, onOpenChange }: ManualE
               </Label>
               {allowedLocationIds !== null && allowedLocationIds.length === 0 ? (
                 <p className="text-xs text-destructive" data-testid="text-me-no-allowed-locations">
-                  This package isn't available at any active location yet. Update its allowed locations first.
+                  This program isn't available at any active location yet. Update its allowed locations first.
                 </p>
               ) : (
                 <Select value={locationId ? String(locationId) : "none"} onValueChange={(v) => setLocationId(v === "none" ? null : parseInt(v, 10))}>
@@ -489,7 +489,7 @@ export function ManualEnrollmentWizard({ tenantId, open, onOpenChange }: ManualE
               )}
               {locationRequired && (
                 <p className="text-[11px] text-muted-foreground">
-                  This package is restricted to specific locations.
+                  This program is restricted to specific locations.
                 </p>
               )}
             </div>
@@ -500,17 +500,17 @@ export function ManualEnrollmentWizard({ tenantId, open, onOpenChange }: ManualE
       {stepIdx === 2 && (
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">
-            Optionally assign this student to an existing cohort (schedule offering).
+            Optionally assign this student to an existing class group (schedule class group).
             You can leave this blank and book sessions later.
           </p>
           <div className="space-y-1">
-            <Label>Cohort</Label>
+            <Label>Class group</Label>
             <Select value={offeringId ? String(offeringId) : "none"} onValueChange={(v) => setOfferingId(v === "none" ? null : parseInt(v, 10))}>
               <SelectTrigger data-testid="select-me-offering">
-                <SelectValue placeholder="No cohort assignment" />
+                <SelectValue placeholder="No class group assignment" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="none">No cohort</SelectItem>
+                <SelectItem value="none">No class group</SelectItem>
                 {filteredOfferings.map((o) => (
                   <SelectItem key={o.id} value={String(o.id)} data-testid={`option-me-offering-${o.id}`}>
                     {o.name} <Badge variant="outline" className="ml-2 text-[10px]">{o.status}</Badge>
@@ -519,7 +519,7 @@ export function ManualEnrollmentWizard({ tenantId, open, onOpenChange }: ManualE
               </SelectContent>
             </Select>
             {filteredOfferings.length === 0 && (
-              <p className="text-xs text-muted-foreground">No matching offerings for this package and location.</p>
+              <p className="text-xs text-muted-foreground">No matching class groups for this program and location.</p>
             )}
           </div>
         </div>
@@ -540,14 +540,14 @@ export function ManualEnrollmentWizard({ tenantId, open, onOpenChange }: ManualE
               <RadioGroupItem value="CASH_PAID" id="pm-cash" data-testid="radio-me-payment-cash" />
               <div className="flex-1">
                 <Label htmlFor="pm-cash" className="font-medium cursor-pointer">Paid in cash today</Label>
-                <p className="text-xs text-muted-foreground">Mark as paid in cash, confirm enrollment, and grant package credits.</p>
+                <p className="text-xs text-muted-foreground">Mark as paid in cash, confirm enrollment, and grant program hours.</p>
               </div>
             </div>
             <div className="flex items-start gap-2 border rounded-md p-3">
               <RadioGroupItem value="EXTERNAL" id="pm-external" data-testid="radio-me-payment-external" />
               <div className="flex-1">
                 <Label htmlFor="pm-external" className="font-medium cursor-pointer">Paid via external method</Label>
-                <p className="text-xs text-muted-foreground">Already received payment outside Drivorata (e.g. check, transfer). Confirm and grant credits.</p>
+                <p className="text-xs text-muted-foreground">Already received payment outside Drivorata (e.g. check, transfer). Confirm and grant hours.</p>
               </div>
             </div>
           </RadioGroup>
@@ -577,10 +577,10 @@ export function ManualEnrollmentWizard({ tenantId, open, onOpenChange }: ManualE
           </Card>
           <Card>
             <CardContent className="pt-3 space-y-1">
-              <p className="font-medium">Package & Location</p>
+              <p className="font-medium">Program & Location</p>
               <p>{selectedPackage?.name} — {formatPrice(selectedPackage?.price ?? 0)}</p>
               <p className="text-xs text-muted-foreground">Location: {selectedLocation?.name ?? "Any"}</p>
-              {offeringId && <p className="text-xs text-muted-foreground">Cohort: {filteredOfferings.find(o => o.id === offeringId)?.name}</p>}
+              {offeringId && <p className="text-xs text-muted-foreground">Class group: {filteredOfferings.find(o => o.id === offeringId)?.name}</p>}
             </CardContent>
           </Card>
           <Card>
@@ -588,8 +588,8 @@ export function ManualEnrollmentWizard({ tenantId, open, onOpenChange }: ManualE
               <p className="font-medium">Payment</p>
               <p>
                 {paymentMethod === "PENDING" && "Pending — student will pay later"}
-                {paymentMethod === "CASH_PAID" && "Paid in cash — credits will be granted"}
-                {paymentMethod === "EXTERNAL" && "Paid externally — credits will be granted"}
+                {paymentMethod === "CASH_PAID" && "Paid in cash — hours will be granted"}
+                {paymentMethod === "EXTERNAL" && "Paid externally — hours will be granted"}
               </p>
               {notes && <p className="text-xs text-muted-foreground italic">"{notes}"</p>}
             </CardContent>

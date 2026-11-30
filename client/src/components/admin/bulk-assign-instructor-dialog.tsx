@@ -171,7 +171,7 @@ export function BulkAssignInstructorDialog({
   const mutation = useMutation({
     mutationFn: async () => {
       if (!pickedInstructor) throw new Error("Pick an instructor (or Unassign) first");
-      if (selectedIds.size === 0) throw new Error("Select at least one session");
+      if (selectedIds.size === 0) throw new Error("Select at least one class");
       const body = {
         sessionIds: Array.from(selectedIds),
         instructorId: pickedInstructor === UNASSIGN_VALUE ? null : pickedInstructor,
@@ -196,7 +196,7 @@ export function BulkAssignInstructorDialog({
       }
       const skipMsg = data.skipped.length > 0 ? `, ${data.skipped.length} skipped` : "";
       toast({
-        title: `${data.updated} session${data.updated !== 1 ? "s" : ""} updated${skipMsg}`,
+        title: `${data.updated} class${data.updated !== 1 ? "s" : ""} updated${skipMsg}`,
       });
     },
     onError: (err: any) => {
@@ -215,7 +215,7 @@ export function BulkAssignInstructorDialog({
         <DialogHeader>
           <DialogTitle>Bulk-assign instructor</DialogTitle>
           <DialogDescription>
-            Pick a set of scheduled sessions and assign (or swap) an instructor in one step. Per-session
+            Pick a set of scheduled classes and assign (or swap) an instructor in one step. Per-class
             conflicts are checked on the server; conflicting sessions are skipped and reported.
           </DialogDescription>
         </DialogHeader>
@@ -224,11 +224,11 @@ export function BulkAssignInstructorDialog({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {!hideOfferingFilter && offerings.length > 0 && (
               <div>
-                <Label className="text-xs">Cohort</Label>
+                <Label className="text-xs">Class group</Label>
                 <Select value={filterOffering} onValueChange={setFilterOffering}>
                   <SelectTrigger data-testid="bulk-filter-offering"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={ANY_VALUE}>Any cohort</SelectItem>
+                    <SelectItem value={ANY_VALUE}>Any class group</SelectItem>
                     {offerings.map((o) => (
                       <SelectItem key={o.id} value={String(o.id)}>{o.name}</SelectItem>
                     ))}
@@ -284,7 +284,7 @@ export function BulkAssignInstructorDialog({
               data-testid="bulk-filter-unassigned-only"
             />
             <Label htmlFor="bulk-unassigned-only" className="text-sm font-normal">
-              Unassigned sessions only
+              Unassigned classes only
             </Label>
           </div>
 
@@ -306,7 +306,7 @@ export function BulkAssignInstructorDialog({
             <ScrollArea className="h-64">
               {filteredSessions.length === 0 ? (
                 <div className="p-6 text-center text-sm text-muted-foreground">
-                  No scheduled sessions match these filters.
+                  No scheduled classes match these filters.
                 </div>
               ) : (
                 <ul className="divide-y">
@@ -394,7 +394,7 @@ export function BulkAssignInstructorDialog({
             <Users className="h-4 w-4 mr-1" />
             {mutation.isPending
               ? "Assigning…"
-              : `Assign ${targetLabel} to ${selectedIds.size} session${selectedIds.size !== 1 ? "s" : ""}`}
+              : `Assign ${targetLabel} to ${selectedIds.size} class${selectedIds.size !== 1 ? "s" : ""}`}
           </Button>
         </DialogFooter>
       </DialogContent>

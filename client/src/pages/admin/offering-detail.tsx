@@ -212,9 +212,9 @@ export default function OfferingDetailPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "schedule-offerings"] });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "schedule-offerings", oid] });
-      toast({ title: "Cohort updated" });
+      toast({ title: "Class group updated" });
     },
-    onError: () => toast({ title: "Failed to update cohort", variant: "destructive" }),
+    onError: () => toast({ title: "Failed to update class group", variant: "destructive" }),
   });
 
   const deleteMut = useMutation({
@@ -222,10 +222,10 @@ export default function OfferingDetailPage() {
       apiRequest("DELETE", `/api/tenants/${tenantId}/schedule-offerings/${oid}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "schedule-offerings"] });
-      toast({ title: "Cohort deleted" });
+      toast({ title: "Class group deleted" });
       navigate("/admin/calendar?manageOfferings=1");
     },
-    onError: () => toast({ title: "Failed to delete cohort", variant: "destructive" }),
+    onError: () => toast({ title: "Failed to delete class group", variant: "destructive" }),
   });
 
   if (offeringQuery.isLoading) {
@@ -254,7 +254,7 @@ export default function OfferingDetailPage() {
         </Link>
         <Card>
           <CardContent className="p-8 text-center text-muted-foreground">
-            Cohort not found.
+            Class group not found.
           </CardContent>
         </Card>
       </div>
@@ -290,10 +290,10 @@ export default function OfferingDetailPage() {
       <div>
         <Breadcrumbs
           items={[
-            { label: "Packages", href: "/admin/packages" },
+            { label: "Programs", href: "/admin/packages" },
             parentPkg
               ? { label: parentPkg.name, href: `/admin/packages/${parentPkg.id}` }
-              : { label: "Package", href: "/admin/packages" },
+              : { label: "Program", href: "/admin/packages" },
             { label: offering.name },
           ]}
         />
@@ -348,9 +348,9 @@ export default function OfferingDetailPage() {
                 </AlertDialogTrigger>
                 <AlertDialogContent>
                   <AlertDialogHeader>
-                    <AlertDialogTitle>Delete this offering?</AlertDialogTitle>
+                    <AlertDialogTitle>Delete this class group?</AlertDialogTitle>
                     <AlertDialogDescription>
-                      This will remove the cohort. Existing sessions and enrollments may need to be cleaned up separately. This action cannot be undone.
+                      This will remove the class group. Existing classes and enrollments may need to be cleaned up separately. This action cannot be undone.
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
@@ -374,8 +374,8 @@ export default function OfferingDetailPage() {
           <CardContent className="p-4 flex items-start gap-3">
             <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
             <div className="text-sm">
-              <p className="font-medium text-amber-900 dark:text-amber-200">This published cohort has no sessions yet.</p>
-              <p className="text-amber-800 dark:text-amber-300/80">Use Add more sessions on the Cohorts page to create the recurring schedule.</p>
+              <p className="font-medium text-amber-900 dark:text-amber-200">This published class group has no classes yet.</p>
+              <p className="text-amber-800 dark:text-amber-300/80">Use Add more classes on the Class groups page to create the recurring schedule.</p>
             </div>
           </CardContent>
         </Card>
@@ -391,7 +391,7 @@ export default function OfferingDetailPage() {
         </Card>
         <Card>
           <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground">Sessions</p>
+            <p className="text-xs text-muted-foreground">Classes</p>
             <p className="text-2xl font-semibold" data-testid="stat-sessions">{activeSessions.length}</p>
             <p className="text-xs text-muted-foreground mt-1">{sessions.length - activeSessions.length} cancelled</p>
           </CardContent>
@@ -405,7 +405,7 @@ export default function OfferingDetailPage() {
         </Card>
         <Card>
           <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground">Packages</p>
+            <p className="text-xs text-muted-foreground">Programs</p>
             <p className="text-2xl font-semibold" data-testid="stat-packages">{linkedPackages.length}</p>
             <p className="text-xs text-muted-foreground mt-1">eligible to book</p>
           </CardContent>
@@ -415,7 +415,7 @@ export default function OfferingDetailPage() {
       <Tabs value={tabValue} onValueChange={setTabValue} className="w-full">
         <TabsList>
           <TabsTrigger value="overview" data-testid="tab-overview"><ClipboardList className="h-4 w-4 mr-1" />Overview</TabsTrigger>
-          <TabsTrigger value="sessions" data-testid="tab-sessions"><Calendar className="h-4 w-4 mr-1" />Sessions ({activeSessions.length})</TabsTrigger>
+          <TabsTrigger value="sessions" data-testid="tab-sessions"><Calendar className="h-4 w-4 mr-1" />Classes ({activeSessions.length})</TabsTrigger>
           <TabsTrigger value="roster" data-testid="tab-roster"><Users className="h-4 w-4 mr-1" />Roster ({activeRoster.length})</TabsTrigger>
           <TabsTrigger value="activity" data-testid="tab-activity"><Activity className="h-4 w-4 mr-1" />Activity</TabsTrigger>
           {canEdit && (
@@ -454,12 +454,12 @@ export default function OfferingDetailPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-base flex items-center gap-2"><PackageIcon className="h-4 w-4" />Eligible packages</CardTitle>
-              <CardDescription>Students enrolled in these packages can book this cohort.</CardDescription>
+              <CardTitle className="text-base flex items-center gap-2"><PackageIcon className="h-4 w-4" />Eligible programs</CardTitle>
+              <CardDescription>Students enrolled in these programs can book this class group.</CardDescription>
             </CardHeader>
             <CardContent className="p-0">
               {linkedPackages.length === 0 ? (
-                <p className="px-6 py-8 text-center text-sm text-muted-foreground">No packages linked to this offering.</p>
+                <p className="px-6 py-8 text-center text-sm text-muted-foreground">No programs linked to this class group.</p>
               ) : (
                 <div className="divide-y">
                   {linkedPackages.map((p) => (
@@ -483,8 +483,8 @@ export default function OfferingDetailPage() {
           <Card>
             <CardHeader className="flex flex-row items-start justify-between gap-2 space-y-0">
               <div>
-                <CardTitle className="text-base">Sessions in this cohort</CardTitle>
-                <CardDescription>Generated classroom sessions from this offering's recurring pattern.</CardDescription>
+                <CardTitle className="text-base">Classes in this class group</CardTitle>
+                <CardDescription>Generated classroom classes from this class group's recurring pattern.</CardDescription>
               </div>
               {canEdit && sessions.length > 0 && (
                 <Button
@@ -503,7 +503,7 @@ export default function OfferingDetailPage() {
               ) : sessions.length === 0 ? (
                 <div className="py-12 text-center text-muted-foreground">
                   <Clock className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                  <p className="text-sm">No sessions yet.</p>
+                  <p className="text-sm">No classes yet.</p>
                 </div>
               ) : (
                 <Table>
@@ -539,7 +539,7 @@ export default function OfferingDetailPage() {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Roster</CardTitle>
-              <CardDescription>Students enrolled in this cohort.</CardDescription>
+              <CardDescription>Students enrolled in this class group.</CardDescription>
             </CardHeader>
             <CardContent className="p-0">
               {rosterQuery.isLoading ? (
@@ -588,7 +588,7 @@ export default function OfferingDetailPage() {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Activity</CardTitle>
-              <CardDescription>Audit history for this offering.</CardDescription>
+              <CardDescription>Audit history for this class group.</CardDescription>
             </CardHeader>
             <CardContent className="p-0">
               {auditQuery.isLoading ? (
@@ -624,8 +624,8 @@ export default function OfferingDetailPage() {
           <TabsContent value="edit" className="mt-4">
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">Edit Cohort</CardTitle>
-                <CardDescription>Update this cohort's details, schedule, capacity, and linked packages.</CardDescription>
+                <CardTitle className="text-base">Edit class group</CardTitle>
+                <CardDescription>Update this class group's details, schedule, capacity, and linked programs.</CardDescription>
               </CardHeader>
               <CardContent>
                 <Form {...editForm}>

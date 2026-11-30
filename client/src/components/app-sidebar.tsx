@@ -160,7 +160,7 @@ export function AppSidebar() {
   // Instructors and students keep their own short menu until Wave 3.
   const managementItems = isAdmin ? [] : [
     { title: "Dashboard", url: "/admin", icon: LayoutDashboard, show: true },
-    { title: "Packages", url: "/admin/packages", icon: Package, show: isAdmin },
+    { title: "Programs", url: "/admin/packages", icon: Package, show: isAdmin },
     { title: "Calendar", url: "/admin/calendar", icon: Calendar, show: isAdmin || isInstructor },
     { title: "Driving lessons", url: "/admin/driving", icon: Car, show: isAdmin },
     { title: "Open slots", url: "/admin/slots", icon: CalendarCheck, show: isAdmin },

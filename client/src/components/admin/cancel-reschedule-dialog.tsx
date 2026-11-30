@@ -22,7 +22,7 @@ export function CancelRescheduleDialog({ tenantId, session, bookings, open, onOp
   const [newStartAt, setNewStartAt] = useState("");
   const [newEndAt, setNewEndAt] = useState("");
   const [newInstructorId, setNewInstructorId] = useState<string>("");
-  const [emailSubject, setEmailSubject] = useState("Your session has been rescheduled");
+  const [emailSubject, setEmailSubject] = useState("Your lesson has been rescheduled");
   const [emailBody, setEmailBody] = useState("");
 
   const { data: instructors } = useQuery<any[]>({
@@ -48,12 +48,12 @@ export function CancelRescheduleDialog({ tenantId, session, bookings, open, onOp
     if (!open) return;
     if (emailBody) return;
     if (!newStartAt) return;
-    setEmailBody(`Hello,\n\nYour driving school session has been rescheduled to ${new Date(newStartAt).toLocaleString()}. Please update your calendar and reach out if you have any questions.\n\nThank you,\nYour driving school team`);
+    setEmailBody(`Hello,\n\nYour driving school lesson has been rescheduled to ${new Date(newStartAt).toLocaleString()}. Please update your calendar and reach out if you have any questions.\n\nThank you,\nYour driving school team`);
   }, [open, newStartAt]);
 
   const mutation = useMutation({
     mutationFn: async () => {
-      const body = emailBody || `Your driving school session has been rescheduled to ${new Date(newStartAt).toLocaleString()}. Please update your calendar.`;
+      const body = emailBody || `Your driving school lesson has been rescheduled to ${new Date(newStartAt).toLocaleString()}. Please update your calendar.`;
       const res = await apiRequest("POST", `/api/tenants/${tenantId}/sessions/${session.id}/cancel-and-reschedule`, {
         newStartAt: new Date(newStartAt).toISOString(),
         newEndAt: new Date(newEndAt).toISOString(),
@@ -67,8 +67,8 @@ export function CancelRescheduleDialog({ tenantId, session, bookings, open, onOp
       const sentCount = (data.emails || []).filter((e: any) => e.status === "sent").length;
       const queuedCount = (data.emails || []).filter((e: any) => e.status === "skipped_no_provider").length;
       toast({
-        title: "Session rescheduled",
-        description: `New session #${data.newSession?.id}. ${sentCount} email(s) sent${queuedCount ? `, ${queuedCount} queued (no provider)` : ""}.`,
+        title: "Lesson rescheduled",
+        description: `New lesson #${data.newSession?.id}. ${sentCount} email(s) sent${queuedCount ? `, ${queuedCount} queued (no provider)` : ""}.`,
       });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "sessions"] });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "sessions", session.id] });
@@ -86,7 +86,7 @@ export function CancelRescheduleDialog({ tenantId, session, bookings, open, onOp
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Cancel & Reschedule Session</DialogTitle>
+          <DialogTitle>Cancel & Reschedule Lesson</DialogTitle>
           <DialogDescription>
             Cancels session #{session.id}, creates a new session at the new time, and moves all active bookings.
           </DialogDescription>

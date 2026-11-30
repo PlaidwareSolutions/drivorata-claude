@@ -17,7 +17,7 @@ export function SchedulingRelationshipsDiagram({
     >
       <title id="scheduling-diagram-title">Scheduling — relationships</title>
       <desc id="scheduling-diagram-desc">
-        How Package, Schedule Offering, Schedule Session, Private Lesson and
+        How Program, Schedule Class group, Schedule Class, Private Lesson and
         Driving Test relate. Private Lesson and Driving Test are standalone
         Schedule Sessions with offering_id NULL, distinguished by their type.
       </desc>
@@ -64,7 +64,7 @@ export function SchedulingRelationshipsDiagram({
         className="fill-muted-foreground"
         style={{ fontSize: 12 }}
       >
-        How Package, Schedule Offering, Schedule Session, Private Lesson, and
+        How Program, Schedule Class group, Schedule Class, Private Lesson, and
         Driving Test connect
       </text>
 
@@ -82,7 +82,7 @@ export function SchedulingRelationshipsDiagram({
         y={210}
         w={180}
         h={60}
-        label="Package"
+        label="Program"
         testId="diagram-box-package"
       />
 
@@ -92,7 +92,7 @@ export function SchedulingRelationshipsDiagram({
         y={130}
         w={240}
         h={80}
-        label="Schedule Offering"
+        label="Schedule Class group"
         sublabel="cohort / class section"
         testId="diagram-box-schedule-offering"
         emphasis
@@ -102,9 +102,9 @@ export function SchedulingRelationshipsDiagram({
         y={310}
         w={240}
         h={90}
-        label="Schedule Session"
+        label="Schedule Class"
         sublabel="offering_id is NULLABLE"
-        detail="(standalone sessions allowed)"
+        detail="(standalone classes allowed)"
         testId="diagram-box-schedule-session"
         emphasis
       />
@@ -123,7 +123,7 @@ export function SchedulingRelationshipsDiagram({
         y={210}
         w={220}
         h={60}
-        label="Offering Waitlist"
+        label="Class group waitlist"
         testId="diagram-box-offering-waitlist"
       />
 
@@ -160,7 +160,7 @@ export function SchedulingRelationshipsDiagram({
         w={240}
         h={100}
         label="Private Lesson"
-        sublabel="standalone session"
+        sublabel="standalone class"
         detail="type=DRIVE · offering_id=NULL · cap 1"
         testId="diagram-box-private-lesson"
         variant
@@ -171,7 +171,7 @@ export function SchedulingRelationshipsDiagram({
         w={240}
         h={100}
         label="Driving Test"
-        sublabel="standalone session"
+        sublabel="standalone class"
         detail="type=ROAD_TEST · offering_id=NULL · cap 1"
         testId="diagram-box-driving-test"
         variant
@@ -226,7 +226,7 @@ export function SchedulingRelationshipsDiagram({
       {/* Schedule Offering -> Schedule Session (1..N, generated) */}
       <Connector
         d="M 620 210 L 620 310"
-        label="1..N — Generate Sessions wizard"
+        label="1..N — Generate Classes wizard"
         labelX={620}
         labelY={263}
         labelBg
@@ -271,7 +271,7 @@ export function SchedulingRelationshipsDiagram({
         className="fill-foreground"
         style={{ fontSize: 10.5 }}
       >
-        is a (variant of Schedule Session)
+        is a (variant of Schedule Class)
       </text>
 
       {/* ===== Legend ===== */}
@@ -438,7 +438,7 @@ export function SchedulingRelationshipsDiagram({
           className="fill-muted-foreground"
           style={{ fontSize: 11 }}
         >
-          Schedule Offering → Schedule Session is 1..N: the Generate Sessions
+          Schedule Class group → Schedule Class is 1..N: the Generate Classes
           wizard creates one session per meeting in the cohort's schedule.
         </text>
       </g>

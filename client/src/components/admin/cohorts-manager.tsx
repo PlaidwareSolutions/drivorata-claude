@@ -97,7 +97,7 @@ export const offeringFormSchema = z.object({
   endsTime: z.string().min(1, "End time is required"),
   status: z.enum(["DRAFT", "PUBLISHED", "FULL", "CANCELLED", "COMPLETED"]).default("DRAFT"),
   notes: z.string().optional(),
-  packageId: z.coerce.number({ invalid_type_error: "Package is required" }).int().positive("Package is required"),
+  packageId: z.coerce.number({ invalid_type_error: "Program is required" }).int().positive("Program is required"),
 });
 
 export type OfferingFormValues = z.infer<typeof offeringFormSchema>;
@@ -183,10 +183,10 @@ function CohortRowActionsMenu({
     >
       <div className="flex items-center gap-2">
         <Wand2 className="h-4 w-4" />
-        <span>Add more sessions</span>
+        <span>Add more classes</span>
       </div>
       {cohortHasEnded && (
-        <span className="pl-6 text-[11px] text-muted-foreground">(cohort has ended)</span>
+        <span className="pl-6 text-[11px] text-muted-foreground">(class group has ended)</span>
       )}
     </DropdownMenuItem>
   );
@@ -206,7 +206,7 @@ function CohortRowActionsMenu({
                 <TooltipTrigger asChild>
                   <div>{generateItem}</div>
                 </TooltipTrigger>
-                <TooltipContent side="left">Cohort has ended</TooltipContent>
+                <TooltipContent side="left">Class group has ended</TooltipContent>
               </Tooltip>
             </TooltipProvider>
           ) : (
@@ -214,7 +214,7 @@ function CohortRowActionsMenu({
           )}
           <DropdownMenuItem data-testid={changePackageTestId} onSelect={onChangePackage}>
             <ArrowRightLeft className="h-4 w-4" />
-            <span>Change package</span>
+            <span>Change program</span>
           </DropdownMenuItem>
           <DropdownMenuItem data-testid={waitlistTestId} onSelect={onWaitlist}>
             <ClipboardList className="h-4 w-4" />
@@ -230,14 +230,14 @@ function CohortRowActionsMenu({
             className="text-destructive focus:text-destructive"
           >
             <Trash2 className="h-4 w-4" />
-            <span>Delete cohort</span>
+            <span>Delete class group</span>
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <AlertDialog open={confirmDeleteOpen} onOpenChange={setConfirmDeleteOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete cohort</AlertDialogTitle>
+            <AlertDialogTitle>Delete class group</AlertDialogTitle>
             <AlertDialogDescription>
               Delete "{offering.name}"? This removes the cohort definition. Any sessions linked to it will keep running independently.
             </AlertDialogDescription>
@@ -426,9 +426,9 @@ export default function ScheduleOfferingsPage({
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "schedule-offerings"] });
       createForm.reset(defaultOfferingFormValues);
       setCreateOpen(false);
-      toast({ title: "Cohort created" });
+      toast({ title: "Class group created" });
     },
-    onError: () => toast({ title: "Failed to create cohort", variant: "destructive" }),
+    onError: () => toast({ title: "Failed to create class group", variant: "destructive" }),
   });
 
   const deleteMut = useMutation({
@@ -438,7 +438,7 @@ export default function ScheduleOfferingsPage({
         credentials: "include",
       });
       if (!res.ok) {
-        let message = "Failed to delete cohort";
+        let message = "Failed to delete class group";
         let sessionIdsWithBookings: number[] | undefined;
         try {
           const body = await res.json();
@@ -454,20 +454,20 @@ export default function ScheduleOfferingsPage({
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "schedule-offerings"] });
-      toast({ title: "Cohort deleted" });
+      toast({ title: "Class group deleted" });
     },
     onError: (err: Error & { status?: number; sessionIdsWithBookings?: number[] }) => {
       if (err.status === 409) {
         const ids = err.sessionIdsWithBookings ?? [];
         toast({
-          title: "Cannot delete cohort",
+          title: "Cannot delete class group",
           description: ids.length > 0
-            ? `${err.message} (${ids.length} session${ids.length === 1 ? "" : "s"} with active bookings)`
+            ? `${err.message} (${ids.length} class${ids.length === 1 ? "" : "s"} with active bookings)`
             : err.message,
           variant: "destructive",
         });
       } else {
-        toast({ title: err.message || "Failed to delete cohort", variant: "destructive" });
+        toast({ title: err.message || "Failed to delete class group", variant: "destructive" });
       }
     },
   });
@@ -619,7 +619,7 @@ export default function ScheduleOfferingsPage({
     if (searchQuery.trim()) chips.push({ key: "search", label: `“${searchQuery.trim()}”`, onRemove: () => setSearchQuery("") });
     if (!lockedPackageId && packageFilter !== "all") {
       const p = packages.find((x) => String(x.id) === packageFilter);
-      chips.push({ key: "package", label: `Package: ${p?.name ?? packageFilter}`, onRemove: () => setPackageFilter("all") });
+      chips.push({ key: "package", label: `Program: ${p?.name ?? packageFilter}`, onRemove: () => setPackageFilter("all") });
     }
     if (locationFilter !== "all") {
       const l = locations.find((x) => String(x.id) === locationFilter);
@@ -663,9 +663,9 @@ export default function ScheduleOfferingsPage({
         <div className="flex items-center justify-between gap-4 flex-wrap mb-6">
           {!embedded ? (
             <div>
-              <h1 className="text-2xl font-bold" data-testid="text-page-title">Cohorts</h1>
+              <h1 className="text-2xl font-bold" data-testid="text-page-title">Class groups</h1>
               <p className="text-sm text-muted-foreground mt-1">
-                Named in-class cohorts (sessions/courses) that one or more packages can fulfill.
+                Named in-class class groups (classes/courses) that one or more programs can fulfill.
               </p>
             </div>
           ) : <div />}
@@ -682,13 +682,13 @@ export default function ScheduleOfferingsPage({
               </DialogTrigger>
               <DialogContent className="max-w-xl max-h-[85vh] overflow-y-auto">
                 <DialogHeader>
-                  <DialogTitle>Add Cohort</DialogTitle>
+                  <DialogTitle>Add class group</DialogTitle>
                 </DialogHeader>
                 <Form {...createForm}>
                   <form onSubmit={createForm.handleSubmit((d) => createMut.mutate(d))} className="space-y-4">
                     <OfferingFields form={createForm} locations={locations} instructors={instructors} packages={packages} lockedPackageId={lockedPackageId} />
                     <Button type="submit" disabled={createMut.isPending} data-testid="button-submit-offering">
-                      {createMut.isPending ? "Creating…" : "Create Cohort"}
+                      {createMut.isPending ? "Creating…" : "Create class group"}
                     </Button>
                   </form>
                 </Form>
@@ -722,7 +722,7 @@ export default function ScheduleOfferingsPage({
           <Input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search cohorts…"
+            placeholder="Search class groups…"
             className="pl-8 w-[220px]"
             data-testid="input-offering-search"
           />
@@ -730,10 +730,10 @@ export default function ScheduleOfferingsPage({
         {!lockedPackageId && (
           <Select value={packageFilter} onValueChange={setPackageFilter}>
             <SelectTrigger className="w-[180px]" data-testid="select-filter-package">
-              <SelectValue placeholder="Package" />
+              <SelectValue placeholder="Program" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Packages</SelectItem>
+              <SelectItem value="all">All Programs</SelectItem>
               {packages.filter((p) => availablePackageIds.has(p.id)).map((p) => (
                 <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>
               ))}
@@ -884,14 +884,14 @@ export default function ScheduleOfferingsPage({
         <Card>
           <CardContent className="py-8 text-center text-muted-foreground">
             <Calendar className="h-8 w-8 mx-auto mb-2 opacity-50" />
-            <p>No cohorts yet. Create your first cohort.</p>
+            <p>No class groups yet. Create your first class group.</p>
           </CardContent>
         </Card>
       ) : filteredOfferings.length === 0 ? (
         <Card>
           <CardContent className="py-8 text-center text-muted-foreground" data-testid="text-no-offerings-match">
             <Calendar className="h-8 w-8 mx-auto mb-2 opacity-50" />
-            <p>No offerings match the current filters.</p>
+            <p>No class groups match the current filters.</p>
             <Button variant="outline" size="sm" className="mt-3" onClick={clearFilters} data-testid="button-clear-filters-empty">
               Clear filters
             </Button>
@@ -922,12 +922,12 @@ export default function ScheduleOfferingsPage({
                 <TableHead>Status</TableHead>
                 <TableHead>Start</TableHead>
                 <TableHead>End</TableHead>
-                {!lockedPackageId && <TableHead>Package</TableHead>}
+                {!lockedPackageId && <TableHead>Program</TableHead>}
                 <TableHead>Location</TableHead>
                 <TableHead>Instructor</TableHead>
                 <TableHead>Audience</TableHead>
                 <TableHead>Enrolled</TableHead>
-                <TableHead>Sessions</TableHead>
+                <TableHead>Classes</TableHead>
                 {canEdit && <TableHead className="text-right">Actions</TableHead>}
               </TableRow>
             </TableHeader>
@@ -1071,7 +1071,7 @@ export default function ScheduleOfferingsPage({
                     {(o.pendingInterestCount ?? 0) > 0 && (
                       <Link
                         href="/admin/enrollments"
-                        title={`${o.pendingInterestCount} shopper(s) with pending cash payments for this cohort. Pending intent does not hold seats.`}
+                        title={`${o.pendingInterestCount} shopper(s) with pending cash payments for this class group. Pending intent does not hold seats.`}
                         className="inline-flex items-center"
                         data-testid={`link-pending-interest-${o.id}`}
                       >
@@ -1111,8 +1111,8 @@ export default function ScheduleOfferingsPage({
                         <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
                         <span>
                           {o.status === "PUBLISHED"
-                            ? "Published, but no sessions exist yet."
-                            : "No sessions scheduled for this cohort yet."}
+                            ? "Published, but no classes exist yet."
+                            : "No classes scheduled for this class group yet."}
                         </span>
                       </div>
                       {canEdit && (
@@ -1189,8 +1189,8 @@ export function OfferingFields({
         name="name"
         render={({ field }) => (
           <FormItem>
-            <FormLabel>Cohort Name</FormLabel>
-            <FormControl><Input {...field} placeholder="e.g. Summer Teen Session A" data-testid="input-offering-name" /></FormControl>
+            <FormLabel>Class group name</FormLabel>
+            <FormControl><Input {...field} placeholder="e.g. Summer Teen Class A" data-testid="input-offering-name" /></FormControl>
             <FormMessage />
           </FormItem>
         )}
@@ -1330,15 +1330,15 @@ export function OfferingFields({
         name="packageId"
         render={({ field }) => (
           <FormItem>
-            <FormLabel>Package</FormLabel>
-            <FormDescription>This cohort belongs to one package. Students who buy that package can enroll.</FormDescription>
+            <FormLabel>Program</FormLabel>
+            <FormDescription>This class group belongs to one program. Students who buy that program can enroll.</FormDescription>
             {lockedPackageId ? (
               <>
                 <div
                   className="rounded-md border bg-muted px-3 py-2 text-sm"
                   data-testid="text-locked-package"
                 >
-                  {lockedPkg?.name ?? `Package #${lockedPackageId}`}
+                  {lockedPkg?.name ?? `Program #${lockedPackageId}`}
                 </div>
                 <input type="hidden" value={lockedPackageId} readOnly />
               </>
@@ -1349,12 +1349,12 @@ export function OfferingFields({
               >
                 <FormControl>
                   <SelectTrigger data-testid="select-package">
-                    <SelectValue placeholder="Select a package" />
+                    <SelectValue placeholder="Select a program" />
                   </SelectTrigger>
                 </FormControl>
                 <SelectContent>
                   {eligiblePackages.length === 0 ? (
-                    <div className="px-2 py-1 text-xs text-muted-foreground italic">No non-add-on packages found.</div>
+                    <div className="px-2 py-1 text-xs text-muted-foreground italic">No non-add-on programs found.</div>
                   ) : eligiblePackages.map((p) => (
                     <SelectItem key={p.id} value={String(p.id)} data-testid={`option-pkg-${p.id}`}>{p.name}</SelectItem>
                   ))}
@@ -1585,7 +1585,7 @@ function GenerateSessionsDialog({
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "schedule-offerings"] });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "sessions"] });
-      toast({ title: `Created ${data.created} session${data.created === 1 ? "" : "s"}` });
+      toast({ title: `Created ${data.created} class${data.created === 1 ? "" : "s"}` });
       onClose();
     },
     onError: (err) => toast({ title: err?.message || "Failed to generate", variant: "destructive" }),
@@ -1602,7 +1602,7 @@ function GenerateSessionsDialog({
       <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Wand2 className="h-5 w-5" /> Add more sessions — {offering.name}
+            <Wand2 className="h-5 w-5" /> Add more classes — {offering.name}
           </DialogTitle>
         </DialogHeader>
 
@@ -1611,7 +1611,7 @@ function GenerateSessionsDialog({
           <div className="space-y-3">
             <h3 className="text-sm font-semibold">Pattern</h3>
             <p className="text-xs text-muted-foreground">
-              Generates classroom sessions for this cohort. Drive sessions are scheduled individually.
+              Generates classroom classes for this class group. Drive classes are scheduled individually.
             </p>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div>
@@ -1783,7 +1783,7 @@ function GenerateSessionsDialog({
               disabled={!preview || selectableCount === 0 || commitMut.isPending}
               data-testid="button-confirm-generate"
             >
-              {commitMut.isPending ? "Creating…" : `Create ${selectableCount} session${selectableCount === 1 ? "" : "s"}`}
+              {commitMut.isPending ? "Creating…" : `Create ${selectableCount} class${selectableCount === 1 ? "" : "s"}`}
             </Button>
           </div>
         </div>

@@ -275,7 +275,7 @@ export default function SchedulePage() {
     queryKey: ["/api/tenants", tenantId, "schedule-offerings"],
     queryFn: async () => {
       const res = await fetch(`/api/tenants/${tenantId}/schedule-offerings`, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch offerings");
+      if (!res.ok) throw new Error("Failed to fetch class groups");
       return res.json();
     },
     enabled: !!tenantId,
@@ -285,7 +285,7 @@ export default function SchedulePage() {
     queryKey: ["/api/tenants", tenantId, "packages"],
     queryFn: async () => {
       const res = await fetch(`/api/tenants/${tenantId}/packages`, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch packages");
+      if (!res.ok) throw new Error("Failed to fetch programs");
       return res.json();
     },
     enabled: !!tenantId,
@@ -393,10 +393,10 @@ export default function SchedulePage() {
 
         const isDriveType2 = sessionType === "DRIVE" || sessionType === "BTW_OBSERVATION" || sessionType === "BTW_PRACTICE" || sessionType === "ROAD_TEST";
         if (sessionType === "CLASSROOM" && classroomRemaining <= 0) {
-          blockReason = "No classroom credits";
+          blockReason = "No classroom hours";
           blockType = "credits";
         } else if (isDriveType2 && driveRemaining <= 0) {
-          blockReason = "No drive credits";
+          blockReason = "No drive hours";
           blockType = "credits";
         }
         return { ...e, blockReason, blockType };
@@ -449,7 +449,7 @@ export default function SchedulePage() {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "sessions", viewBookingsSessionId, "bookings"] });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "sessions"] });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "enrollments", "all-for-booking"] });
-      toast({ title: "Student booked into session" });
+      toast({ title: "Student booked into class" });
       setSelectedEnrollmentId("");
       setAddStudentOpen(false);
       setEnrollmentSearch("");
@@ -557,10 +557,10 @@ export default function SchedulePage() {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "sessions"] });
       createForm.reset(defaultFormValues);
       setCreateDialogOpen(false);
-      toast({ title: "Session created" });
+      toast({ title: "Class created" });
     },
     onError: () => {
-      toast({ title: "Failed to create session", variant: "destructive" });
+      toast({ title: "Failed to create class", variant: "destructive" });
     },
   });
 
@@ -570,10 +570,10 @@ export default function SchedulePage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "sessions"] });
-      toast({ title: "Session cancelled" });
+      toast({ title: "Class cancelled" });
     },
     onError: () => {
-      toast({ title: "Failed to cancel session", variant: "destructive" });
+      toast({ title: "Failed to cancel class", variant: "destructive" });
     },
   });
 
@@ -685,10 +685,10 @@ export default function SchedulePage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "sessions"] });
       setEditSessionId(null);
-      toast({ title: "Session updated" });
+      toast({ title: "Class updated" });
     },
     onError: (error: any) => {
-      const msg = error?.message || "Failed to update session";
+      const msg = error?.message || "Failed to update class";
       toast({ title: msg, variant: "destructive" });
     },
   });
@@ -828,11 +828,11 @@ export default function SchedulePage() {
     if (searchQuery.trim()) chips.push({ key: "search", label: `“${searchQuery.trim()}”`, onRemove: () => setSearchQuery("") });
     if (filterPackageId !== "ALL") {
       const p = packageById.get(Number(filterPackageId));
-      chips.push({ key: "package", label: `Package: ${p?.name ?? filterPackageId}`, onRemove: () => setFilterPackageId("ALL") });
+      chips.push({ key: "package", label: `Program: ${p?.name ?? filterPackageId}`, onRemove: () => setFilterPackageId("ALL") });
     }
     if (filterOfferingId !== "ALL") {
       const o = offeringById.get(Number(filterOfferingId));
-      chips.push({ key: "cohort", label: `Cohort: ${o?.name ?? filterOfferingId}`, onRemove: () => setFilterOfferingId("ALL") });
+      chips.push({ key: "cohort", label: `Class group: ${o?.name ?? filterOfferingId}`, onRemove: () => setFilterOfferingId("ALL") });
     }
     if (filterType !== "ALL") chips.push({ key: "type", label: `Type: ${filterType === "CLASSROOM" ? "Classroom" : "Drive"}`, onRemove: () => setFilterType("ALL") });
     if (filterStatus !== "ALL") chips.push({ key: "status", label: `Status: ${filterStatus.charAt(0) + filterStatus.slice(1).toLowerCase()}`, onRemove: () => setFilterStatus("ALL") });
@@ -976,7 +976,7 @@ export default function SchedulePage() {
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <TabsList>
-              <TabsTrigger value="sessions" data-testid="tab-sessions">Sessions</TabsTrigger>
+              <TabsTrigger value="sessions" data-testid="tab-sessions">Classes</TabsTrigger>
               <TabsTrigger value="calendar" data-testid="tab-calendar">Calendar</TabsTrigger>
             </TabsList>
             <Button
@@ -1001,7 +1001,7 @@ export default function SchedulePage() {
               </DialogTrigger>
               <DialogContent className="max-h-[90vh] overflow-y-auto">
                 <DialogHeader>
-                  <DialogTitle>Create Session</DialogTitle>
+                  <DialogTitle>Create Class</DialogTitle>
                 </DialogHeader>
                 <Form {...createForm}>
                   <form
@@ -1163,7 +1163,7 @@ export default function SchedulePage() {
                                 {filteredLocations.length === 0 ? (
                                   <div className="px-2 py-4 text-sm text-muted-foreground text-center">
                                     {selectedInstructor
-                                      ? "No locations available for this instructor and session type"
+                                      ? "No locations available for this instructor and class type"
                                       : "No locations available"}
                                   </div>
                                 ) : (
@@ -1317,7 +1317,7 @@ export default function SchedulePage() {
                       )}
                     />
                     <Button type="submit" disabled={createMutation.isPending} data-testid="button-submit-session">
-                      {createMutation.isPending ? "Creating..." : "Create Session"}
+                      {createMutation.isPending ? "Creating..." : "Create Class"}
                     </Button>
                   </form>
                 </Form>
@@ -1333,7 +1333,7 @@ export default function SchedulePage() {
               <Input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search sessions…"
+                placeholder="Search classes…"
                 className="pl-8 w-[220px]"
                 data-testid="input-session-search"
               />
@@ -1343,10 +1343,10 @@ export default function SchedulePage() {
               onValueChange={(v) => { setFilterPackageId(v); setFilterOfferingId("ALL"); }}
             >
               <SelectTrigger className="w-[180px]" data-testid="filter-package">
-                <SelectValue placeholder="Package" />
+                <SelectValue placeholder="Program" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="ALL">All Packages</SelectItem>
+                <SelectItem value="ALL">All Programs</SelectItem>
                 {packages.filter((p) => availablePackageIds.has(p.id)).map((p) => (
                   <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>
                 ))}
@@ -1354,10 +1354,10 @@ export default function SchedulePage() {
             </Select>
             <Select value={filterOfferingId} onValueChange={setFilterOfferingId}>
               <SelectTrigger className="w-[180px]" data-testid="filter-cohort">
-                <SelectValue placeholder="Cohort" />
+                <SelectValue placeholder="Class group" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="ALL">All Cohorts</SelectItem>
+                <SelectItem value="ALL">All Class groups</SelectItem>
                 {offerings.filter((o) => availableOfferingIds.has(o.id)).map((o) => (
                   <SelectItem key={o.id} value={String(o.id)}>{o.name}</SelectItem>
                 ))}
@@ -1469,7 +1469,7 @@ export default function SchedulePage() {
             <Card>
               <CardContent className="py-8 text-center text-muted-foreground">
                 <Calendar className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                <p>No sessions found. Create your first session.</p>
+                <p>No classes found. Create your first class.</p>
               </CardContent>
             </Card>
           ) : sessionsViewMode === "table" ? (
@@ -1480,8 +1480,8 @@ export default function SchedulePage() {
                     <TableHead>Type</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Date / Time</TableHead>
-                    <TableHead>Package</TableHead>
-                    <TableHead>Cohort</TableHead>
+                    <TableHead>Program</TableHead>
+                    <TableHead>Class group</TableHead>
                     <TableHead>Instructor</TableHead>
                     <TableHead>Location</TableHead>
                     <TableHead>Vehicle</TableHead>
@@ -1636,30 +1636,30 @@ export default function SchedulePage() {
                           </AlertDialogTrigger>
                           <AlertDialogContent>
                             <AlertDialogHeader>
-                              <AlertDialogTitle>Cancel Session</AlertDialogTitle>
+                              <AlertDialogTitle>Cancel Class</AlertDialogTitle>
                               <AlertDialogDescription asChild>
                                 <div className="space-y-2">
                                   {session.bookedCount > 0 ? (
                                     <div className="flex items-start gap-2 p-3 rounded-md bg-destructive/10 border border-destructive/20">
                                       <AlertTriangle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
                                       <div className="space-y-1">
-                                        <p className="font-medium text-destructive">This session has {session.bookedCount} active booking{session.bookedCount !== 1 ? "s" : ""}</p>
-                                        <p className="text-sm text-muted-foreground">All bookings will be cancelled and credits will be automatically restored to students.</p>
+                                        <p className="font-medium text-destructive">This class has {session.bookedCount} active booking{session.bookedCount !== 1 ? "s" : ""}</p>
+                                        <p className="text-sm text-muted-foreground">All bookings will be cancelled and hours will be automatically restored to students.</p>
                                       </div>
                                     </div>
                                   ) : (
-                                    <p>Are you sure you want to cancel this session? This action cannot be undone.</p>
+                                    <p>Are you sure you want to cancel this class? This action cannot be undone.</p>
                                   )}
                                 </div>
                               </AlertDialogDescription>
                             </AlertDialogHeader>
                             <AlertDialogFooter>
-                              <AlertDialogCancel data-testid="button-cancel-cancel">Keep Session</AlertDialogCancel>
+                              <AlertDialogCancel data-testid="button-cancel-cancel">Keep Class</AlertDialogCancel>
                               <AlertDialogAction
                                 onClick={() => cancelMutation.mutate(session.id)}
                                 data-testid="button-confirm-cancel"
                               >
-                                {session.bookedCount > 0 ? "Cancel Session & Restore Credits" : "Confirm Cancel"}
+                                {session.bookedCount > 0 ? "Cancel Class & Restore Hours" : "Confirm Cancel"}
                               </AlertDialogAction>
                             </AlertDialogFooter>
                           </AlertDialogContent>
@@ -1901,7 +1901,7 @@ export default function SchedulePage() {
                 <Card>
                   <CardContent className="py-8 text-center text-muted-foreground">
                     <Calendar className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                    <p>No sessions scheduled for this day.</p>
+                    <p>No classes scheduled for this day.</p>
                   </CardContent>
                 </Card>
               ) : (
@@ -1981,7 +1981,7 @@ export default function SchedulePage() {
                       )}
                     </div>
                     {sessionsForDay.length === 0 ? (
-                      <p className="text-xs text-muted-foreground pl-2">No sessions</p>
+                      <p className="text-xs text-muted-foreground pl-2">No classes</p>
                     ) : (
                       <div className="flex flex-wrap gap-2 flex-1 overflow-y-auto">
                         {sessionsForDay
@@ -2113,7 +2113,7 @@ export default function SchedulePage() {
       <Dialog open={!!editSessionId} onOpenChange={(open) => { if (!open) setEditSessionId(null); }}>
         <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Edit Session</DialogTitle>
+            <DialogTitle>Edit Class</DialogTitle>
           </DialogHeader>
           {editSession && (
             <Form {...editForm}>
@@ -2122,7 +2122,7 @@ export default function SchedulePage() {
                   <div className="flex items-start gap-2 p-3 rounded-md bg-muted border">
                     <AlertTriangle className="h-5 w-5 text-muted-foreground shrink-0 mt-0.5" />
                     <div className="space-y-1">
-                      <p className="text-sm font-medium">This session has {editSession.bookedCount} booking{editSession.bookedCount !== 1 ? "s" : ""}</p>
+                      <p className="text-sm font-medium">This class has {editSession.bookedCount} booking{editSession.bookedCount !== 1 ? "s" : ""}</p>
                       <p className="text-xs text-muted-foreground">Only notes and capacity (increase) can be changed while bookings exist.</p>
                     </div>
                   </div>
@@ -2369,7 +2369,7 @@ export default function SchedulePage() {
       <Dialog open={!!viewBookingsSessionId} onOpenChange={(open) => { if (!open) { setViewBookingsSessionId(null); setAddStudentOpen(false); setSelectedEnrollmentId(""); setEnrollmentSearch(""); } }}>
         <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Session Bookings</DialogTitle>
+            <DialogTitle>Class Bookings</DialogTitle>
           </DialogHeader>
           {viewBookingsSession && (
             <div className="space-y-3">
@@ -2385,9 +2385,9 @@ export default function SchedulePage() {
                 {viewBookingsSession.locationId ? ` at ${getLocationName(viewBookingsSession.locationId, locations)}` : ""}
               </p>
               <div className="rounded-md border bg-muted/30 p-3 text-xs space-y-1.5" data-testid="session-fulfillable-packages">
-                <p className="font-medium text-sm">Fulfillable packages</p>
+                <p className="font-medium text-sm">Fulfillable programs</p>
                 {sessionFulfillablePackages.length === 0 ? (
-                  <p className="text-muted-foreground">No packages currently track this session for credit progress.</p>
+                  <p className="text-muted-foreground">No programs currently track this class for hours progress.</p>
                 ) : (
                   <div className="flex flex-wrap gap-1.5">
                     {sessionFulfillablePackages.map((p) => (
@@ -2471,12 +2471,12 @@ export default function SchedulePage() {
                                     {(classroomReq > 0 || driveReq > 0) && (
                                       <span className="ml-1">
                                         {classroomReq > 0 && (
-                                          <span title="Classroom credits remaining">
+                                          <span title="Classroom hours remaining">
                                             {" \u2022 "}{classroomRem}/{classroomReq} classroom
                                           </span>
                                         )}
                                         {driveReq > 0 && (
-                                          <span title="Drive credits remaining">
+                                          <span title="Drive hours remaining">
                                             {" \u2022 "}{driveRem}/{driveReq} drive
                                           </span>
                                         )}
@@ -2517,20 +2517,20 @@ export default function SchedulePage() {
                       return (
                         <div className="rounded-md border bg-muted/40 p-3 text-sm space-y-1.5" data-testid="credit-impact-preview">
                           <p className="font-medium flex items-center gap-1.5">
-                            Credit impact
-                            {insufficient && <Badge variant="destructive" className="text-xs">No credits</Badge>}
+                            Hours impact
+                            {insufficient && <Badge variant="destructive" className="text-xs">No hours</Badge>}
                           </p>
                           {balKey ? (
                             <p className="text-xs text-muted-foreground" data-testid="text-credit-impact">
                               {balKey === "classroom" ? "Classroom" : "Drive"} credits: <span className="font-mono">{currentBalance}</span> &rarr; <span className={`font-mono ${insufficient ? "text-destructive" : ""}`}>{afterBalance}</span> after booking
                             </p>
                           ) : (
-                            <p className="text-xs text-muted-foreground">This session type does not deduct credits.</p>
+                            <p className="text-xs text-muted-foreground">This class type does not deduct hours.</p>
                           )}
                           {!fulfillsThis && balKey && (
                             <p className="text-xs text-amber-700 dark:text-amber-400 flex items-start gap-1">
                               <span>&#9888;</span>
-                              <span>This session is not currently linked to any package - booking will still deduct credits but won't track package progress.</span>
+                              <span>This class is not currently linked to any program - booking will still deduct hours but won't track program progress.</span>
                             </p>
                           )}
                         </div>
@@ -2649,9 +2649,9 @@ export default function SchedulePage() {
           data-testid="sheet-manage-offerings"
         >
           <SheetHeader>
-            <SheetTitle>Manage cohorts</SheetTitle>
+            <SheetTitle>Manage class groups</SheetTitle>
             <SheetDescription>
-              Create, edit, and publish the cohorts that fulfill packages across this school.
+              Create, edit, and publish the class groups that fulfill programs across this school.
             </SheetDescription>
           </SheetHeader>
           <div className="mt-4">

@@ -132,7 +132,7 @@ const COMPONENT_TYPES = [
   { value: "IN_CLASS", label: "In-Class Instruction", icon: GraduationCap, hoursLabel: "Hours" },
   { value: "BTW_OBSERVATION", label: "BTW Observation", icon: Eye, hoursLabel: "Hours" },
   { value: "BTW_PRACTICE", label: "BTW Practice (Drive)", icon: Car, hoursLabel: "Hours" },
-  { value: "ROAD_TEST", label: "Road Test", icon: ClipboardCheck, hoursLabel: "Sessions" },
+  { value: "ROAD_TEST", label: "Road Test", icon: ClipboardCheck, hoursLabel: "Lessons" },
   { value: "STUDY_GUIDE", label: "Study Guide", icon: FileText, hoursLabel: "Items" },
 ] as const;
 
@@ -161,7 +161,7 @@ export function PackageActiveField({
           </FormControl>
           <div className="space-y-1 leading-none">
             <span className="text-sm font-medium leading-none">Active</span>
-            <FormDescription>Inactive packages are hidden from the public site</FormDescription>
+            <FormDescription>Inactive programs are hidden from the public site</FormDescription>
           </div>
         </FormItem>
       )}
@@ -235,7 +235,7 @@ export function PackageFormFields({
         name="kind"
         render={({ field }) => (
           <FormItem className="space-y-2">
-            <FormLabel>Package Type</FormLabel>
+            <FormLabel>Program Type</FormLabel>
             <div className="flex flex-col gap-2 rounded border p-3">
               <label className="flex items-start gap-2 cursor-pointer text-sm">
                 <input
@@ -246,8 +246,8 @@ export function PackageFormFields({
                   data-testid="radio-kind-cohort-based"
                 />
                 <div>
-                  <div className="font-medium">Cohort</div>
-                  <div className="text-xs text-muted-foreground">In-class package with one or more cohorts/sessions (e.g. Teen 32-hour course).</div>
+                  <div className="font-medium">Class group</div>
+                  <div className="text-xs text-muted-foreground">In-class program with one or more class groups/lessons (e.g. Teen 32-hour course).</div>
                 </div>
               </label>
               <label className="flex items-start gap-2 cursor-pointer text-sm">
@@ -259,8 +259,8 @@ export function PackageFormFields({
                   data-testid="radio-kind-simple"
                 />
                 <div>
-                  <div className="font-medium">Non-cohort</div>
-                  <div className="text-xs text-muted-foreground">Single bookable item with no cohorts (e.g. Road Test, School Car for Road Test).</div>
+                  <div className="font-medium">Single item</div>
+                  <div className="text-xs text-muted-foreground">Single bookable item with no class groups (e.g. Road Test, School Car for Road Test).</div>
                 </div>
               </label>
             </div>
@@ -273,9 +273,9 @@ export function PackageFormFields({
         name="name"
         render={({ field }) => (
           <FormItem>
-            <FormLabel>Package Name</FormLabel>
+            <FormLabel>Program Name</FormLabel>
             <FormControl>
-              <Input {...field} placeholder="e.g. Teen Complete Package" data-testid="input-package-name" />
+              <Input {...field} placeholder="e.g. Teen Complete Program" data-testid="input-package-name" />
             </FormControl>
             <FormMessage />
           </FormItem>
@@ -336,7 +336,7 @@ export function PackageFormFields({
             {field.value ? (
               <img
                 src={field.value}
-                alt="Package preview"
+                alt="Program preview"
                 className="mt-2 h-20 w-auto rounded border object-cover"
                 data-testid="img-package-preview"
               />
@@ -363,7 +363,7 @@ export function PackageFormFields({
                 <SelectItem value="SPANISH">Spanish</SelectItem>
               </SelectContent>
             </Select>
-            <FormDescription>Primary language this package is taught in.</FormDescription>
+            <FormDescription>Primary language this program is taught in.</FormDescription>
             <FormMessage />
           </FormItem>
         )}
@@ -431,7 +431,7 @@ export function PackageFormFields({
               </RadioGroup>
             </FormControl>
             <FormDescription>
-              Marketing label for who this package is intended for. Independent of the age range above.
+              Marketing label for who this program is intended for. Independent of the age range above.
             </FormDescription>
             <FormMessage />
           </FormItem>
@@ -501,7 +501,7 @@ export function PackageFormFields({
 
       </Section>
 
-      <Section title="Sales Channels" description="Where buyers can find this package — standalone, upsell, or both." testId="section-package-sales-channels">
+      <Section title="Sales Channels" description="Where buyers can find this program — standalone, upsell, or both." testId="section-package-sales-channels">
       <div className="rounded border p-3 space-y-3">
         <div className="text-sm font-medium">Sales channels</div>
         <FormField
@@ -518,7 +518,7 @@ export function PackageFormFields({
               </FormControl>
               <div className="space-y-1 leading-none">
                 <span className="text-sm font-medium leading-none">Sellable on its own</span>
-                <FormDescription>Appears in the storefront packages list and can be checked out alone.</FormDescription>
+                <FormDescription>Appears in the storefront programs list and can be checked out alone.</FormDescription>
               </div>
             </FormItem>
           )}
@@ -549,7 +549,7 @@ export function PackageFormFields({
         />
         {sellableStandalone === false && availableAsUpsell !== true && (
           <p className="text-xs text-destructive" data-testid="text-sellable-warning">
-            This package is neither sellable on its own nor available as an upsell — buyers will not see it anywhere.
+            This program is neither sellable on its own nor available as an upsell — buyers will not see it anywhere.
           </p>
         )}
         {availableAsUpsell && (
@@ -558,9 +558,9 @@ export function PackageFormFields({
             name="upsellParentPackageIds"
             render={() => (
               <FormItem>
-                <div className="text-xs font-medium leading-none">Only show as upsell when one of these parent packages is in the cart</div>
+                <div className="text-xs font-medium leading-none">Only show as upsell when one of these parent programs is in the cart</div>
                 {!allPackages || allPackages.length === 0 ? (
-                  <FormDescription>No other packages available yet. Leave empty to show as a generic upsell.</FormDescription>
+                  <FormDescription>No other programs available yet. Leave empty to show as a generic upsell.</FormDescription>
                 ) : (
                   <div className="space-y-1 rounded border p-2 max-h-48 overflow-y-auto">
                     {allPackages
@@ -600,7 +600,7 @@ export function PackageFormFields({
 
       </Section>
 
-      <Section title="Location Availability" description="Restrict this package to specific locations and (optionally) override the price per location." testId="section-package-location-availability">
+      <Section title="Location Availability" description="Restrict this program to specific locations and (optionally) override the price per location." testId="section-package-location-availability">
       <FormField
         control={form.control}
         name="locationScopeMode"
@@ -630,7 +630,7 @@ export function PackageFormFields({
               </RadioGroup>
             </FormControl>
             <FormDescription>
-              Choose whether this package is offered at every location or only at the locations you select.
+              Choose whether this program is offered at every location or only at the locations you select.
             </FormDescription>
             <FormMessage />
           </FormItem>
@@ -643,7 +643,7 @@ export function PackageFormFields({
           name="locationIds"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Locations Offering This Package</FormLabel>
+              <FormLabel>Locations offering this program</FormLabel>
               {!locations || locations.length === 0 ? (
                 <FormDescription>
                   No locations defined yet. Add locations on the Locations page first.
@@ -721,7 +721,7 @@ export function PackageFormFields({
               )}
               <FormDescription>
                 {selectedLocationIds.length === 0
-                  ? "Select at least one location, otherwise the package will not be visible on the storefront."
+                  ? "Select at least one location, otherwise the program will not be visible on the storefront."
                   : `${selectedLocationIds.length} location${selectedLocationIds.length === 1 ? "" : "s"} selected.`}
               </FormDescription>
               <FormMessage />
@@ -732,7 +732,7 @@ export function PackageFormFields({
 
       </Section>
 
-      <Section title="Hours & Credits" description="Required instructional hours and credits granted upon enrollment." testId="section-package-hours-credits">
+      <Section title="Hours" description="Required instructional hours and hours granted upon enrollment." testId="section-package-hours-credits">
       <div className="grid grid-cols-2 gap-4">
         <FormField
           control={form.control}
@@ -791,11 +791,11 @@ export function PackageFormFields({
           name="creditClassroom"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Classroom Credits</FormLabel>
+              <FormLabel>Classroom Hours</FormLabel>
               <FormControl>
                 <Input {...field} type="number" data-testid="input-credit-classroom" />
               </FormControl>
-              <FormDescription>Credits included in package</FormDescription>
+              <FormDescription>Hours included in program</FormDescription>
               <FormMessage />
             </FormItem>
           )}
@@ -805,11 +805,11 @@ export function PackageFormFields({
           name="creditDrive"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Drive Credits</FormLabel>
+              <FormLabel>Drive Hours</FormLabel>
               <FormControl>
                 <Input {...field} type="number" data-testid="input-credit-drive" />
               </FormControl>
-              <FormDescription>Credits included in package</FormDescription>
+              <FormDescription>Hours included in program</FormDescription>
               <FormMessage />
             </FormItem>
           )}
@@ -878,7 +878,7 @@ export function PackageComponentsManager({ tenantId, packageId }: { tenantId: nu
         <h4 className="text-sm font-medium">Components</h4>
       </div>
       <p className="text-xs text-muted-foreground">
-        Build this package from typed components. Each component represents a deliverable (online permit course, in-class hours, behind-the-wheel sessions, road test, etc).
+        Build this program from typed components. Each component represents a deliverable (online permit course, in-class hours, behind-the-wheel lessons, road test, etc).
       </p>
 
       {isLoading ? (
@@ -919,7 +919,7 @@ export function PackageComponentsManager({ tenantId, packageId }: { tenantId: nu
         <div>
           <p className="text-sm font-medium">Add component</p>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Components are the parts that make up this package — what students actually receive (e.g. 6 hours of in-class instruction, 7 hours of behind-the-wheel practice).
+            Components are the parts that make up this program — what students actually receive (e.g. 6 hours of in-class instruction, 7 hours of behind-the-wheel practice).
           </p>
         </div>
 
@@ -998,7 +998,7 @@ export function PackageComponentsManager({ tenantId, packageId }: { tenantId: nu
                   data-testid="input-component-quantity"
                 />
                 <p className="text-xs text-muted-foreground">
-                  How many of this component are included. Leave at 1 unless the package bundles repeats (e.g. 2 road tests).
+                  How many of this component are included. Leave at 1 unless the program bundles repeats (e.g. 2 road tests).
                 </p>
               </div>
             </div>
@@ -1073,7 +1073,7 @@ export default function PackagesPage() {
   function renderKindAndAudienceBadges(pkg: PackageType) {
     const audience = pkg.audience ?? "BOTH";
     const audienceLabel = audience === "TEENS" ? "Teens" : audience === "ADULTS" ? "Adults" : "All Ages";
-    const kindLabel = pkg.kind === "SIMPLE" ? "Non-cohort" : "Cohort";
+    const kindLabel = pkg.kind === "SIMPLE" ? "Single item" : "Class group";
     const language = pkg.language ?? "ENGLISH";
     const languageLabel = language === "SPANISH" ? "Spanish" : "English";
     const tier = pkg.tier ?? "PRIMARY";
@@ -1223,7 +1223,7 @@ export default function PackagesPage() {
         ? "No locations"
         : `${ids.length} location${ids.length === 1 ? "" : "s"}`;
     const tooltipText =
-      names.length > 0 ? names.join(", ") : "No locations selected — package is hidden from the storefront.";
+      names.length > 0 ? names.join(", ") : "No locations selected — program is hidden from the storefront.";
     return (
       <Tooltip>
         <TooltipTrigger asChild>
@@ -1255,7 +1255,7 @@ export default function PackagesPage() {
       setDraftDelete(null);
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "packages"] });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "package-locations"] });
-      toast({ title: "Package deleted" });
+      toast({ title: "Program deleted" });
     },
     onError: (err, vars) => {
       const body = apiErrorBody(err);
@@ -1265,7 +1265,7 @@ export default function PackagesPage() {
       }
       setDraftDelete(null);
       toast({
-        title: "Package not deleted",
+        title: "Program not deleted",
         description: apiErrorMessage(err, "Something went wrong. Please try again."),
         variant: "destructive",
       });
@@ -1343,10 +1343,10 @@ export default function PackagesPage() {
   return (
     <div className="p-6">
       <div className="flex items-center justify-between gap-4 flex-wrap mb-6">
-        <h1 className="text-2xl font-bold">Packages</h1>
+        <h1 className="text-2xl font-bold">Programs</h1>
         <Button data-testid="button-add-package" onClick={() => { setResumePackageId(null); setCreateDialogOpen(true); }}>
           <Plus className="h-4 w-4 mr-1" />
-          {tenantId && hasAddPackageDraft(tenantId) ? "Resume Add Package" : "Add Package"}
+          {tenantId && hasAddPackageDraft(tenantId) ? "Resume Add Program" : "Add Program"}
         </Button>
         {tenantId && (
           <AddPackageWizard
@@ -1367,7 +1367,7 @@ export default function PackagesPage() {
             <Input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search packages…"
+              placeholder="Search programs…"
               className="pl-8 h-8 text-sm"
               data-testid="input-pkg-search"
             />
@@ -1496,8 +1496,8 @@ export default function PackagesPage() {
                   All
                 </Button>
                 {[
-                  { key: "COHORT_BASED", label: "Cohort" },
-                  { key: "SIMPLE", label: "Non-cohort" },
+                  { key: "COHORT_BASED", label: "Class group" },
+                  { key: "SIMPLE", label: "Single item" },
                 ].filter(k => (kindCounts[k.key] || 0) > 0).map(k => (
                   <Button
                     key={k.key}
@@ -1556,14 +1556,14 @@ export default function PackagesPage() {
         <Card>
           <CardContent className="py-8 text-center text-muted-foreground">
             <Package className="h-8 w-8 mx-auto mb-2 opacity-50" />
-            <p>No packages yet. Create your first package.</p>
+            <p>No programs yet. Create your first program.</p>
           </CardContent>
         </Card>
       ) : filteredPackages.length === 0 ? (
         <Card>
           <CardContent className="py-8 text-center text-muted-foreground" data-testid="text-no-packages-match">
             <Package className="h-8 w-8 mx-auto mb-2 opacity-50" />
-            <p>No packages match the current filters.</p>
+            <p>No programs match the current filters.</p>
             <Button variant="outline" size="sm" className="mt-3" onClick={clearPkgFilters} data-testid="button-clear-pkg-filters-empty">
               Clear filters
             </Button>
@@ -1581,7 +1581,7 @@ export default function PackagesPage() {
                 <TableHead className="text-right">Classroom</TableHead>
                 <TableHead className="text-right">Driving</TableHead>
                 <TableHead>Ages</TableHead>
-                <TableHead>Credits (cls/drv)</TableHead>
+                <TableHead>Hours (cls/drv)</TableHead>
                 <TableHead>Permit</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
@@ -1614,7 +1614,7 @@ export default function PackagesPage() {
                           className="ml-2 text-xs border-amber-500 text-amber-700 dark:text-amber-400"
                           data-testid={`badge-no-published-cohorts-${pkg.id}`}
                         >
-                          No published cohorts
+                          No published class groups
                         </Badge>
                       )}
                     </TableCell>
@@ -1676,7 +1676,7 @@ export default function PackagesPage() {
                           </AlertDialogTrigger>
                           <AlertDialogContent>
                             <AlertDialogHeader>
-                              <AlertDialogTitle>Delete Package</AlertDialogTitle>
+                              <AlertDialogTitle>Delete Program</AlertDialogTitle>
                               <AlertDialogDescription>
                                 Are you sure you want to delete "{pkg.name}"? This action cannot be undone. Packages that have enrollments, or classes that were published, cannot be deleted. Mark those inactive instead.
                               </AlertDialogDescription>
@@ -1735,8 +1735,8 @@ export default function PackagesPage() {
                         <TooltipContent>
                           <span className="text-xs">
                             Continue setup — {(setupStatusByPackage.get(pkg.id)?.cohorts ?? 0) === 0
-                              ? "no cohorts yet"
-                              : "some cohorts have no sessions"}
+                              ? "no class groups yet"
+                              : "some class groups have no lessons"}
                           </span>
                         </TooltipContent>
                       </Tooltip>
@@ -1760,7 +1760,7 @@ export default function PackagesPage() {
                       </AlertDialogTrigger>
                       <AlertDialogContent>
                         <AlertDialogHeader>
-                          <AlertDialogTitle>Delete Package</AlertDialogTitle>
+                          <AlertDialogTitle>Delete Program</AlertDialogTitle>
                           <AlertDialogDescription>
                             Are you sure you want to delete "{pkg.name}"? This action cannot be undone. Packages that have enrollments, or classes that were published, cannot be deleted. Mark those inactive instead.
                           </AlertDialogDescription>
@@ -1796,7 +1796,7 @@ export default function PackagesPage() {
                         className="text-xs border-amber-500 text-amber-700 dark:text-amber-400"
                         data-testid={`badge-no-published-cohorts-card-${pkg.id}`}
                       >
-                        No published cohorts
+                        No published class groups
                       </Badge>
                     )}
                   </div>
@@ -1892,7 +1892,7 @@ export default function PackagesPage() {
       <AlertDialog open={!!draftDelete} onOpenChange={(open) => { if (!open) setDraftDelete(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete package and its draft classes?</AlertDialogTitle>
+            <AlertDialogTitle>Delete program and its draft classes?</AlertDialogTitle>
             <AlertDialogDescription>
               {draftDelete?.message} This cannot be undone.
             </AlertDialogDescription>

@@ -52,8 +52,8 @@ const AUDIENCE_LABELS: Record<Audience, string> = {
   ROLE_INSTRUCTOR: "All instructors",
   ROLE_OFFICE_MANAGER: "All office managers",
   ROLE_TENANT_ADMIN: "All admins",
-  ROSTER_OF_OFFERING: "Students enrolled in a specific cohort",
-  STALE_CREDIT_STUDENTS: "Students with stale unused credits",
+  ROSTER_OF_OFFERING: "Students enrolled in a specific class group",
+  STALE_CREDIT_STUDENTS: "Students with stale unused hours",
   CUSTOM_EMAIL_LIST: "Custom email list (paste in)",
 };
 
@@ -235,13 +235,13 @@ export function BroadcastMessageWizard({ tenantId, open, onOpenChange }: Props) 
 
           {audience === "ROSTER_OF_OFFERING" && (
             <div className="space-y-1">
-              <Label>Cohort *</Label>
+              <Label>Class group *</Label>
               <Select
                 value={offeringId ? String(offeringId) : ""}
                 onValueChange={(v) => setOfferingId(parseInt(v, 10))}
               >
                 <SelectTrigger data-testid="select-broadcast-offering">
-                  <SelectValue placeholder="Pick a cohort..." />
+                  <SelectValue placeholder="Pick a class group..." />
                 </SelectTrigger>
                 <SelectContent>
                   {offerings.map((o) => (
@@ -268,7 +268,7 @@ export function BroadcastMessageWizard({ tenantId, open, onOpenChange }: Props) 
                 data-testid="input-broadcast-stale-days"
               />
               <p className="text-xs text-muted-foreground">
-                Targets active students with unused drive credits and no recent enrollment updates.
+                Targets active students with unused drive hours and no recent enrollment updates.
               </p>
             </div>
           )}

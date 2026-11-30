@@ -106,7 +106,7 @@ function purchasedOf(p: UnconfirmedPayment): Array<{ label: string; classDate?: 
       past: it.offering ? new Date(it.offering.startsAt).getTime() <= Date.now() : undefined,
     }));
   }
-  return [{ label: p.enrollment?.packageSnapshotJson?.name || p.metadataJson?.packageName || "Package" }];
+  return [{ label: p.enrollment?.packageSnapshotJson?.name || p.metadataJson?.packageName || "Program" }];
 }
 
 function StripeBadge({ check }: { check?: ProviderCheck }) {
@@ -340,7 +340,7 @@ function RecoverDialog({
                 Book a seat in this class
                 <span className="block text-xs text-muted-foreground">
                   {canBookSeat
-                    ? "Holds a seat and adds the student to every session."
+                    ? "Holds a seat and adds the student to every lesson."
                     : "The class has already been held, so no seat is booked. The enrollment still records which class was bought."}
                 </span>
               </Label>

@@ -40,6 +40,14 @@ test("PRG-1: online courses live inside Programs", () => {
   assert.deepEqual(OFFICE_HUBS.find((h) => h.key === "programs")?.pages.map((p) => p.title), ["Programs", "Promotions"]);
 });
 
+test("HLP-1: every tab of the daily hubs carries a short tip", () => {
+  for (const h of OFFICE_HUBS.filter((x) => ["today", "schedule", "students", "programs", "money"].includes(x.key))) {
+    for (const p of h.pages) {
+      assert.ok(p.tip && p.tip.length <= 200, `${p.url} has a tip under 200 characters`);
+    }
+  }
+});
+
 test("detail pages light up their hub", () => {
   assert.equal(findHubPage("/admin/students/student:12")?.page.url, "/admin/students");
   assert.equal(findHubPage("/admin/students")?.hub.pages[0].title, "Students", "the Students hub opens on the list");

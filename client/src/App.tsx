@@ -53,7 +53,8 @@ import MyDayPage from "@/pages/admin/my-day";
 import CompleteProfilePage from "@/pages/admin/complete-profile";
 import StudentDetailPage from "@/pages/admin/student-detail";
 import SessionDetailPage from "@/pages/admin/session-detail";
-import ReferenceGuidePage from "@/pages/admin/reference-guide";
+import HelpPage from "@/pages/admin/help";
+import { PageTip } from "@/components/page-tip";
 import TicketsPage from "@/pages/admin/tickets";
 import StudentsPage from "@/pages/admin/students";
 import MessagesPage from "@/pages/admin/messages";
@@ -265,9 +266,10 @@ function AdminLayout() {
             {currentTenant?.tenant?.previewMode && <PreviewModeBanner />}
             <main className="flex-1 overflow-auto">
               {currentTenant && isOfficeUser && <OfficeHubTabs websiteEnabled={currentTenant.tenant.websiteEnabled !== false} />}
+              {currentTenant && isOfficeUser && <PageTip />}
               {!currentTenant ? (
               <Switch>
-                <Route path="/admin/guide" component={ReferenceGuidePage} />
+                <Route path="/admin/guide" component={HelpPage} />
                 <Route>
                   <SchoolPickerEmptyState />
                 </Route>
@@ -328,7 +330,7 @@ function AdminLayout() {
                 <Route path="/admin/tickets" component={TicketsPage} />
                 <Route path="/admin/messages" component={MessagesPage} />
                 <Route path="/admin/messages/:id" component={MessagesPage} />
-                <Route path="/admin/guide" component={ReferenceGuidePage} />
+                <Route path="/admin/guide" component={HelpPage} />
                 <Route path="/admin" component={AdminDashboard} />
                 <Route component={AdminDashboard} />
               </Switch>

@@ -983,8 +983,16 @@ GET /api/public/tenant/:slug/student/family
                       "step": { "label": "Driving lessons", "current": 4, "total": 8, "complete": false, "action": "Book your next lesson" },
                       "hoursLeft": { "classroom": 0, "drive": 5 },
                       "nextLesson": { "startAt": "…Z", "type": "BTW_PRACTICE", "instructorName": "Sam" },
-                      "lastNote": { "text": "Great parking. Next: highway.", "at": "…Z" } } ] } ] }
+                      "lastNote": { "text": "Great parking. Next: highway.", "at": "…Z" },
+                      "steps": [ { "key": "ENROLL_PAY", "label": "Enroll and pay", "status": "done", "detail": null, "action": null },
+                                 { "key": "DRIVING", "label": "Driving and observation hours", "status": "now", "detail": "2h of 7h attended", "action": "Book your next driving lesson" } ],
+                      "roadTest": null | { "eligible": false, "eligibleFrom": "2027-01-04" | null,
+                                           "completed": [ { "code", "label", "detail" } ], "outstanding": [ … ], "amountOwedCents": 5000 } } ] } ] }
 ```
+
+`steps` is the whole journey in order (`done`, one `now`, then `next`), for a
+step tracker. `roadTest` is set only for programs with a road test; offer to
+book it only when `eligible` is true.
 
 `isYou` marks the signed-in student's own record (students first). Show one
 family balance and the `needsYou` list at the top; "pay" items come first.

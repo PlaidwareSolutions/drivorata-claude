@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import type { Server } from "http";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "../db";
-import { bookings, enrollments, scheduleSessions, sessionChangeEmails as emails, studentCharges, tenants } from "@shared/schema";
+import { bookings, enrollments, packageComponents, scheduleSessions, sessionChangeEmails as emails, studentCharges, tenants } from "@shared/schema";
 import { ensureGuardian, linkGuardian } from "../lib/guardians";
 import { ensureStudent } from "../lib/students";
 import { startServer, seedSchool, type School } from "./fixtures/school-fixture";
@@ -103,6 +103,29 @@ test("a parent sees both children: one as typed parent, one as linked guardian",
   // The guardian link also opens Bob's enrollments for booking.
   const list = await pub("GET", "/student/enrollments", undefined, token);
   assert.ok(list.body.enrollments.some((x: any) => x.id === s.enrollmentB), "Bob's enrollment is reachable");
+});
+
+test("each program lists every journey step, and road test eligibility when it has a road test", async () => {
+  const token = await signIn(parentEmail);
+  const before = (await pub("GET", "/student/family", undefined, token)).body;
+  const e0 = before.children.find((c: any) => c.firstName === "Ann").enrollments[0];
+  assert.ok(e0.steps.length > 0);
+  assert.equal(e0.steps.length, e0.step.total);
+  assert.ok(e0.steps.filter((st: any) => st.status === "now").length <= 1);
+  assert.ok(e0.steps.every((st: any) => typeof st.label === "string" && !("href" in st)));
+  assert.equal(e0.roadTest, null, "no road test in this program yet");
+
+  const [pc] = await db.insert(packageComponents).values({ tenantId: s.tenantId, packageId: s.packageId, type: "ROAD_TEST", hours: 1 } as any).returning();
+  try {
+    const fam = (await pub("GET", "/student/family", undefined, token)).body;
+    const rt = fam.children.find((c: any) => c.firstName === "Ann").enrollments[0].roadTest;
+    assert.ok(rt, JSON.stringify(fam.children[0].enrollments[0]));
+    assert.equal(rt.eligible, false);
+    assert.ok(rt.outstanding.length > 0);
+    assert.ok("eligibleFrom" in rt && "amountOwedCents" in rt);
+  } finally {
+    await db.delete(packageComponents).where(eq(packageComponents.id, pc.id));
+  }
 });
 
 test("a student sees only themselves", async () => {

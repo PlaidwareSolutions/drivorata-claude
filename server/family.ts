@@ -9,6 +9,7 @@ import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { db } from "./db";
 import { storage } from "./storage";
 import { journeyFor } from "./lib/journey";
+import { eligibilityFor, type Eligibility } from "./lib/road-test";
 import { normalizeStudentEmail } from "./lib/students";
 import { bookings, guardians, payments, scheduleSessions, studentCharges, studentGuardians, type Enrollment } from "@shared/schema";
 
@@ -43,6 +44,10 @@ export interface FamilyChild {
     hoursLeft: { classroom: number; drive: number };
     nextLesson: { startAt: string; type: string; instructorName: string | null } | null;
     lastNote: { text: string; at: string } | null;
+    /** DFW-5: every step of the journey, in order. */
+    steps: Array<{ key: string; label: string; status: "done" | "now" | "next"; detail: string | null; action: string | null }>;
+    /** DFW-6: road test eligibility, for programs that include a road test. */
+    roadTest: Eligibility | null;
   }>;
   owedCents: number;
 }
@@ -128,6 +133,10 @@ export async function familyFor(tenantId: number, email: string, now = new Date(
         hoursLeft: balances.get(e.id) ?? { classroom: 0, drive: 0 },
         nextLesson: next ? { startAt: new Date(next.s.startAt).toISOString(), type: next.s.type, instructorName: next.s.instructorId ? names.get(next.s.instructorId) ?? null : null } : null,
         lastNote: noted ? { text: noted.b.instructorNote!, at: new Date(noted.s.startAt).toISOString() } : null,
+        steps: (j?.steps ?? []).map((st) => ({ key: st.key, label: st.label, status: st.status, detail: st.detail, action: st.action })),
+        roadTest: (await storage.getOutstandingComponents(e.id, tenantId)).components.some((c) => c.type === "ROAD_TEST")
+          ? await eligibilityFor(tenantId, e.id)
+          : null,
       });
       if (nowStep?.action && !j?.complete) needsYou.push({ childKey: key, enrollmentId: e.id, text: `${es[0].firstName}: ${nowStep.action}`, kind: "step" });
     }

@@ -3,6 +3,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { useRoute, Link } from "wouter";
 import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -282,6 +283,8 @@ export default function StudentDetailPage() {
   const { toast } = useToast();
   const canEditContact = hasAnyRole("tenant_admin", "office_manager");
   const [editOpen, setEditOpen] = useState(false);
+  // STU-5: the profile is a summary strip over tabs instead of one long scroll.
+  const [tab, setTab] = useState("lessons");
 
   const { data, isLoading } = useQuery<StudentDetailData>({
     queryKey: ["/api/tenants", tenantId, "students", userId, "detail"],
@@ -337,10 +340,10 @@ export default function StudentDetailPage() {
 
   return (
     <div className="p-6">
-      <Link href="/admin/enrollments">
+      <Link href="/admin/students">
         <Button variant="ghost" size="sm" className="mb-4" data-testid="button-back-enrollments">
           <ArrowLeft className="h-4 w-4 mr-1" />
-          Back to Enrollments
+          Back to Students
         </Button>
       </Link>
 
@@ -361,6 +364,19 @@ export default function StudentDetailPage() {
         )}
       </div>
 
+      <ProfileSummary data={data} onTab={setTab} contactEmails={[contact.email, contact.parentEmail]} />
+
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList className="mb-4 flex-wrap h-auto" data-testid="tabs-student">
+          <TabsTrigger value="lessons" data-testid="tab-student-lessons">Lessons</TabsTrigger>
+          {data.balance && <TabsTrigger value="payments" data-testid="tab-student-payments">Payments</TabsTrigger>}
+          {canEditContact && <TabsTrigger value="forms" data-testid="tab-student-forms">Forms</TabsTrigger>}
+          <TabsTrigger value="notes" data-testid="tab-student-notes">Notes</TabsTrigger>
+          <TabsTrigger value="emails" data-testid="tab-student-emails">Emails</TabsTrigger>
+          <TabsTrigger value="profile" data-testid="tab-student-profile">Profile</TabsTrigger>
+        </TabsList>
+
+      <TabsContent value="profile" className="mt-0">
       {tenantId && data.journeys && (
         <ProfileJourneys tenantId={tenantId} data={data} canOverride={canEditContact}
           detailKey={["/api/tenants", tenantId, "students", userId, "detail"]} />
@@ -466,16 +482,14 @@ export default function StudentDetailPage() {
         </CardContent>
       </Card>
 
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
-        <StatCard icon={GraduationCap} label="Enrollments" value={data.enrollments.length} testId="text-stat-enrollments" />
-        <StatCard icon={Calendar} label="Upcoming" value={data.attendance?.upcoming ?? 0} testId="text-stat-upcoming" />
-        <StatCard icon={UserCheck} label="Attended" value={data.attendance?.attended ?? 0} testId="text-stat-attended" />
-        <StatCard icon={UserX} label="No-shows" value={data.attendance?.noShow ?? 0} testId="text-stat-no-shows" />
-        {data.balance && (
-          <StatCard icon={Wallet} label="Balance owed" value={money(data.balance.owedCents + (data.balance.feesOwedCents ?? 0))} testId="text-stat-balance" />
-        )}
-      </div>
+      </TabsContent>
 
+      <TabsContent value="lessons" className="mt-0">
+      {data.attendance && (
+        <p className="text-sm text-muted-foreground mb-4" data-testid="text-attendance-summary">
+          {data.attendance.upcoming} upcoming · {data.attendance.attended} attended · {data.attendance.noShow} no-show{data.attendance.noShow === 1 ? "" : "s"} · {data.attendance.cancelled} cancelled
+        </p>
+      )}
       <div className="space-y-8">
         <section className="space-y-4" data-testid="section-enrollments">
           <h2 className="text-lg font-semibold">Enrollments ({data.enrollments.length})</h2>
@@ -603,20 +617,8 @@ export default function StudentDetailPage() {
                     </div>
                   )}
 
-                  {enrollment.notes && (
-                    <p className="text-sm text-muted-foreground italic">Notes: {enrollment.notes}</p>
-                  )}
-
                   {tenantId && <BtwScheduler tenantId={tenantId} enrollmentId={enrollment.id} />}
 
-                  {tenantId && data.emails?.[enrollment.id] && (
-                    <EnrollmentEmailActivity
-                      tenantId={tenantId}
-                      enrollmentId={enrollment.id}
-                      emails={data.emails[enrollment.id]}
-                      detailsQueryKey={["/api/tenants", tenantId, "students", userId, "detail"]}
-                    />
-                  )}
                 </CardContent>
               </Card>
             );
@@ -640,6 +642,11 @@ export default function StudentDetailPage() {
           })()}
         </section>
 
+      </div>
+      </TabsContent>
+
+      <TabsContent value="payments" className="mt-0">
+      <div className="space-y-8">
         {data.balance && (
         <section className="space-y-4" data-testid="section-payments">
           <h2 className="text-lg font-semibold">Payments</h2>
@@ -722,6 +729,10 @@ export default function StudentDetailPage() {
           />
         )}
 
+      </div>
+      </TabsContent>
+
+      <TabsContent value="forms" className="mt-0">
         {canEditContact && (
           <PrintFormsSection
             tenantId={tenantId!}
@@ -729,8 +740,112 @@ export default function StudentDetailPage() {
             enrollments={data.enrollments.map((e: any) => ({ id: e.id, name: data.packages.find((p: any) => p.id === e.packageId)?.name ?? `Enrollment #${e.id}` }))}
           />
         )}
-      </div>
+      </TabsContent>
+
+      <TabsContent value="notes" className="mt-0" data-testid="panel-student-notes">
+        {data.enrollments.some((e: any) => e.notes) ? (
+          <div className="space-y-3">
+            {data.enrollments.filter((e: any) => e.notes).map((e: any) => (
+              <Card key={e.id}>
+                <CardHeader className="pb-2"><CardTitle className="text-sm">{packageMap.get(e.packageId)?.name ?? `Enrollment #${e.id}`}</CardTitle></CardHeader>
+                <CardContent><p className="text-sm whitespace-pre-wrap" data-testid={`text-enrollment-notes-${e.id}`}>{e.notes}</p></CardContent>
+              </Card>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">No notes yet. Notes added to an enrollment show here.</p>
+        )}
+      </TabsContent>
+
+      <TabsContent value="emails" className="mt-0" data-testid="panel-student-emails">
+        {tenantId && data.emails && Object.keys(data.emails).length > 0 ? (
+          <div className="space-y-4">
+            {data.enrollments.filter((e: any) => data.emails?.[e.id]).map((e: any) => (
+              <div key={e.id} className="space-y-2">
+                {data.enrollments.length > 1 && <p className="text-sm font-medium">{packageMap.get(e.packageId)?.name ?? `Enrollment #${e.id}`}</p>}
+                <EnrollmentEmailActivity
+                  tenantId={tenantId}
+                  enrollmentId={e.id}
+                  emails={data.emails![e.id]}
+                  detailsQueryKey={["/api/tenants", tenantId, "students", userId, "detail"]}
+                />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">No emails sent to this student yet.</p>
+        )}
+      </TabsContent>
+      </Tabs>
     </div>
+  );
+}
+
+/** STU-5: what the office needs at a glance, with the three common actions. */
+function ProfileSummary({ data, onTab, contactEmails }: { data: StudentDetailData; onTab: (t: string) => void; contactEmails: Array<string | null | undefined> }) {
+  const live = data.enrollments.filter((e: any) => !["cancelled", "refunded", "expired"].includes(e.status));
+  const now = Date.now();
+  const next = data.bookings
+    .filter((b: any) => b.status === "BOOKED" && b.session && new Date(b.session.startAt).getTime() >= now)
+    .sort((a: any, b: any) => new Date(a.session.startAt).getTime() - new Date(b.session.startAt).getTime())[0];
+  const hours = new Map<string, number>();
+  for (const e of live) {
+    for (const c of data.progress?.[e.id]?.components ?? []) {
+      if (c.type === "ROAD_TEST") continue;
+      hours.set(c.type, (hours.get(c.type) ?? 0) + Math.max(0, c.remainingHours));
+    }
+  }
+  const main = live.find((e: any) => data.journeys?.[e.id]) ?? live[0];
+  const journey = main ? data.journeys?.[main.id] : undefined;
+  const roadTestRows = live.filter((e: any) => data.progress?.[e.id]?.components.some((c) => c.type === "ROAD_TEST"));
+  const roadTest = roadTestRows.map((e: any) => data.roadTest?.[e.id]).find(Boolean);
+  const roadTestTaken = roadTestRows.some((e: any) => data.progress?.[e.id]?.components.some((c) => c.type === "ROAD_TEST" && c.attendedHours > 0));
+  const owed = data.balance ? data.balance.owedCents + (data.balance.feesOwedCents ?? 0) : null;
+  const driving = live.find((e: any) => (data.progress?.[e.id]?.components ?? []).some((c) => (c.type === "BTW_PRACTICE" || c.type === "BTW_OBSERVATION") && c.remainingHours > 0)) ?? main;
+  const bookHref = driving ? `/admin/driving?enrollmentId=${driving.id}${driving.locationId ? `&locationId=${driving.locationId}` : ""}` : "/admin/driving";
+  const emails = Array.from(new Set(contactEmails.filter((x): x is string => !!x)));
+
+  const Item = ({ label, children, testId }: { label: string; children: React.ReactNode; testId: string }) => (
+    <div className="min-w-[140px]" data-testid={testId}>
+      <p className="text-xs uppercase tracking-wide text-muted-foreground">{label}</p>
+      <div className="text-sm font-medium mt-0.5">{children}</div>
+    </div>
+  );
+
+  return (
+    <Card className="mb-4" data-testid="card-student-summary">
+      <CardContent className="py-4 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap gap-x-8 gap-y-3">
+          <Item label="Next lesson" testId="summary-next-lesson">
+            {next ? `${formatDateTime(next.session.startAt)}` : <span className="text-muted-foreground font-normal">None booked</span>}
+          </Item>
+          <Item label="Hours left" testId="summary-hours-left">
+            {hours.size === 0 ? <span className="text-muted-foreground font-normal">None</span>
+              : Array.from(hours.entries()).map(([t, h]) => `${h}h ${(COMPONENT_LABELS[t] ?? t).toLowerCase()}`).join(" · ")}
+          </Item>
+          <Item label="Journey" testId="summary-journey">
+            {journey ? (journey.complete ? "All steps done" : `Step ${journey.current} of ${journey.total}: ${journey.steps.find((x) => x.status === "now")?.label ?? ""}`) : <span className="text-muted-foreground font-normal">—</span>}
+          </Item>
+          {owed != null && (
+            <Item label="Balance" testId="summary-balance">
+              <span className={owed > 0 ? "text-destructive" : ""}>{owed > 0 ? `${money(owed)} owed` : "Paid up"}</span>
+            </Item>
+          )}
+          {roadTestRows.length > 0 && (
+            <Item label="Road test" testId="summary-road-test">
+              {roadTestTaken ? "Taken" : roadTest?.eligible ? "Ready to book" : "Not yet"}
+            </Item>
+          )}
+        </div>
+        <div className="flex gap-2 flex-wrap">
+          <Button size="sm" asChild data-testid="button-summary-book"><Link href={bookHref}>Book lesson</Link></Button>
+          {owed != null && <Button size="sm" variant="outline" onClick={() => onTab("payments")} data-testid="button-summary-payment">Take payment</Button>}
+          {emails.length > 0 && (
+            <Button size="sm" variant="outline" asChild data-testid="button-summary-email"><a href={`mailto:${emails.join(",")}`}>Email family</a></Button>
+          )}
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -1141,20 +1256,6 @@ function FeesSection({ tenantId, charges, enrollments, detailKey }: {
         </DialogContent>
       </Dialog>
     </section>
-  );
-}
-
-function StatCard({ icon: Icon, label, value, testId }: { icon: any; label: string; value: string | number; testId: string }) {
-  return (
-    <Card>
-      <CardContent className="p-4 flex items-center gap-3">
-        <Icon className="h-5 w-5 text-muted-foreground shrink-0" />
-        <div>
-          <p className="text-xs text-muted-foreground">{label}</p>
-          <p className="text-xl font-bold" data-testid={testId}>{value}</p>
-        </div>
-      </CardContent>
-    </Card>
   );
 }
 

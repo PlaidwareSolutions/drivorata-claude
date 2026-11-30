@@ -27,8 +27,8 @@ export const OFFICE_HUBS: Hub[] = [
     pages: [
       { title: "Lessons", url: "/admin/driving" },
       { title: "Classes", url: "/admin/calendar" },
-      { title: "Availability", url: "/admin/instructor-availability" },
-      { title: "Students can book", url: "/admin/slots" },
+      // SCH-6: "Students can book" (open slots) is a tab inside Availability.
+      { title: "Availability", url: "/admin/instructor-availability", also: ["/admin/slots"] },
     ],
   },
   {

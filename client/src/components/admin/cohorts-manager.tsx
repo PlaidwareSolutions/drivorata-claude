@@ -872,7 +872,7 @@ export default function ScheduleOfferingsPage({
           </Badge>
         ))}
         <span className="ml-auto text-xs text-muted-foreground" data-testid="text-offering-filter-count">
-          Showing {filteredOfferings.length} of {offerings.length} cohorts
+          Showing {filteredOfferings.length} of {offerings.length} class groups
         </span>
       </div>
 

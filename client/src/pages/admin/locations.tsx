@@ -442,7 +442,7 @@ export default function LocationsPage() {
       toast({ title: "Location added" });
     },
     onError: () => {
-      toast({ title: "Failed to add location", variant: "destructive" });
+      toast({ title: "Couldn't add location", variant: "destructive" });
     },
   });
 
@@ -465,7 +465,7 @@ export default function LocationsPage() {
       toast({ title: "Location updated" });
     },
     onError: () => {
-      toast({ title: "Failed to update location", variant: "destructive" });
+      toast({ title: "Couldn't update location", variant: "destructive" });
     },
   });
 
@@ -478,7 +478,7 @@ export default function LocationsPage() {
       toast({ title: "Location deleted" });
     },
     onError: () => {
-      toast({ title: "Failed to delete location", variant: "destructive" });
+      toast({ title: "Couldn't delete location", variant: "destructive" });
     },
   });
 

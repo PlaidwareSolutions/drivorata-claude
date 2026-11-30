@@ -213,7 +213,7 @@ function StaleCreditReminderControls({ tenantId }: { tenantId: number }) {
       setDraftDays("");
     },
     onError: (err: any) => {
-      toast({ title: "Failed to save", description: err?.message ?? "", variant: "destructive" });
+      toast({ title: "Couldn't save", description: err?.message ?? "", variant: "destructive" });
     },
   });
 
@@ -232,7 +232,7 @@ function StaleCreditReminderControls({ tenantId }: { tenantId: number }) {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "setup-health"] });
     },
     onError: (err: any) => {
-      toast({ title: "Failed to send reminders", description: err?.message ?? "", variant: "destructive" });
+      toast({ title: "Couldn't send reminders", description: err?.message ?? "", variant: "destructive" });
     },
   });
 
@@ -324,10 +324,10 @@ function SendReminderButton({ tenantId, enrollmentId }: { tenantId: number; enro
         );
         if (!confirmed) return { skipped: true };
         const second = await send(true);
-        if (second.status >= 400) throw new Error(second.body.message ?? "Failed to send reminder");
+        if (second.status >= 400) throw new Error(second.body.message ?? "Couldn't send reminder");
         return { sent: true };
       }
-      if (first.status >= 400) throw new Error(first.body.message ?? "Failed to send reminder");
+      if (first.status >= 400) throw new Error(first.body.message ?? "Couldn't send reminder");
       return { sent: true };
     },
     onSuccess: (result) => {
@@ -337,7 +337,7 @@ function SendReminderButton({ tenantId, enrollmentId }: { tenantId: number; enro
       }
     },
     onError: (err: Error) => {
-      toast({ title: "Failed to send reminder", description: err.message, variant: "destructive" });
+      toast({ title: "Couldn't send reminder", description: err.message, variant: "destructive" });
     },
   });
   return (
@@ -886,7 +886,7 @@ export default function AdminDashboard() {
     queryKey: ["/api/tenants", tenantId, "dashboard-stats", selectedLocationId],
     queryFn: async () => {
       const res = await fetch(`/api/tenants/${tenantId}/dashboard-stats${locationParam}`, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to load dashboard stats");
+      if (!res.ok) throw new Error("Couldn't load dashboard stats");
       return res.json();
     },
     // TODAY-1: the office sees the work queue instead of the totals.

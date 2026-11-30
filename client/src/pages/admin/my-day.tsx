@@ -147,12 +147,12 @@ function StudentRow({ st, type, canMark, tenantId, queryKey }: { st: DayStudent;
         });
       } else toast({ title: `${st.name} attended` });
     },
-    onError: (e: Error) => toast({ title: e.message || "Failed to update attendance", variant: "destructive" }),
+    onError: (e: Error) => toast({ title: e.message || "Couldn't update attendance", variant: "destructive" }),
   });
   const save = useMutation({
     mutationFn: async () => apiRequest("PATCH", `/api/tenants/${tenantId}/bookings/${st.bookingId}/note`, { note }),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey }); toast({ title: "Note saved" }); },
-    onError: () => toast({ title: "Failed to save note", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't save note", variant: "destructive" }),
   });
 
   return (

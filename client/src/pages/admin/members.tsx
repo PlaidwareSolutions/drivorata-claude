@@ -609,7 +609,7 @@ export default function MembersPage() {
       inviteLoc.reset();
     },
     onError: (error: any) => {
-      toast({ title: error?.message || "Failed to invite member", variant: "destructive" });
+      toast({ title: error?.message || "Couldn't invite member", variant: "destructive" });
     },
   });
 
@@ -638,7 +638,7 @@ export default function MembersPage() {
       addRoleLoc.reset();
     },
     onError: (error: any) => {
-      toast({ title: error?.message || "Failed to add role", variant: "destructive" });
+      toast({ title: error?.message || "Couldn't add role", variant: "destructive" });
     },
   });
 
@@ -668,7 +668,7 @@ export default function MembersPage() {
       setEditGroup(null);
     },
     onError: (error: any) => {
-      toast({ title: error?.message || "Failed to update member", variant: "destructive" });
+      toast({ title: error?.message || "Couldn't update member", variant: "destructive" });
     },
   });
 
@@ -696,7 +696,7 @@ export default function MembersPage() {
       }
     },
     onError: (error: any) => {
-      toast({ title: error?.message || "Failed to remove role", variant: "destructive" });
+      toast({ title: error?.message || "Couldn't remove role", variant: "destructive" });
       setRemoveRoleId(null);
     },
   });
@@ -713,7 +713,7 @@ export default function MembersPage() {
       setDisableGroup(null);
     },
     onError: (error: any) => {
-      toast({ title: error?.message || "Failed to disable member", variant: "destructive" });
+      toast({ title: error?.message || "Couldn't disable member", variant: "destructive" });
     },
   });
 
@@ -728,7 +728,7 @@ export default function MembersPage() {
       toast({ title: "Member re-enabled" });
     },
     onError: (error: any) => {
-      toast({ title: error?.message || "Failed to enable member", variant: "destructive" });
+      toast({ title: error?.message || "Couldn't enable member", variant: "destructive" });
     },
   });
 
@@ -744,7 +744,7 @@ export default function MembersPage() {
       setCancelInviteGroup(null);
     },
     onError: (error: any) => {
-      toast({ title: error?.message || "Failed to cancel invite", variant: "destructive" });
+      toast({ title: error?.message || "Couldn't cancel invite", variant: "destructive" });
     },
   });
 
@@ -759,7 +759,7 @@ export default function MembersPage() {
       toast({ title: "Invite resent successfully" });
     },
     onError: (error: any) => {
-      toast({ title: error?.message || "Failed to resend invite", variant: "destructive" });
+      toast({ title: error?.message || "Couldn't resend invite", variant: "destructive" });
     },
   });
 

@@ -1,6 +1,7 @@
 // STU-4: one row per student, with the filters the office works from.
 
 import { useMemo, useState } from "react";
+import { Term } from "@/components/term";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Redirect } from "wouter";
 import { Search, X } from "lucide-react";
@@ -83,7 +84,7 @@ function OfficeStudents() {
     queryFn: async () => {
       const qs = selectedLocationId ? `?locationId=${selectedLocationId}` : "";
       const res = await fetch(`/api/tenants/${tenantId}/students${qs}`, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to load students");
+      if (!res.ok) throw new Error("Couldn't load students");
       return res.json();
     },
     enabled: !!tenantId,
@@ -164,9 +165,9 @@ function OfficeStudents() {
             <TableHeader>
               <TableRow>
                 <TableHead>Student</TableHead>
-                <TableHead>Program</TableHead>
-                <TableHead>Journey</TableHead>
-                <TableHead className="text-right">Balance</TableHead>
+                <TableHead><Term>Program</Term></TableHead>
+                <TableHead><Term term="Step">Journey</Term></TableHead>
+                <TableHead className="text-right"><Term term="Balance owed">Balance</Term></TableHead>
                 <TableHead>Next lesson</TableHead>
               </TableRow>
             </TableHeader>

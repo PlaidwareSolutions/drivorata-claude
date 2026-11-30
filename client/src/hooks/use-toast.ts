@@ -1,4 +1,5 @@
 import * as React from "react"
+import { plainToastText } from "@/lib/plain-error"
 
 import type {
   ToastActionElement,
@@ -139,8 +140,9 @@ function dispatch(action: Action) {
 
 type Toast = Omit<ToasterToast, "id">
 
-function toast({ ...props }: Toast) {
+function toast({ ...input }: Toast) {
   const id = genId()
+  const props = { ...input, title: plainToastText(input.title), description: plainToastText(input.description) } as Toast
 
   const update = (props: ToasterToast) =>
     dispatch({

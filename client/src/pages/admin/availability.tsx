@@ -364,7 +364,7 @@ export default function AvailabilityPage() {
       toast({ title: "Time block added" });
     },
     onError: () => {
-      toast({ title: "Failed to add time block", variant: "destructive" });
+      toast({ title: "Couldn't add time block", variant: "destructive" });
     },
   });
 
@@ -387,7 +387,7 @@ export default function AvailabilityPage() {
       toast({ title: "Time block updated" });
     },
     onError: () => {
-      toast({ title: "Failed to update time block", variant: "destructive" });
+      toast({ title: "Couldn't update time block", variant: "destructive" });
     },
   });
 
@@ -400,7 +400,7 @@ export default function AvailabilityPage() {
       toast({ title: "Time block deleted" });
     },
     onError: () => {
-      toast({ title: "Failed to delete time block", variant: "destructive" });
+      toast({ title: "Couldn't delete time block", variant: "destructive" });
     },
   });
 
@@ -419,13 +419,13 @@ export default function AvailabilityPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/platform/tenants"] });
       toast({ title: "Setting saved" });
     },
-    onError: () => toast({ title: "Failed to save setting", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't save setting", variant: "destructive" }),
   });
 
   const approveBlockMutation = useMutation({
     mutationFn: async (id: number) => apiRequest("POST", `/api/tenants/${tenantId}/availability/${id}/approve`),
     onSuccess: () => { invalidateAll(); toast({ title: "Time block approved" }); },
-    onError: () => toast({ title: "Failed to approve", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't approve", variant: "destructive" }),
   });
 
   const createTimeOffMutation = useMutation({
@@ -441,19 +441,19 @@ export default function AvailabilityPage() {
       setTimeOffDraft({ instructorId: "", startAt: "", endAt: "", reason: "" });
       toast({ title: "Time off added" });
     },
-    onError: () => toast({ title: "Failed to add time off", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't add time off", variant: "destructive" }),
   });
 
   const deleteTimeOffMutation = useMutation({
     mutationFn: async (id: number) => apiRequest("DELETE", `/api/tenants/${tenantId}/time-off/${id}`),
     onSuccess: () => { invalidateAll(); toast({ title: "Time off deleted" }); },
-    onError: () => toast({ title: "Failed to delete time off", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't delete time off", variant: "destructive" }),
   });
 
   const approveTimeOffMutation = useMutation({
     mutationFn: async (id: number) => apiRequest("POST", `/api/tenants/${tenantId}/time-off/${id}/approve`),
     onSuccess: () => { invalidateAll(); toast({ title: "Time off approved" }); },
-    onError: () => toast({ title: "Failed to approve", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't approve", variant: "destructive" }),
   });
 
   if (!currentTenant) {

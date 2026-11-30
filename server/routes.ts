@@ -826,7 +826,7 @@ export async function registerRoutes(
         if (!Number.isInteger(v) || v < 0 || v > 336) return res.status(400).json({ message: "The late-change window must be 0 to 336 hours." });
         req.body.lateChangeWindowHours = v;
       }
-      for (const k of ["noShowForfeitsHours", "feesBlockBooking"] as const) {
+      for (const k of ["noShowForfeitsHours", "feesBlockBooking", "simpleMode"] as const) {
         if (req.body[k] !== undefined && typeof req.body[k] !== "boolean") return res.status(400).json({ message: `${k} must be true or false` });
       }
       if (req.body.pairLessonMinutes !== undefined) {

@@ -35,7 +35,7 @@ export function VehicleBlocksDialog({
     queryFn: async () => {
       const from = new Date(Date.now() - 86400000).toISOString();
       const res = await fetch(`/api/tenants/${tenantId}/vehicles/${vehicle!.id}/blocks?from=${encodeURIComponent(from)}`, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to load blocks");
+      if (!res.ok) throw new Error("Couldn't load blocks");
       return res.json();
     },
     enabled: !!vehicle,
@@ -62,7 +62,7 @@ export function VehicleBlocksDialog({
         variant: n > 0 ? "destructive" : undefined,
       });
     },
-    onError: (e: any) => toast({ title: e?.message || "Failed to block vehicle", variant: "destructive" }),
+    onError: (e: any) => toast({ title: e?.message || "Couldn't block vehicle", variant: "destructive" }),
   });
 
   const remove = useMutation({
@@ -70,7 +70,7 @@ export function VehicleBlocksDialog({
       await apiRequest("DELETE", `/api/tenants/${tenantId}/vehicles/${vehicle!.id}/blocks/${blockId}`);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: key }),
-    onError: (e: any) => toast({ title: e?.message || "Failed to remove block", variant: "destructive" }),
+    onError: (e: any) => toast({ title: e?.message || "Couldn't remove block", variant: "destructive" }),
   });
 
   const valid = !!startAt && !!endAt && new Date(endAt) > new Date(startAt);

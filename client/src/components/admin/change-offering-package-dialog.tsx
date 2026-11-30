@@ -177,7 +177,7 @@ export function ChangeOfferingPackageDialog({
         `/api/tenants/${tenantId}/schedule-offerings/${offering!.id}/move-impact`,
         { credentials: "include" },
       );
-      if (!res.ok) throw new Error("Failed to load impact");
+      if (!res.ok) throw new Error("Couldn't load impact");
       return res.json();
     },
     enabled: open && !!offering,
@@ -198,7 +198,7 @@ export function ChangeOfferingPackageDialog({
       if (!res.ok) {
         let body: any = null;
         try { body = await res.json(); } catch { /* noop */ }
-        const err = new Error(body?.message || "Failed to change program") as Error & {
+        const err = new Error(body?.message || "Couldn't change program") as Error & {
           status?: number;
           code?: string;
           conflictingEnrollmentIds?: number[];
@@ -235,7 +235,7 @@ export function ChangeOfferingPackageDialog({
           variant: "destructive",
         });
       } else {
-        toast({ title: err.message || "Failed to change program", variant: "destructive" });
+        toast({ title: err.message || "Couldn't change program", variant: "destructive" });
       }
     },
   });
@@ -396,7 +396,7 @@ export function BulkMovePackageDialog({
           `/api/tenants/${tenantId}/schedule-offerings/${o.id}/move-impact`,
           { credentials: "include" },
         );
-        if (!res.ok) throw new Error("Failed to load impact");
+        if (!res.ok) throw new Error("Couldn't load impact");
         return res.json();
       },
       enabled: open,

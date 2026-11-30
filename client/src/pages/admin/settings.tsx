@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { ObjectUploader } from "@/components/ObjectUploader";
 import { OwnerNotificationSettingsCard } from "@/components/admin/owner-notification-settings";
 import { useTenant } from "@/lib/tenant-context";
+import { SimpleModeCard } from "@/components/simple-mode-card";
 import { PracticeSchoolCard } from "@/components/practice-school";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -239,7 +240,7 @@ function GeneralTab({ tenantId }: { tenantId: number }) {
         setSlugStatus("taken");
         toast({ title: "Slug already taken", description: "This URL slug is already in use. Please choose a different one.", variant: "destructive" });
       } else {
-        toast({ title: "Failed to save settings", variant: "destructive" });
+        toast({ title: "Couldn't save settings", variant: "destructive" });
       }
     },
   });
@@ -774,7 +775,7 @@ function DomainTab({ tenantId }: { tenantId: number }) {
       setDnsCheckResult(null);
       toast({ title: "Domain saved" });
     },
-    onError: () => toast({ title: "Failed to save domain", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't save domain", variant: "destructive" }),
   });
 
   const verifyMutation = useMutation({
@@ -787,7 +788,7 @@ function DomainTab({ tenantId }: { tenantId: number }) {
       setDnsCheckResult(null);
       toast({ title: "Verification token generated" });
     },
-    onError: () => toast({ title: "Failed to initiate verification", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't start the domain check", variant: "destructive" }),
   });
 
   const checkDnsMutation = useMutation({
@@ -804,7 +805,7 @@ function DomainTab({ tenantId }: { tenantId: number }) {
         toast({ title: "DNS record not found yet", description: "Propagation can take up to 48 hours." });
       }
     },
-    onError: () => toast({ title: "Failed to check DNS status", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't check your domain", variant: "destructive" }),
   });
 
   if (isLoading) return <TabSkeleton />;
@@ -1018,7 +1019,7 @@ function ThemeTab({ tenantId, tenantName }: { tenantId: number; tenantName: stri
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "theme"] });
       toast({ title: "Theme saved" });
     },
-    onError: () => toast({ title: "Failed to save theme", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't save theme", variant: "destructive" }),
   });
 
   if (isLoading) return <TabSkeleton />;
@@ -1303,6 +1304,8 @@ export default function SettingsPage() {
 
   const tenantId = currentTenant.tenant.id;
   const tenantName = currentTenant.tenant.name || "";
+  // A6: Simple mode hides the Domain and Theme tabs (a link straight to one still opens it).
+  const simple = !!currentTenant.tenant.simpleMode;
 
   // SET-1: the open tab is kept in ?tab= so other screens can link straight to a group.
   const setTab = (t: string) => {
@@ -1322,8 +1325,8 @@ export default function SettingsPage() {
           <TabsTrigger value="journey" data-testid="tab-journey">Journey and road test</TabsTrigger>
           <TabsTrigger value="fees" data-testid="tab-fees">Fees and policies</TabsTrigger>
           <TabsTrigger value="communications" data-testid="tab-communications">Emails</TabsTrigger>
-          <TabsTrigger value="domain" data-testid="tab-domain">Domain</TabsTrigger>
-          <TabsTrigger value="theme" data-testid="tab-theme">Theme</TabsTrigger>
+          {(!simple || tab === "domain") && <TabsTrigger value="domain" data-testid="tab-domain">Domain</TabsTrigger>}
+          {(!simple || tab === "theme") && <TabsTrigger value="theme" data-testid="tab-theme">Theme</TabsTrigger>}
         </TabsList>
         <TabsContent value="scheduling"><RulesTab tenantId={tenantId} group="scheduling" /></TabsContent>
         <TabsContent value="journey"><RulesTab tenantId={tenantId} group="journey" /></TabsContent>
@@ -1331,6 +1334,7 @@ export default function SettingsPage() {
 
         <TabsContent value="general">
           <GeneralTab tenantId={tenantId} />
+          <div className="mt-6"><SimpleModeCard tenantId={tenantId} /></div>
           <div className="mt-6"><PracticeSchoolCard tenantId={tenantId} /></div>
         </TabsContent>
         <TabsContent value="domain">

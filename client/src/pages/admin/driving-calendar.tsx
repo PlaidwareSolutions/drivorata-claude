@@ -306,7 +306,7 @@ export default function DrivingCalendarPage() {
     queryFn: async () => {
       const qs = new URLSearchParams({ locationId: String(locationId), from: dayStart.toISOString(), to: dayEnd.toISOString() });
       const res = await fetch(`/api/tenants/${tenantId}/scheduling/driving-board?${qs}`, { credentials: "include" });
-      if (!res.ok) throw new Error((await res.json().catch(() => null))?.message || "Failed to load");
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.message || "Couldn't load this page");
       return res.json();
     },
     enabled: !!tenantId && !!locationId,
@@ -316,7 +316,7 @@ export default function DrivingCalendarPage() {
     queryKey: queueKey,
     queryFn: async () => {
       const res = await fetch(`/api/tenants/${tenantId}/scheduling/driving-queue?locationId=${locationId}`, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to load students");
+      if (!res.ok) throw new Error("Couldn't load students");
       return res.json();
     },
     enabled: !!tenantId && !!locationId,

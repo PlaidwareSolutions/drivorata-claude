@@ -156,7 +156,7 @@ export default function AnnouncementPage() {
       invalidate();
       setConfirmDelete(null);
     },
-    onError: () => toast({ title: "Failed to delete", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't delete", variant: "destructive" }),
   });
 
   const reorderMutation = useMutation({
@@ -170,7 +170,7 @@ export default function AnnouncementPage() {
       }
     },
     onSuccess: () => invalidate(),
-    onError: () => toast({ title: "Failed to reorder", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't reorder", variant: "destructive" }),
   });
 
   const swapWithNeighbor = (index: number, direction: -1 | 1) => {
@@ -483,7 +483,7 @@ function AnnouncementDialog({
       onOpenChange(false);
     },
     onError: async (err: any) => {
-      let msg = "Failed to save";
+      let msg = "Couldn't save";
       try {
         const parsed = JSON.parse(err?.message?.split(": ").slice(1).join(": ") || "{}");
         if (parsed?.message) msg = parsed.message;

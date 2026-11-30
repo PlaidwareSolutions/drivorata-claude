@@ -59,7 +59,7 @@ export function TodayView({ tenantId, children }: { tenantId: number; children?:
     queryFn: async () => {
       const qs = selectedLocationId ? `?locationId=${selectedLocationId}` : "";
       const res = await fetch(`/api/tenants/${tenantId}/today${qs}`, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to load today");
+      if (!res.ok) throw new Error("Couldn't load today");
       return res.json();
     },
     refetchInterval: 60_000,

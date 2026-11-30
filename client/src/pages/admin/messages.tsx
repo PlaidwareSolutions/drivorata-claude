@@ -86,7 +86,7 @@ export default function MessagesPage() {
         `/api/tenants/${tenantId}/contact-submissions?${params.toString()}`,
         { credentials: "include" },
       );
-      if (!res.ok) throw new Error("Failed to load messages");
+      if (!res.ok) throw new Error("Couldn't load messages");
       return res.json();
     },
     enabled: !!tenantId,
@@ -124,7 +124,7 @@ export default function MessagesPage() {
       return apiRequest("PATCH", `/api/tenants/${tenantId}/contact-submissions/${id}`, body);
     },
     onSuccess: () => invalidate(),
-    onError: () => toast({ title: "Failed to update message", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't update message", variant: "destructive" }),
   });
 
   const deleteMutation = useMutation({
@@ -137,7 +137,7 @@ export default function MessagesPage() {
       setConfirmDeleteId(null);
       toast({ title: "Message deleted" });
     },
-    onError: () => toast({ title: "Failed to delete message", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't delete message", variant: "destructive" }),
   });
 
   const replyMutation = useMutation({
@@ -176,7 +176,7 @@ export default function MessagesPage() {
         toast({ title: "Reply saved" });
       }
     },
-    onError: () => toast({ title: "Failed to send reply", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't send reply", variant: "destructive" }),
   });
 
   const selectedFromList = messages.find((m) => m.id === selectedId) ?? null;

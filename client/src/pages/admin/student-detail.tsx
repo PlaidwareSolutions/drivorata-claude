@@ -297,7 +297,7 @@ export default function StudentDetailPage() {
     queryKey: ["/api/tenants", tenantId, "students", userId, "detail"],
     queryFn: async () => {
       const res = await fetch(`/api/tenants/${tenantId}/students/${encodeURIComponent(userId!)}/detail`, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch student detail");
+      if (!res.ok) throw new Error("Couldn't load student detail");
       return res.json();
     },
     enabled: !!tenantId && !!userId,

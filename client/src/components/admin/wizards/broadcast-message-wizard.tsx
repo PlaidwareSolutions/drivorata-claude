@@ -154,7 +154,7 @@ export function BroadcastMessageWizard({ tenantId, open, onOpenChange }: Props) 
     },
     onError: (err: Error) => {
       toast({
-        title: "Failed to send broadcast",
+        title: "Couldn't send broadcast",
         description: err.message,
         variant: "destructive",
       });

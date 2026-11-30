@@ -149,7 +149,7 @@ export default function StudentBookingsPage() {
       toast({ title: "Lesson booked!" });
     },
     onError: (error: Error) => {
-      toast({ title: error.message || "Failed to book lesson", variant: "destructive" });
+      toast({ title: error.message || "Couldn't book lesson", variant: "destructive" });
     },
   });
 
@@ -164,7 +164,7 @@ export default function StudentBookingsPage() {
       toast({ title: "Booking cancelled. Hours will be restored if within the cancellation window." });
     },
     onError: (error: Error) => {
-      toast({ title: error.message || "Failed to cancel booking", variant: "destructive" });
+      toast({ title: error.message || "Couldn't cancel booking", variant: "destructive" });
     },
   });
 

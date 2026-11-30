@@ -175,6 +175,9 @@ export const tenants = pgTable("tenants", {
   // Email the owner when a card checkout is started but never paid.
   abandonedCheckoutNotificationsEnabled: boolean("abandoned_checkout_notifications_enabled").default(true),
   active: boolean("active").default(true),
+  // A6: Simple mode hides advanced menu items (Promotions, Forms, Domain, Theme)
+  // until the owner turns on "Show every feature". New schools start simple.
+  simpleMode: boolean("simple_mode").notNull().default(true),
   websiteEnabled: boolean("website_enabled").default(true),
   previewMode: boolean("preview_mode").default(false),
   previewEnabledAt: timestamp("preview_enabled_at"),

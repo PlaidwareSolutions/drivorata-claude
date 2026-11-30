@@ -125,7 +125,7 @@ function TicketExpandedContent({
         `/api/tenants/${tenantId}/tickets/${ticket.id}`,
         { credentials: "include" }
       );
-      if (!res.ok) throw new Error("Failed to load ticket detail");
+      if (!res.ok) throw new Error("Couldn't load ticket detail");
       return res.json();
     },
   });
@@ -152,7 +152,7 @@ function TicketExpandedContent({
     },
     onError: (error: Error) => {
       toast({
-        title: "Failed to update status",
+        title: "Couldn't update status",
         description: error.message,
         variant: "destructive",
       });
@@ -179,7 +179,7 @@ function TicketExpandedContent({
     },
     onError: (error: Error) => {
       toast({
-        title: "Failed to add comment",
+        title: "Couldn't add comment",
         description: error.message,
         variant: "destructive",
       });
@@ -378,7 +378,7 @@ export default function TicketsPage() {
       const res = await fetch(`/api/tenants/${tenantId}/tickets`, {
         credentials: "include",
       });
-      if (!res.ok) throw new Error("Failed to fetch tickets");
+      if (!res.ok) throw new Error("Couldn't load tickets");
       return res.json();
     },
     enabled: !!tenantId,

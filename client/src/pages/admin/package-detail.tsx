@@ -307,7 +307,7 @@ export default function PackageDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "packages", packageId, "locations"] });
       toast({ title: "Program updated" });
     },
-    onError: () => toast({ title: "Failed to update program", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't update program", variant: "destructive" }),
   });
 
   if (!currentTenant) {

@@ -35,7 +35,7 @@ function useMoney(from: string, to: string) {
       const qs = new URLSearchParams({ from, to });
       if (selectedLocationId) qs.set("locationId", String(selectedLocationId));
       const res = await fetch(`/api/tenants/${tenantId}/money?${qs}`, { credentials: "include" });
-      if (!res.ok) throw new Error((await res.json().catch(() => null))?.message ?? "Failed to load");
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.message ?? "Couldn't load this page");
       return res.json();
     },
     enabled: !!tenantId && !!from && !!to,

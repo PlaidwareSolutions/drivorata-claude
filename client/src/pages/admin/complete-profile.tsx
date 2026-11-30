@@ -79,7 +79,7 @@ export default function CompleteProfilePage() {
     queryKey: ["/api/tenants", tenantId, "my-profile"],
     queryFn: async () => {
       const res = await fetch(`/api/tenants/${tenantId}/my-profile`, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch profile");
+      if (!res.ok) throw new Error("Couldn't load profile");
       return res.json();
     },
     enabled: !!tenantId,
@@ -141,7 +141,7 @@ export default function CompleteProfilePage() {
       setEditing(false);
     },
     onError: (error: any) => {
-      toast({ title: error?.message || "Failed to save profile", variant: "destructive" });
+      toast({ title: error?.message || "Couldn't save profile", variant: "destructive" });
     },
   });
 

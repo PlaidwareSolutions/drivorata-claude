@@ -9,6 +9,8 @@ import { searchArticles, type HelpArticle } from "@/lib/help-articles";
 import { ExternalLink, FileText, MessageSquare } from "lucide-react";
 import { useTenant } from "@/lib/tenant-context";
 import { visibleHubs } from "@/lib/office-nav";
+import { GLOSSARY } from "@/lib/glossary";
+import { ExplainedText } from "@/components/term";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 const HUB_INTRO: Record<string, string> = {
@@ -21,20 +23,12 @@ const HUB_INTRO: Record<string, string> = {
   settings: "Your school, locations, team, vehicles and how you take payments.",
 };
 
-const WORDS: Array<[string, string]> = [
-  ["Program", "Something a student buys, such as Teen driver ed or a road test."],
-  ["Class group", "One dated run of a program, such as the June evening class."],
-  ["Class", "One classroom session of a class group."],
-  ["Lesson", "One behind-the-wheel session with an instructor."],
-  ["Enrollment", "One student buying one program."],
-  ["Balance owed", "Program price not yet paid, plus any fees such as a no-show fee."],
-];
 
 export default function HelpPage() {
   const { currentTenant, hasAnyRole } = useTenant();
   const isOffice = hasAnyRole("platform_admin", "tenant_admin", "office_manager");
   const isInstructor = !isOffice && hasAnyRole("instructor");
-  const hubs = visibleHubs(currentTenant?.tenant.websiteEnabled !== false);
+  const hubs = visibleHubs(currentTenant?.tenant.websiteEnabled !== false, !!currentTenant?.tenant.simpleMode);
   const [q, setQ] = useState("");
   // HELP-2: how-to articles; office staff see the office ones, instructors theirs.
   const mine = (a: HelpArticle) => (isOffice ? a.hub !== "instructor" : a.hub === "instructor");
@@ -97,7 +91,7 @@ export default function HelpPage() {
                   {h.pages.filter((p) => p.tip).map((p) => (
                     <p key={p.url}>
                       <Link href={p.url} className="font-medium underline">{p.title}</Link>
-                      {": "}{p.tip}
+                      {": "}<ExplainedText text={p.tip!} />
                     </p>
                   ))}
                 </CardContent>
@@ -108,13 +102,14 @@ export default function HelpPage() {
       )}
 
       <section className="space-y-3">
-        <h2 className="text-lg font-semibold">Words we use</h2>
+        <h2 className="text-lg font-semibold" id="words">Words we use</h2>
+        <p className="text-sm text-muted-foreground">Words with a dotted underline anywhere in the office can be tapped for the same explanation.</p>
         <Card><CardContent className="p-4">
           <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[10rem_1fr] text-sm">
-            {WORDS.map(([w, d]) => (
-              <div key={w} className="contents">
-                <dt className="font-medium">{w}</dt>
-                <dd className="text-muted-foreground">{d}</dd>
+            {GLOSSARY.map((g) => (
+              <div key={g.term} className="contents">
+                <dt className="font-medium" id={`word-${g.term.toLowerCase().replace(/\s+/g, "-")}`}>{g.term}</dt>
+                <dd className="text-muted-foreground">{g.meaning}</dd>
               </div>
             ))}
           </dl>

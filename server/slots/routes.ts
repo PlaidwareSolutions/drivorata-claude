@@ -10,7 +10,7 @@ import { ROLE_GROUPS, canActOnEnrollment, requireTenantRole } from "../auth/tena
 import { inScope, scopeFor } from "../auth/location-scope";
 import { chargeLateChange, isLateChange } from "../lib/fees";
 import { getClientIp } from "../lib/request";
-import { SLOT_TYPES, SlotError, bookSlot, enrollmentsForEmail, lessonsFor, publishSlots, releaseSlotForSession, studentSlots } from "./service";
+import { SLOT_TYPES, SlotError, bookSlot, enrollmentsForEmail, lessonsFor, publishSlots, releaseSlotForSession, studentSlots, studentSlotsFor } from "./service";
 import { notifyParents, type ParentNotice } from "../lib/parent-notify";
 
 // SCH-4 routes: the office publishes slots; students book them in the admin
@@ -177,7 +177,7 @@ export function registerSlotRoutes(app: Express, isAuthenticated: RequestHandler
       const tenantId = parseInt(req.params.tenantId);
       const enrollment = await ownEnrollment(req, res, tenantId, Number(req.query.enrollmentId));
       if (!enrollment) return;
-      res.json(await studentSlots(tenantId, enrollment));
+      res.json(await studentSlotsFor(tenantId, enrollment, Number(req.query.rescheduleBookingId) || undefined));
     } catch (err) {
       sendError(res, err, "Failed to load open times");
     }
@@ -347,7 +347,7 @@ export function registerSlotRoutes(app: Express, isAuthenticated: RequestHandler
       if (!me) return;
       const enrollment = mine(me, req.query.enrollmentId);
       if (!enrollment) return res.status(404).json({ message: "Enrollment not found" });
-      res.json(await studentSlots(me.tenant.id, enrollment));
+      res.json(await studentSlotsFor(me.tenant.id, enrollment, Number(req.query.rescheduleBookingId) || undefined));
     } catch (err) {
       sendError(res, err, "Failed to load open times");
     }

@@ -227,42 +227,55 @@ export interface BookResult {
   rescheduled: { bookingId: number; fee: unknown } | null;
 }
 
+type Reschedule = { booking: NonNullable<Awaited<ReturnType<typeof storage.getBooking>>>; session: NonNullable<Awaited<ReturnType<typeof storage.getScheduleSession>>>; restores: boolean };
+
+/** Rescheduling: the old lesson must be this enrollment's, booked, in the future. */
+async function rescheduleContext(tenant: Tenant, enrollment: Enrollment, bookingId: number, now: Date): Promise<Reschedule> {
+  const booking = await storage.getBooking(bookingId, tenant.id);
+  if (!booking || booking.enrollmentId !== enrollment.id || booking.status !== "BOOKED") throw new SlotError(404, "That lesson wasn't found.");
+  const session = await storage.getScheduleSession(booking.sessionId, tenant.id);
+  if (!session || new Date(session.startAt) <= now) throw new SlotError(400, "That lesson has already started.");
+  const windowMs = (tenant.cancellationWindowHours ?? 24) * 3600000;
+  return { booking, session, restores: now.getTime() <= new Date(session.startAt).getTime() - windowMs };
+}
+
+const slotOptsFor = (old: Reschedule | null) => old
+  ? { freedHours: old.restores ? old.booking.creditAmount ?? 0 : 0, ignoreBookingId: old.booking.id, ignoreSessionId: old.session.id }
+  : {};
+
+/**
+ * Open times for this enrollment. With a lesson to move, the list is what
+ * moving it could pick: its hours count as free and it doesn't count toward
+ * the limit on upcoming lessons.
+ */
+export async function studentSlotsFor(tenantId: number, enrollment: Enrollment, rescheduleBookingId?: number): Promise<StudentSlotList> {
+  if (!rescheduleBookingId) return studentSlots(tenantId, enrollment);
+  const tenant = (await storage.getTenant(tenantId))!;
+  const now = new Date();
+  return studentSlots(tenantId, enrollment, { now, ...slotOptsFor(await rescheduleContext(tenant, enrollment, rescheduleBookingId, now)) });
+}
+
 /** Book a slot (or the free seat of a pair lesson) for this enrollment. */
 export async function bookSlot(tenantId: number, slotId: number, enrollment: Enrollment, actorUserId: string, opts: { rescheduleBookingId?: number } = {}): Promise<BookResult> {
   const now = new Date();
   const tenant = (await storage.getTenant(tenantId))!;
 
-  // Rescheduling: the old lesson must be this enrollment's, booked, in the future.
-  let old: { booking: Awaited<ReturnType<typeof storage.getBooking>>; session: Awaited<ReturnType<typeof storage.getScheduleSession>>; restores: boolean } | null = null;
-  if (opts.rescheduleBookingId) {
-    const booking = await storage.getBooking(opts.rescheduleBookingId, tenantId);
-    if (!booking || booking.enrollmentId !== enrollment.id || booking.status !== "BOOKED") throw new SlotError(404, "That lesson wasn't found.");
-    const session = await storage.getScheduleSession(booking.sessionId, tenantId);
-    if (!session || new Date(session.startAt) <= now) throw new SlotError(400, "That lesson has already started.");
-    const windowMs = (tenant.cancellationWindowHours ?? 24) * 3600000;
-    old = { booking, session, restores: now.getTime() <= new Date(session.startAt).getTime() - windowMs };
-  }
-
-  const list = await studentSlots(tenantId, enrollment, {
-    now,
-    freedHours: old?.restores ? old.booking!.creditAmount ?? 0 : 0,
-    ignoreBookingId: old?.booking?.id,
-    ignoreSessionId: old?.session?.id,
-  });
+  const old = opts.rescheduleBookingId ? await rescheduleContext(tenant, enrollment, opts.rescheduleBookingId, now) : null;
+  const list = await studentSlots(tenantId, enrollment, { now, ...slotOptsFor(old) });
   if (list.blocked) throw new SlotError(409, list.blocked.message, list.blocked.code);
   const offered = list.slots.find((x) => x.id === slotId);
   if (!offered) throw new SlotError(409, "That time isn't available any more. Pick another.", "SLOT_UNAVAILABLE");
 
   if (old) {
-    const result = await storage.cancelBookingAtomic({ tenantId, bookingId: old.booking!.id, reason: "Rescheduled by the student", windowHours: tenant.cancellationWindowHours ?? 24 });
+    const result = await storage.cancelBookingAtomic({ tenantId, bookingId: old.booking.id, reason: "Rescheduled by the student", windowHours: tenant.cancellationWindowHours ?? 24 });
     if (!result.ok) throw new SlotError(409, "That lesson can't be moved.");
-    await releaseSlotForSession(tenantId, old.session!.id);
+    await releaseSlotForSession(tenantId, old.session.id);
   }
   try {
     const booked = await bookOffered(tenantId, slotId, offered, enrollment, actorUserId);
     // FEE-1: a late move is charged once the new lesson is safely booked.
-    const fee = old && isLateChange(tenant, old.session!.startAt) ? await chargeLateChange(tenant, old.booking!, "LATE_RESCHEDULE", actorUserId) : null;
-    return { ...booked, rescheduled: old ? { bookingId: old.booking!.id, fee } : null };
+    const fee = old && isLateChange(tenant, old.session.startAt) ? await chargeLateChange(tenant, old.booking!, "LATE_RESCHEDULE", actorUserId) : null;
+    return { ...booked, rescheduled: old ? { bookingId: old.booking.id, fee } : null };
   } catch (err) {
     if (old && err instanceof SlotError) {
       err.message = `${err.message} Your earlier lesson was cancelled; please book another time.`;
@@ -345,6 +358,12 @@ export async function lessonsFor(tenantId: number, enrollmentIds: number[]) {
   const sessions = new Map((await Promise.all(Array.from(new Set(rows.map((b) => b.sessionId)))
     .map((id) => storage.getScheduleSession(id, tenantId)))).filter(Boolean).map((s) => [s!.id, s!]));
   const tzFor = await storage.getTimeZoneResolver(tenantId);
+  // First names only, as on the family view.
+  const names = new Map<string, string>();
+  for (const id of Array.from(new Set(Array.from(sessions.values()).map((s) => s.instructorId).filter((x): x is string => !!x)))) {
+    const u = await storage.getUser(id);
+    if (u) names.set(id, (u.firstName ?? "").trim() || "Your instructor");
+  }
   return rows
     .map((b) => {
       const s = sessions.get(b.sessionId);
@@ -352,6 +371,7 @@ export async function lessonsFor(tenantId: number, enrollmentIds: number[]) {
         bookingId: b.id, enrollmentId: b.enrollmentId, status: b.status, sessionId: s.id,
         type: s.componentType ?? s.type, startAt: s.startAt, endAt: s.endAt, locationId: s.locationId,
         localTime: formatInTimeZone(new Date(s.startAt), tzFor(s.locationId), "EEE MMM d, h:mm a"),
+        instructorName: s.instructorId ? names.get(s.instructorId) ?? null : null,
       } : null;
     })
     .filter((x): x is NonNullable<typeof x> => !!x)

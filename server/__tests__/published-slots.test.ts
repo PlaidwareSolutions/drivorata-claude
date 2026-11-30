@@ -205,6 +205,13 @@ test("storefront: sign in with an emailed code, see open times, book, list and c
   const row = lessons.body.lessons.find((l: any) => l.bookingId === booked.body.bookingId);
   assert.equal(row.status, "BOOKED");
   assert.match(row.localTime, /AM|PM/);
+  assert.ok("instructorName" in row);
+
+  // Moving it: the lesson being moved doesn't count toward the limit.
+  const moving = await pub("GET", `/student/slots?enrollmentId=${s.enrollmentA}&rescheduleBookingId=${row.bookingId}`, undefined, token);
+  assert.equal(moving.status, 200, JSON.stringify(moving.body));
+  assert.equal(moving.body.limits.futureBookings, open.body.limits.futureBookings);
+  assert.equal((await pub("GET", `/student/slots?enrollmentId=${s.enrollmentA}&rescheduleBookingId=999999`, undefined, token)).status, 404);
   const cancel = await pub("POST", `/student/lessons/${row.bookingId}/cancel`, {}, token);
   assert.equal(cancel.status, 200, JSON.stringify(cancel.body));
   const [slot] = await db.select().from(publishedSlots).where(eq(publishedSlots.id, open.body.slots[0].id));

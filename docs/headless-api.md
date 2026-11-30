@@ -1008,6 +1008,10 @@ observation left; `ROAD_TEST` only once road test eligible), and only while
 the instructor, a car and the student are all free. `kind: "PAIR_SEAT"` is the
 free seat in a shared teen lesson another student booked.
 
+To move a lesson, pass `&rescheduleBookingId=9931`: the list is then what
+the move could pick (that lesson's hours count as free and it doesn't count
+toward `maxFutureBookings`).
+
 `blocked.code` is one of `AWAITING_APPROVAL`, `NOT_ACTIVE`, `FEES_OWED`
 (pay at the office or in the student account), `IN_CLASS_GATE` (classroom
 first) or `MAX_BOOKINGS`. Show `message`.
@@ -1030,7 +1034,7 @@ fee when it's inside the late-change window.
 ```
 GET  /api/public/tenant/:slug/student/lessons
 → { "lessons": [ { "bookingId", "enrollmentId", "status", "sessionId", "type", "startAt", "endAt", "locationId",
-                   "localTime": "Tue Dec 8, 9:00 AM" } ] }      // newest first
+                   "localTime": "Tue Dec 8, 9:00 AM", "instructorName": "Sam" } ] }      // newest first
 POST /api/public/tenant/:slug/student/lessons/:bookingId/cancel   { "reason"?: "…" }
 → 200 { "cancelled": true, "creditRestored": true, "fee": null | { …charge } }
 ```

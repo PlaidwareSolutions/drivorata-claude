@@ -667,6 +667,21 @@ also returns `BOTH` packages.
 }]
 ```
 
+### 3.10a Journey steps (program pages)
+
+```
+GET /api/public/tenant/:slug/journey-steps
+```
+
+The school's steps from enrollment to license, as worded in its journey
+settings, for showing on public teen/adult program pages. Hidden steps are
+left out; the approval step appears only when the school approves enrollments.
+Cached for 5 minutes.
+
+```jsonc
+{ "TEEN": [{ "key": "ENROLLED", "label": "Enrolled" }, …], "ADULT": [ … ] }
+```
+
 ### 3.11 Checkout status (thank-you page)
 
 ```

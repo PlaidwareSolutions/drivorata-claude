@@ -30,6 +30,10 @@ test("SCH-6: open slots live under Availability", () => {
   assert.deepEqual(OFFICE_HUBS.find((h) => h.key === "schedule")?.pages.map((p) => p.title), ["Lessons", "Classes", "Availability"]);
 });
 
+test("MNY-1: the Money hub has payments, balances owed and revenue", () => {
+  assert.deepEqual(OFFICE_HUBS.find((h) => h.key === "money")?.pages.map((p) => p.url), ["/admin/payments", "/admin/money/balances", "/admin/money/revenue"]);
+});
+
 test("detail pages light up their hub", () => {
   assert.equal(findHubPage("/admin/students/student:12")?.page.url, "/admin/students");
   assert.equal(findHubPage("/admin/students")?.hub.pages[0].title, "Students", "the Students hub opens on the list");

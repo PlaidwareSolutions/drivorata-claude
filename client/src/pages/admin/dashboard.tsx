@@ -54,6 +54,7 @@ import { AddPackageWizard } from "@/components/admin/wizards/add-package-wizard"
 import { cn } from "@/lib/utils";
 import { useLocationFilter } from "@/lib/location-filter-context";
 import { LocationFilterIndicator } from "@/components/admin/location-filter-indicator";
+import { TodayView } from "@/components/admin/today-view";
 import { useViewRole, type ViewRole } from "@/lib/view-role-context";
 
 const statusColors: Record<string, string> = {
@@ -1033,7 +1034,8 @@ export default function AdminDashboard() {
       if (!res.ok) throw new Error("Failed to load dashboard stats");
       return res.json();
     },
-    enabled: !!tenantId,
+    // TODAY-1: the office sees the work queue instead of the totals.
+    enabled: !!tenantId && viewRole !== "admin",
   });
 
   if (!currentTenant) {
@@ -1044,6 +1046,29 @@ export default function AdminDashboard() {
         <p className="text-muted-foreground text-center max-w-md">
           Select a school from the sidebar to view its dashboard, or create a new one to get started.
         </p>
+      </div>
+    );
+  }
+
+  if (viewRole === "admin" && tenantId) {
+    return (
+      <div className="p-6">
+        <div className="flex items-center justify-between mb-4 gap-4 flex-wrap">
+          <div>
+            <h1 className="text-2xl font-bold" data-testid="text-dashboard-title">Today</h1>
+            <div className="mt-2"><LocationFilterIndicator appliesHere /></div>
+          </div>
+          <SchedulingDiagramDialog />
+        </div>
+        <TodayView tenantId={tenantId}>
+          <details className="group rounded-md border p-4" data-testid="details-more-tools">
+            <summary className="cursor-pointer text-sm font-medium">More tools: new enrollment, private lesson, message families, setup health</summary>
+            <div className="mt-4">
+              <QuickActionsPanel tenantId={tenantId} />
+              <SetupHealthCard tenantId={tenantId} />
+            </div>
+          </details>
+        </TodayView>
       </div>
     );
   }

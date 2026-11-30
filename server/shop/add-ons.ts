@@ -136,12 +136,20 @@ async function startCheckout(req: any, tenantId: number, enrollment: Enrollment,
     description: `${addOn.packageName}${payment.reference ? ` (${payment.reference})` : ""}`,
     reference: payment.reference,
     customerEmail: enrollment.email,
-    successUrl: urls.success,
+    successUrl: withRef(urls.success, payment.reference),
     cancelUrl: urls.cancel,
     metadata: { tenantId: String(tenantId), paymentId: String(payment.id), reference: payment.reference ?? "", kind: "add_on" },
   });
   await storage.updatePayment(payment.id, { providerOrderId: result.providerOrderId, status: "PENDING" } as any);
-  return { redirectUrl: result.redirectUrl, paymentId: payment.id, addOnId: addOn.id, amountCents: addOn.amountCents };
+  return { redirectUrl: result.redirectUrl, paymentId: payment.id, reference: payment.reference ?? null, addOnId: addOn.id, amountCents: addOn.amountCents };
+}
+
+/** The return URL carries the payment reference, so the page can ask for its status. */
+export function withRef(url: string, reference: string | null | undefined): string {
+  if (!reference) return url;
+  const u = new URL(url);
+  u.searchParams.set("ref", reference);
+  return u.toString();
 }
 
 const sendError = (res: any, err: unknown, fallback: string) => {

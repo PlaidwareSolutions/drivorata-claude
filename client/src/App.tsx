@@ -56,6 +56,7 @@ import StudentDetailPage from "@/pages/admin/student-detail";
 import SessionDetailPage from "@/pages/admin/session-detail";
 import HelpArticlePage from "@/pages/admin/help-article";
 import HelpPage from "@/pages/admin/help";
+import SetupPage from "@/pages/admin/setup";
 import { PageTip } from "@/components/page-tip";
 import TicketsPage from "@/pages/admin/tickets";
 import StudentsPage from "@/pages/admin/students";
@@ -290,6 +291,7 @@ function AdminLayout() {
               </Switch>
             ) : (
               <Switch>
+                <Route path="/admin/setup" component={SetupPage} />
                 <Route path="/admin/settings" component={SettingsPage} />
                 <Route path="/admin/payment-settings">{() => <PaymentSettingsPage />}</Route>
                 <Route path="/admin/locations" component={LocationsPage} />

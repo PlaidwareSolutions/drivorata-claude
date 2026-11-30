@@ -99,7 +99,7 @@ import type { StudentCharge } from "@shared/schema";
 import { classDateLines, loadEnrollmentContext } from "./enrollment-context";
 import { chargeLateChange, feesBlock, isLateChange, onAttendanceChange } from "./lib/fees";
 import { eligibilityFor, roadTestBlock, rulesFor, toYmd } from "./lib/road-test";
-import { buildToday } from "./today";
+import { buildToday, setupWizard } from "./today";
 import { buildMyDay } from "./my-day";
 import { listStudents } from "./students-list";
 import { moneySummary } from "./money";
@@ -1145,6 +1145,15 @@ export async function registerRoutes(
       if (role === "instructor") {
         if (instructorType) memberData.instructorType = instructorType;
         if (instructorTypeByLocation) memberData.instructorTypeByLocation = instructorTypeByLocation;
+      }
+      // A1: someone who already finished their profile here (an owner who also
+      // teaches) keeps it, instead of being sent back to "Complete your profile".
+      const done = (await storage.getTenantMemberRoles(tenantId, existingUser.id)).find((m) => m.profileCompleted);
+      if (done) {
+        for (const k of ["firstName", "lastName", "phone", "dateOfBirth", "emergencyContactName", "emergencyContactPhone"] as const) {
+          if (!memberData[k] && done[k]) memberData[k] = done[k];
+        }
+        memberData.profileCompleted = true;
       }
       const created = await storage.createTenantMember(memberData);
       await storage.createAuditEvent({
@@ -4583,6 +4592,18 @@ export async function registerRoutes(
   });
 
   // TODAY-1: the office work queue (and SETUP-1's checklist).
+  // A1: progress through the guided setup.
+  app.get("/api/tenants/:tenantId/setup", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
+      res.json(await setupWizard(tenantId));
+    } catch (error) {
+      console.error("Failed to load setup:", error);
+      res.status(500).json({ message: "Couldn't load the setup steps" });
+    }
+  });
+
   app.get("/api/tenants/:tenantId/today", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);

@@ -1,7 +1,7 @@
 // TODAY-1: the office work queue, oldest first, one main action per line.
 // SETUP-1: a first-run checklist while anything a school needs is missing.
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
 import { formatDistanceToNowStrict } from "date-fns";
@@ -84,6 +84,18 @@ export function TodayView({ tenantId, children }: { tenantId: number; children?:
     onError: (e: any) => toast({ title: "Could not confirm the cash", description: e?.message, variant: "destructive" }),
   });
 
+  // A1: a brand-new school (nothing set up) opens the guided setup once.
+  const brandNew = !!data && data.setup.every((s) => !s.done || s.key === "classGroups");
+  useEffect(() => {
+    if (!brandNew) return;
+    const k = `drivorata:setup-opened:${tenantId}`;
+    try {
+      if (localStorage.getItem(k)) return;
+      localStorage.setItem(k, "1");
+    } catch { return; }
+    navigate("/admin/setup");
+  }, [brandNew, tenantId, navigate]);
+
   if (isLoading || !data) {
     return <div className="space-y-3">{[1, 2, 3].map((i) => <Skeleton key={i} className="h-24 w-full" />)}</div>;
   }
@@ -101,6 +113,7 @@ export function TodayView({ tenantId, children }: { tenantId: number; children?:
             <CardDescription>{data.setup.length - missing.length} of {data.setup.length} done. Students can book once these are in place.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-1">
+            <Button asChild size="sm" className="mb-2" data-testid="button-open-setup"><Link href="/admin/setup">Open the step-by-step setup</Link></Button>
             {data.setup.map((s) => (
               <Link key={s.key} href={s.href} className="flex items-center gap-2 text-sm py-1 hover:underline" data-testid={`setup-${s.key}`}>
                 {s.done ? <CheckCircle2 className="h-4 w-4 text-green-600" /> : <Circle className="h-4 w-4 text-muted-foreground" />}

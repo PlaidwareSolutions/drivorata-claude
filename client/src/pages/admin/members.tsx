@@ -1,4 +1,5 @@
 import { useState, useMemo, useCallback, useEffect } from "react";
+import { EmptyState } from "@/components/empty-state";
 import { useTenant } from "@/lib/tenant-context";
 import { useAuth } from "@/hooks/use-auth";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -603,7 +604,11 @@ export default function MembersPage() {
       const wasExisting = members.some(
         (m) => (m.user?.email || m.emailInvited || "").toLowerCase() === emailLower
       );
-      toast({ title: wasExisting ? "Role added successfully" : "Member invited successfully" });
+      toast({
+        title: wasExisting ? "Role added" : "Invite sent",
+        // A5: what happens next.
+        description: wasExisting ? "They see the new role the next time they sign in." : `${variables.email} gets an email with a link to set their password. The link works for 7 days.`,
+      });
       setInviteOpen(false);
       inviteForm.reset();
       inviteLoc.reset();
@@ -965,6 +970,16 @@ export default function MembersPage() {
             <Skeleton key={i} className="h-16" />
           ))}
         </div>
+      ) : members.length === 0 ? (
+        <EmptyState
+          icon={Users}
+          title="No team yet"
+          why="Add your office staff and instructors. Instructors see their own lessons on their phone under My day."
+          actionLabel="Invite staff"
+          onAction={openInviteDialog}
+          article="team-and-cars"
+          testId="empty-team"
+        />
       ) : groupedMembers.length === 0 ? (
         <Card>
           <CardContent className="py-8 text-center text-muted-foreground">

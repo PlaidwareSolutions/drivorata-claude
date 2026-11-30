@@ -1,4 +1,5 @@
 import { useTenant } from "@/lib/tenant-context";
+import { EmptyState } from "@/components/empty-state";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -361,7 +362,7 @@ export default function VehiclesPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "vehicles"] });
       createForm.reset(defaultFormValues);
       setCreateDialogOpen(false);
-      toast({ title: "Vehicle added" });
+      toast({ title: "Vehicle added", description: "You can now pick this car when you book a lesson." });
     },
     onError: () => {
       toast({ title: "Couldn't add vehicle", variant: "destructive" });
@@ -567,12 +568,15 @@ export default function VehiclesPage() {
           ))}
         </div>
       ) : filteredVehicles.length === 0 ? (
-        <Card>
-          <CardContent className="py-8 text-center text-muted-foreground">
-            <Car className="h-8 w-8 mx-auto mb-2 opacity-50" />
-            <p>No vehicles yet. Add your first vehicle.</p>
-          </CardContent>
-        </Card>
+        <EmptyState
+          icon={Car}
+          title="No vehicles yet"
+          why="Add the cars your instructors drive, so the same car is never booked for two lessons at once. If you expected cars here, check the location picked in the header."
+          actionLabel="Add a vehicle"
+          onAction={() => setCreateDialogOpen(true)}
+          article="team-and-cars"
+          testId="empty-vehicles"
+        />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredVehicles.map((v) => (

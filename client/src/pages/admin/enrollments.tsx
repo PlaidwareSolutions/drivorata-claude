@@ -622,7 +622,7 @@ export default function EnrollmentsPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "enrollments", "attention-count"] });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "pending-cash-payments", "count"] });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "cart-reminders", "summary"] });
-      toast({ title: "Cash payment confirmed" });
+      toast({ title: "Cash payment confirmed", description: "The enrollment is paid, and the student can now book lessons." });
     },
     onError: (e: any) => toast({ title: e?.message || "Couldn't confirm", variant: "destructive" }),
   });

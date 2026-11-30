@@ -176,7 +176,7 @@ export default function PromotionsPage() {
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "promotions"] });
-      toast({ title: "Promotion created" });
+      toast({ title: "Promotion created", description: "Families can type the code at checkout while it is active." });
       closeDialog();
     },
     onError: () => toast({ title: "Couldn't create promotion", variant: "destructive" }),
@@ -504,7 +504,7 @@ export default function PromotionsPage() {
           <CardContent className="flex flex-col items-center justify-center py-12 text-center">
             <Tag className="h-12 w-12 text-muted-foreground mb-4" />
             <h3 className="text-lg font-semibold">No promotions yet</h3>
-            <p className="text-muted-foreground mt-1">Create your first promotion to attract more students.</p>
+            <p className="text-muted-foreground mt-1 max-w-md">A promotion is a discount code families type at checkout, such as SUMMER20. You can limit it to some programs, dates or a number of uses.</p>
             <Button onClick={openCreate} className="mt-4" data-testid="button-create-first">
               <Plus className="h-4 w-4 mr-2" /> Add promotion
             </Button>

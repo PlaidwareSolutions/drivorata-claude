@@ -1,10 +1,11 @@
 // STU-4: one row per student, with the filters the office works from.
 
 import { useMemo, useState } from "react";
+import { EmptyState } from "@/components/empty-state";
 import { Term } from "@/components/term";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Redirect } from "wouter";
-import { Search, X } from "lucide-react";
+import { GraduationCap, Search, X } from "lucide-react";
 import { useTenant } from "@/lib/tenant-context";
 import { useLocationFilter } from "@/lib/location-filter-context";
 import { LocationFilterIndicator } from "@/components/admin/location-filter-indicator";
@@ -155,9 +156,16 @@ function OfficeStudents() {
       {isLoading ? (
         <div className="space-y-2">{[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
       ) : rows.length === 0 ? (
-        <div className="rounded-md border p-8 text-center text-sm text-muted-foreground" data-testid="text-students-empty">
-          No students yet. They appear here after their first enrollment.{" "}
-          <Link href="/admin/enrollments" className="underline">Go to Enrollments</Link>
+        <div data-testid="text-students-empty">
+          <EmptyState
+            icon={GraduationCap}
+            title="No students yet"
+            why="A student appears here after their first enrollment: when a family buys a program on your website, or when you add one for someone paying in the office."
+            actionLabel="Go to Enrollments"
+            actionHref="/admin/enrollments"
+            article="approve-and-schedule"
+            testId="empty-students"
+          />
         </div>
       ) : (
         <div className="rounded-md border overflow-x-auto">

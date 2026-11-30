@@ -1,4 +1,5 @@
 import { useTenant } from "@/lib/tenant-context";
+import { EmptyState } from "@/components/empty-state";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -426,7 +427,7 @@ export default function ScheduleOfferingsPage({
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "schedule-offerings"] });
       createForm.reset(defaultOfferingFormValues);
       setCreateOpen(false);
-      toast({ title: "Class group created" });
+      toast({ title: "Class group created", description: "Next: open it and add its class dates. Families can pick it when they enroll." });
     },
     onError: () => toast({ title: "Couldn't create class group", variant: "destructive" }),
   });
@@ -881,12 +882,15 @@ export default function ScheduleOfferingsPage({
           {[1, 2, 3].map((i) => <Skeleton key={i} className="h-48" />)}
         </div>
       ) : offerings.length === 0 ? (
-        <Card>
-          <CardContent className="py-8 text-center text-muted-foreground">
-            <Calendar className="h-8 w-8 mx-auto mb-2 opacity-50" />
-            <p>No class groups yet. Create your first class group.</p>
-          </CardContent>
-        </Card>
+        <EmptyState
+          icon={Calendar}
+          title="No class groups yet"
+          why="A class group is one dated run of a classroom program, such as the June evening class. Families pick one when they enroll, so add one before you sell a classroom program."
+          actionLabel={canEdit ? "Add a class group" : undefined}
+          onAction={() => { setCreateOpen(true); if (lockedPackageId) createForm.setValue("packageId", lockedPackageId); }}
+          article="class-groups"
+          testId="empty-class-groups"
+        />
       ) : filteredOfferings.length === 0 ? (
         <Card>
           <CardContent className="py-8 text-center text-muted-foreground" data-testid="text-no-offerings-match">

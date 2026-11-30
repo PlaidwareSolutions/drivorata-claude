@@ -1,4 +1,5 @@
 import { useTenant } from "@/lib/tenant-context";
+import { EmptyState } from "@/components/empty-state";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -439,7 +440,7 @@ export default function LocationsPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "locations"] });
       createForm.reset(defaultFormValues);
       setCreateDialogOpen(false);
-      toast({ title: "Location added" });
+      toast({ title: "Location added", description: "Pick it when you add instructor hours, classes, cars and programs." });
     },
     onError: () => {
       toast({ title: "Couldn't add location", variant: "destructive" });
@@ -546,12 +547,15 @@ export default function LocationsPage() {
           ))}
         </div>
       ) : locations.length === 0 ? (
-        <Card>
-          <CardContent className="py-8 text-center text-muted-foreground">
-            <MapPin className="h-8 w-8 mx-auto mb-2 opacity-50" />
-            <p>No locations yet. Add your first location.</p>
-          </CardContent>
-        </Card>
+        <EmptyState
+          icon={MapPin}
+          title="No locations yet"
+          why="Add each branch or classroom address. Instructor hours, classes, cars and money are all kept per location."
+          actionLabel="Add a location"
+          onAction={() => setCreateDialogOpen(true)}
+          article="team-and-cars"
+          testId="empty-locations"
+        />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {locations.map((loc) => (

@@ -1,4 +1,5 @@
 import { useTenant } from "@/lib/tenant-context";
+import { EmptyState } from "@/components/empty-state";
 import { InstructorTabBar } from "@/components/instructor-tab-bar";
 import { useAuth } from "@/hooks/use-auth";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -361,7 +362,7 @@ export default function AvailabilityPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "availability"] });
       createForm.reset(defaultFormValues);
       setCreateDialogOpen(false);
-      toast({ title: "Time block added" });
+      toast({ title: "Hours added", description: "The office can book lessons in these hours now. To let families book online, publish times on the Students can book tab." });
     },
     onError: () => {
       toast({ title: "Couldn't add time block", variant: "destructive" });
@@ -666,12 +667,15 @@ export default function AvailabilityPage() {
           ))}
         </div>
       ) : filteredBlocks.length === 0 ? (
-        <Card>
-          <CardContent className="py-8 text-center text-muted-foreground">
-            <Clock className="h-8 w-8 mx-auto mb-2 opacity-50" />
-            <p>No availability blocks yet. Add your first time block.</p>
-          </CardContent>
-        </Card>
+        <EmptyState
+          icon={Clock}
+          title="No instructor hours yet"
+          why="Lessons can only be booked inside an instructor's weekly hours. Add the days and times each instructor works; then publish the times families may book on the Students can book tab."
+          actionLabel="Add hours"
+          onAction={() => setCreateDialogOpen(true)}
+          article="instructor-hours"
+          testId="empty-availability"
+        />
       ) : (
         // A1: one card per instructor with the week across (Mon to Sun).
         // Tap a time to change it, or + to add hours on that day.

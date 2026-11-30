@@ -120,7 +120,7 @@ export function BtwScheduler({ tenantId, enrollmentId }: Props) {
       return res.json();
     },
     onSuccess: () => {
-      toast({ title: "Lesson scheduled" });
+      toast({ title: "Lesson booked", description: "It shows on the instructor's My day and in the student's lessons." });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "enrollments", enrollmentId, "components"] });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "sessions"] });
       setOpen(false);

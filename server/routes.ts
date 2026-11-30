@@ -103,7 +103,7 @@ import { buildMyDay } from "./my-day";
 import { listStudents } from "./students-list";
 import { moneySummary } from "./money";
 import { notifyParents, parentEmailsFor } from "./lib/parent-notify";
-import { journeyFor, syncJourney, syncJourneySoon, STEP_KEYS } from "./lib/journey";
+import { DEFAULT_STEPS, journeyFor, syncJourney, syncJourneySoon, STEP_KEYS } from "./lib/journey";
 import { groupStudents, parseStudentKey, resolveStudentKey } from "./lib/student-key";
 import { guardiansForStudent } from "./lib/guardians";
 import { sendAdminEnrollmentNotification, sendCheckoutOwnerNotification } from "./admin-enrollment-notifications";
@@ -5233,6 +5233,27 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Checkout status error:", error);
       res.status(500).json({ message: "Failed to load checkout status" });
+    }
+  });
+
+  // DFW-5: the journey's steps as a school words them, for the storefront's
+  // program pages, so the public story matches each student's tracker.
+  app.get("/api/public/tenant/:slug/journey-steps", requireApiKey, async (req, res) => {
+    try {
+      const tenant = await storage.getTenantBySlug(req.params.slug);
+      if (!tenant || !tenant.active) return res.status(404).json({ message: "School not found" });
+      const out: Record<string, Array<{ key: string; label: string }>> = {};
+      for (const audience of Object.keys(DEFAULT_STEPS) as Array<keyof typeof DEFAULT_STEPS>) {
+        const config: Record<string, { label?: string; hidden?: boolean }> = (tenant.journeyConfig as Record<string, any> | null)?.[audience] ?? {};
+        out[audience] = DEFAULT_STEPS[audience]
+          .filter((d) => !config[d.key]?.hidden && (d.key !== "APPROVAL" || tenant.requireEnrollmentApproval))
+          .map((d) => ({ key: d.key, label: config[d.key]?.label?.trim() || d.label }));
+      }
+      res.setHeader("Cache-Control", "public, max-age=300");
+      res.json(out);
+    } catch (error) {
+      console.error("Journey steps error:", error);
+      res.status(500).json({ message: "Failed to load steps" });
     }
   });
 

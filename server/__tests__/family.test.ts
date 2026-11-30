@@ -135,3 +135,17 @@ test("a student sees only themselves", async () => {
   assert.equal(fam.body.isGuardian, false);
   assert.deepEqual(fam.body.children.map((c: any) => [c.firstName, c.isYou]), [["Bob", true]]);
 });
+
+test("the school's journey steps, as worded for the public program pages", async () => {
+  await db.update(tenants).set({ journeyConfig: { TEEN: { PERMIT: { label: "Get your permit" }, ROAD_TEST_ELIGIBLE: { hidden: true } } } as any }).where(eq(tenants.id, s.tenantId));
+  try {
+    const r = await pub("GET", "/journey-steps");
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const teen = r.body.TEEN.map((x: any) => x.key);
+    assert.ok(teen.includes("PERMIT") && !teen.includes("ROAD_TEST_ELIGIBLE"));
+    assert.equal(r.body.TEEN.find((x: any) => x.key === "PERMIT").label, "Get your permit");
+    assert.ok(r.body.ADULT.length > 0);
+  } finally {
+    await db.update(tenants).set({ journeyConfig: null } as any).where(eq(tenants.id, s.tenantId));
+  }
+});

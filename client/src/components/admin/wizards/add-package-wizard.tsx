@@ -149,9 +149,11 @@ interface AddPackageWizardProps {
   onOpenChange: (open: boolean) => void;
   /** Optional existing package to resume editing/setup from. */
   existingPackageId?: number | null;
+  /** PRG-1: the type picked in the Add program chooser (new programs only). */
+  initialKind?: "COHORT_BASED" | "SIMPLE";
 }
 
-export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackageId = null }: AddPackageWizardProps) {
+export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackageId = null, initialKind }: AddPackageWizardProps) {
   const { toast } = useToast();
   const [stepIdx, setStepIdx] = useState(0);
   const [cohorts, setCohorts] = useState<CohortDraft[]>([]);
@@ -268,12 +270,14 @@ export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackage
   useEffect(() => {
     if (!open || resumeChecked || existingPackageId) return;
     setResumeChecked(true);
+    let restored = false;
     try {
       const raw = localStorage.getItem(draftKey);
       if (raw) {
         const parsed = JSON.parse(raw) as { pkg?: PackageFormValues; cohorts?: CohortDraft[]; stepIdx?: number };
         if (window.confirm("Resume your in-progress program draft?")) {
           if (parsed.pkg) form.reset(parsed.pkg);
+          restored = !!parsed.pkg;
           if (Array.isArray(parsed.cohorts)) setCohorts(parsed.cohorts);
           setStepIdx(typeof parsed.stepIdx === "number" ? parsed.stepIdx : 0);
         } else {
@@ -283,7 +287,8 @@ export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackage
     } catch {
       // ignore parse errors
     }
-  }, [open, resumeChecked, draftKey, form, existingPackageId]);
+    if (!restored && initialKind) form.setValue("kind", initialKind);
+  }, [open, resumeChecked, draftKey, form, existingPackageId, initialKind]);
 
   // Reset state on close
   useEffect(() => {
@@ -645,10 +650,10 @@ export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackage
     <WizardShell
       open={open}
       onOpenChange={onOpenChange}
-      title={existingPackageId ? "Resume Program Setup" : "Add Program"}
+      title={existingPackageId ? "Finish program setup" : "Add program"}
       description={isSimple
-        ? "Create a non-cohort package (no cohorts/sessions)."
-        : "Create a program and (optionally) add class groups and classes in one flow."}
+        ? "A program bought on its own, with no class groups."
+        : "Create a program, then add its class groups and classes in the same flow."}
       steps={STEPS}
       currentStepIndex={stepIdx}
       onBack={() => setStepIdx((i) => Math.max(0, i - 1))}

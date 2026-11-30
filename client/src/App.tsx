@@ -61,7 +61,6 @@ import PromotionsPage from "@/pages/admin/promotions";
 import AnnouncementPage from "@/pages/admin/announcement";
 import TestimonialsPage from "@/pages/admin/testimonials";
 import FaqsPage from "@/pages/admin/faqs";
-import OnlineCoursesPage from "@/pages/admin/online-courses";
 import PlatformOverview from "@/pages/platform/overview";
 import PlatformTenants from "@/pages/platform/tenants";
 import PlatformTeam from "@/pages/platform/team";
@@ -280,7 +279,9 @@ function AdminLayout() {
                 <Route path="/admin/locations" component={LocationsPage} />
                 <Route path="/admin/packages/:id" component={PackageDetailPage} />
                 <Route path="/admin/packages" component={PackagesPage} />
-                <Route path="/admin/online-courses" component={OnlineCoursesPage} />
+                <Route path="/admin/online-courses">
+                  {() => { window.location.replace("/admin/packages?type=online"); return null; }}
+                </Route>
                 <Route path="/admin/members" component={MembersPage} />
                 <Route path="/admin/enrollments" component={EnrollmentsPage} />
                 <Route path="/admin/payments" component={PaymentsPage} />

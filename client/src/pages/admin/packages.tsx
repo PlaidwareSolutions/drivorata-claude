@@ -40,10 +40,12 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
-import { Package, Plus, DollarSign, Clock, Car, Users, Shield, Trash2, X, Boxes, BookOpen, GraduationCap, Eye, ClipboardCheck, FileText, ExternalLink, LayoutGrid, Table as TableIcon, MapPin, Globe, PlayCircle, ChevronDown, ChevronUp, Search, AlertTriangle } from "lucide-react";
+import { Monitor, Package, Plus, DollarSign, Clock, Car, Users, Shield, Trash2, X, Boxes, BookOpen, GraduationCap, Eye, ClipboardCheck, FileText, ExternalLink, LayoutGrid, Table as TableIcon, MapPin, Globe, PlayCircle, ChevronDown, ChevronUp, Search, AlertTriangle } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Link, useLocation, useSearch } from "wouter";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import OnlineCoursesPage from "@/pages/admin/online-courses";
 import { useState, useEffect } from "react";
 import type { PackageWithDependencies as PackageType, PackageComponent } from "@shared/schema";
 import { AddPackageWizard, hasAddPackageDraft } from "@/components/admin/wizards/add-package-wizard";
@@ -1028,6 +1030,25 @@ export default function PackagesPage() {
   const [resumePackageId, setResumePackageId] = useState<number | null>(null);
   const search = useSearch();
   const [, setLocationPath] = useLocation();
+  // PRG-1: one catalog. In-person programs and online courses are two types
+  // of program (?type=online), and one "Add program" chooser starts either.
+  const programType: "in_person" | "online" = new URLSearchParams(search).get("type") === "online" ? "online" : "in_person";
+  const setProgramType = (t: "in_person" | "online") => setLocationPath(t === "online" ? "/admin/packages?type=online" : "/admin/packages", { replace: true });
+  const [chooserOpen, setChooserOpen] = useState(false);
+  const [initialKind, setInitialKind] = useState<"COHORT_BASED" | "SIMPLE" | undefined>(undefined);
+  const [onlineCreateSignal, setOnlineCreateSignal] = useState(0);
+  const startAdd = () => {
+    setResumePackageId(null);
+    if (tenantId && hasAddPackageDraft(tenantId)) { setInitialKind(undefined); setCreateDialogOpen(true); }
+    else setChooserOpen(true);
+  };
+  const choose = (c: "COHORT_BASED" | "SIMPLE" | "ONLINE") => {
+    setChooserOpen(false);
+    if (c === "ONLINE") { setProgramType("online"); setOnlineCreateSignal((n) => n + 1); return; }
+    if (programType !== "in_person") setProgramType("in_person");
+    setInitialKind(c);
+    setCreateDialogOpen(true);
+  };
   useEffect(() => {
     const params = new URLSearchParams(search);
     if (params.get("create") === "1") {
@@ -1340,23 +1361,65 @@ export default function PackagesPage() {
     return <div className="p-6 text-muted-foreground">Select a school first.</div>;
   }
 
-  return (
-    <div className="p-6">
-      <div className="flex items-center justify-between gap-4 flex-wrap mb-6">
+  const CHOICES: Array<{ key: "COHORT_BASED" | "SIMPLE" | "ONLINE"; title: string; text: string; icon: React.ReactNode }> = [
+    { key: "COHORT_BASED", title: "Classes and lessons", text: "Dated class groups with classroom hours and driving lessons, such as teen driver ed.", icon: <Users className="h-5 w-5" /> },
+    { key: "SIMPLE", title: "Single item", text: "Bought on its own with no class group, such as a road test or extra driving hours.", icon: <Car className="h-5 w-5" /> },
+    { key: "ONLINE", title: "Online course", text: "A self-paced course on a partner site, such as adult driver ed or a defensive driving course.", icon: <Monitor className="h-5 w-5" /> },
+  ];
+  const header = (
+    <>
+      <div className="flex items-center justify-between gap-4 flex-wrap mb-4">
         <h1 className="text-2xl font-bold">Programs</h1>
-        <Button data-testid="button-add-package" onClick={() => { setResumePackageId(null); setCreateDialogOpen(true); }}>
+        <Button data-testid="button-add-package" onClick={startAdd}>
           <Plus className="h-4 w-4 mr-1" />
-          {tenantId && hasAddPackageDraft(tenantId) ? "Resume Add Program" : "Add Program"}
+          {tenantId && hasAddPackageDraft(tenantId) ? "Resume adding a program" : "Add program"}
         </Button>
         {tenantId && (
           <AddPackageWizard
             tenantId={tenantId}
             open={createDialogOpen}
-            onOpenChange={(o) => { setCreateDialogOpen(o); if (!o) setResumePackageId(null); }}
+            onOpenChange={(o) => { setCreateDialogOpen(o); if (!o) { setResumePackageId(null); setInitialKind(undefined); } }}
             existingPackageId={resumePackageId}
+            initialKind={initialKind}
           />
         )}
+        <Dialog open={chooserOpen} onOpenChange={setChooserOpen}>
+          <DialogContent className="max-w-lg">
+            <DialogHeader>
+              <DialogTitle>What kind of program?</DialogTitle>
+              <DialogDescription>You can change the details later.</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-2">
+              {CHOICES.map((c) => (
+                <button key={c.key} type="button" onClick={() => choose(c.key)} data-testid={`button-program-type-${c.key.toLowerCase()}`}
+                  className="w-full text-left rounded-md border p-3 hover:bg-muted flex gap-3 items-start">
+                  <span className="mt-0.5 text-muted-foreground">{c.icon}</span>
+                  <span><span className="font-medium block">{c.title}</span><span className="text-sm text-muted-foreground">{c.text}</span></span>
+                </button>
+              ))}
+            </div>
+          </DialogContent>
+        </Dialog>
       </div>
+      <div className="inline-flex rounded-md border p-0.5 mb-4" role="tablist" data-testid="tabs-program-type">
+        <Button size="sm" variant={programType === "in_person" ? "secondary" : "ghost"} role="tab" aria-selected={programType === "in_person"} onClick={() => setProgramType("in_person")} data-testid="tab-programs-in-person">In person</Button>
+        <Button size="sm" variant={programType === "online" ? "secondary" : "ghost"} role="tab" aria-selected={programType === "online"} onClick={() => setProgramType("online")} data-testid="tab-programs-online">Online courses</Button>
+      </div>
+    </>
+  );
+
+  if (programType === "online") {
+    return (
+      <div className="p-6">
+        {header}
+        <OnlineCoursesPage embedded createSignal={onlineCreateSignal} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="p-6">
+      {header}
 
       {/* Unified filter toolbar */}
       <div className="rounded-lg border bg-card p-3 space-y-3 mb-4" data-testid="filter-pkg-toolbar">

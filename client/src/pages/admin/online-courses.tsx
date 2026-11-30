@@ -340,11 +340,14 @@ function OnlineCourseFormFields({
   );
 }
 
-export default function OnlineCoursesPage() {
+// PRG-1: shown inside Programs (type "Online courses"); `createSignal`
+// changes when the Add program chooser picks "Online course".
+export default function OnlineCoursesPage({ embedded = false, createSignal = 0 }: { embedded?: boolean; createSignal?: number } = {}) {
   const { currentTenant } = useTenant();
   const { toast } = useToast();
   const tenantId = currentTenant?.tenant.id;
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  useEffect(() => { if (createSignal > 0) setCreateDialogOpen(true); }, [createSignal]);
   const [editingCourse, setEditingCourse] = useState<OnlineCourse | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [filterActive, setFilterActive] = useState<string>("all");
@@ -565,18 +568,18 @@ export default function OnlineCoursesPage() {
   }
 
   return (
-    <div className="p-6">
-      <div className="flex items-center justify-between gap-4 flex-wrap mb-6">
-        <h1 className="text-2xl font-bold" data-testid="text-online-courses-title">Online Courses</h1>
+    <div className={embedded ? "" : "p-6"}>
+      <div className={embedded ? "hidden" : "flex items-center justify-between gap-4 flex-wrap mb-6"}>
+        <h1 className="text-2xl font-bold" data-testid="text-online-courses-title">Online courses</h1>
         <Dialog open={createDialogOpen} onOpenChange={(open) => { setCreateDialogOpen(open); if (!open) createForm.reset(defaultFormValues); }}>
           <DialogTrigger asChild>
             <Button data-testid="button-add-online-course">
-              <Plus className="h-4 w-4 mr-1" /> Add Online Course
+              <Plus className="h-4 w-4 mr-1" /> Add online course
             </Button>
           </DialogTrigger>
           <DialogContent className="max-w-xl max-h-[85vh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle>Add Online Course</DialogTitle>
+              <DialogTitle>Add online course</DialogTitle>
             </DialogHeader>
             <Form {...createForm}>
               <form
@@ -709,7 +712,7 @@ export default function OnlineCoursesPage() {
           <CardContent className="p-8 text-center text-muted-foreground">
             <Monitor className="h-12 w-12 mx-auto mb-4 opacity-50" />
             <p className="text-lg font-medium" data-testid="text-no-online-courses">No online courses yet</p>
-            <p className="text-sm mt-1">Add your first online course to start reselling 3rd party courses.</p>
+            <p className="text-sm mt-1">Use Add program and pick Online course to sell a partner's course.</p>
           </CardContent>
         </Card>
       ) : sortedFiltered.length === 0 ? (

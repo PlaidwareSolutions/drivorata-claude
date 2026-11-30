@@ -1,3 +1,4 @@
+import MyDayPage from "@/pages/admin/my-day";
 import { useTenant } from "@/lib/tenant-context";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -1049,6 +1050,9 @@ export default function AdminDashboard() {
       </div>
     );
   }
+
+  // INS-1: an instructor's home is My day.
+  if (viewRole === "instructor" && tenantId) return <MyDayPage />;
 
   if (viewRole === "admin" && tenantId) {
     return (

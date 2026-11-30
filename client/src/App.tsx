@@ -48,6 +48,7 @@ import FormsPage from "@/pages/admin/forms";
 import OfferingDetailPage from "@/pages/admin/offering-detail";
 import StudentBookingsPage from "@/pages/admin/student-bookings";
 import InstructorDashboardPage from "@/pages/admin/instructor-dashboard";
+import MyDayPage from "@/pages/admin/my-day";
 import CompleteProfilePage from "@/pages/admin/complete-profile";
 import StudentDetailPage from "@/pages/admin/student-detail";
 import SessionDetailPage from "@/pages/admin/session-detail";
@@ -314,6 +315,7 @@ function AdminLayout() {
                 </Route>
                 <Route path="/admin/my-bookings" component={StudentBookingsPage} />
                 <Route path="/admin/my-sessions" component={InstructorDashboardPage} />
+                <Route path="/admin/my-day" component={MyDayPage} />
                 <Route path="/admin/my-profile" component={CompleteProfilePage} />
                 <Route path="/admin/promotions" component={PromotionsPage} />
                 <Route path="/admin/announcement" component={AnnouncementPage} />

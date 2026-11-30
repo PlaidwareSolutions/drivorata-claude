@@ -1,0 +1,1 @@
+ALTER TABLE "bookings" ADD COLUMN "instructor_note" text;

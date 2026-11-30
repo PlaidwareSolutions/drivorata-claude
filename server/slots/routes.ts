@@ -11,6 +11,7 @@ import { inScope, scopeFor } from "../auth/location-scope";
 import { chargeLateChange, isLateChange } from "../lib/fees";
 import { getClientIp } from "../lib/request";
 import { SLOT_TYPES, SlotError, bookSlot, enrollmentsForEmail, lessonsFor, publishSlots, releaseSlotForSession, studentSlots } from "./service";
+import { notifyParents, type ParentNotice } from "../lib/parent-notify";
 
 // SCH-4 routes: the office publishes slots; students book them in the admin
 // SPA's student portal or, signed in with an emailed code, on the storefront
@@ -188,11 +189,24 @@ export function registerSlotRoutes(app: Express, isAuthenticated: RequestHandler
       const enrollment = await ownEnrollment(req, res, tenantId, Number(req.body?.enrollmentId));
       if (!enrollment) return;
       const reschedule = req.body?.rescheduleBookingId ? Number(req.body.rescheduleBookingId) : undefined;
-      res.status(201).json(await bookSlot(tenantId, parseInt(req.params.id), enrollment, req.user.claims.sub, { rescheduleBookingId: reschedule }));
+      const booked = await bookSlot(tenantId, parseInt(req.params.id), enrollment, req.user.claims.sub, { rescheduleBookingId: reschedule });
+      await tellParents(tenantId, enrollment, reschedule ? "moved" : "booked", booked.sessionId, booked.bookingId, req.user.claims.email ?? null);
+      res.status(201).json(booked);
     } catch (err) {
       sendError(res, err, "Failed to book");
     }
   });
+
+  // FAM-3: parents hear about lessons a student books, moves or cancels.
+  async function tellParents(tenantId: number, enrollment: Enrollment, kind: ParentNotice, sessionId: number, bookingId: number | null, actorEmail: string | null) {
+    try {
+      const session = await storage.getScheduleSession(sessionId, tenantId);
+      if (!session) return;
+      await notifyParents({ tenantId, enrollment, kind, startAt: session.startAt, locationId: session.locationId ?? null, actorEmail, sessionId, bookingId });
+    } catch (err) {
+      console.error("[FAM-3] parent notice failed:", err);
+    }
+  }
 
   // ===== Storefront: sign in with an emailed code =====
 
@@ -347,7 +361,9 @@ export function registerSlotRoutes(app: Express, isAuthenticated: RequestHandler
       if (!enrollment) return res.status(404).json({ message: "Enrollment not found" });
       const reschedule = req.body?.rescheduleBookingId ? Number(req.body.rescheduleBookingId) : undefined;
       const actor = enrollment.userId ?? `storefront:${me.email}`;
-      res.status(201).json(await bookSlot(me.tenant.id, parseInt(req.params.id), enrollment, actor, { rescheduleBookingId: reschedule }));
+      const booked = await bookSlot(me.tenant.id, parseInt(req.params.id), enrollment, actor, { rescheduleBookingId: reschedule });
+      await tellParents(me.tenant.id, enrollment, reschedule ? "moved" : "booked", booked.sessionId, booked.bookingId, me.email);
+      res.status(201).json(booked);
     } catch (err) {
       sendError(res, err, "Failed to book");
     }
@@ -382,6 +398,7 @@ export function registerSlotRoutes(app: Express, isAuthenticated: RequestHandler
         ? await chargeLateChange(me.tenant, booking, "LATE_CANCEL", enrollment.userId ?? `storefront:${me.email}`)
         : null;
       await releaseSlotForSession(me.tenant.id, session.id);
+      await tellParents(me.tenant.id, enrollment, "cancelled", session.id, booking.id, me.email);
       res.json({ cancelled: true, creditRestored: result.creditRestored, fee });
     } catch (err) {
       sendError(res, err, "Failed to cancel");

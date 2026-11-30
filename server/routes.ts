@@ -102,6 +102,7 @@ import { buildToday } from "./today";
 import { buildMyDay } from "./my-day";
 import { listStudents } from "./students-list";
 import { moneySummary } from "./money";
+import { notifyParents, parentEmailsFor } from "./lib/parent-notify";
 import { journeyFor, syncJourney, syncJourneySoon, STEP_KEYS } from "./lib/journey";
 import { groupStudents, parseStudentKey, resolveStudentKey } from "./lib/student-key";
 import { guardiansForStudent } from "./lib/guardians";
@@ -2851,7 +2852,8 @@ export async function registerRoutes(
       for (const b of result.movedBookings || []) {
         const enr = b.enrollmentId ? await storage.getEnrollmentById(b.enrollmentId, tenantId) : null;
         if (!enr) continue;
-        const targets = [enr.email, enr.parentEmail].filter((e): e is string => !!e);
+        // FAM-3: linked guardians hear about it too.
+        const targets = [enr.email, ...(await parentEmailsFor(enr))].filter((e): e is string => !!e);
         for (const to of targets) {
           if (recipients.has(to)) continue;
           recipients.add(to);
@@ -3069,6 +3071,12 @@ export async function registerRoutes(
         } as any);
       }
 
+      // FAM-3: a student booking for themselves; their parents get a note.
+      if (!access.isStaff) {
+        await notifyParents({ tenantId, enrollment, kind: "booked", startAt: session.startAt, locationId: session.locationId ?? null, actorEmail: req.user.claims.email ?? null, sessionId: session.id, bookingId: booking.id })
+          .catch((err) => console.error("[FAM-3] parent notice failed:", err));
+      }
+
       res.status(201).json(booking);
     } catch (error) {
       console.error("Failed to create booking:", error);
@@ -3114,6 +3122,10 @@ export async function registerRoutes(
       }
       // SCH-4: a lesson booked from a published slot frees the slot again.
       if (session) await releaseSlotForSession(tenantId, session.id);
+      if (session && !access.isStaff) {
+        await notifyParents({ tenantId, enrollment, kind: "cancelled", startAt: session.startAt, locationId: session.locationId ?? null, actorEmail: req.user.claims.email ?? null, sessionId: session.id, bookingId: booking.id })
+          .catch((err) => console.error("[FAM-3] parent notice failed:", err));
+      }
 
       res.json({ cancelled: true, creditRestored: result.creditRestored, fee });
     } catch (error) {

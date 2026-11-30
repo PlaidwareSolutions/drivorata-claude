@@ -99,6 +99,7 @@ import { classDateLines, loadEnrollmentContext } from "./enrollment-context";
 import { chargeLateChange, feesBlock, isLateChange, onAttendanceChange } from "./lib/fees";
 import { eligibilityFor, roadTestBlock, rulesFor, toYmd } from "./lib/road-test";
 import { buildToday } from "./today";
+import { listStudents } from "./students-list";
 import { journeyFor, syncJourney, syncJourneySoon, STEP_KEYS } from "./lib/journey";
 import { groupStudents, parseStudentKey, resolveStudentKey } from "./lib/student-key";
 import { sendAdminEnrollmentNotification, sendCheckoutOwnerNotification } from "./admin-enrollment-notifications";
@@ -3501,6 +3502,25 @@ export async function registerRoutes(
 
   // STU-1: header search. Name, email, phone or parent name; one row per
   // student (account or guest), location-scoped.
+  // STU-4: the Students list (office only), one row per student record.
+  app.get("/api/tenants/:tenantId/students", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
+      const scope = await scopeFor(req, tenantId);
+      const pick = req.query.locationId ? parseInt(String(req.query.locationId)) : NaN;
+      let allowed = scope;
+      if (Number.isInteger(pick)) {
+        if (!inScope(scope, pick)) return res.status(403).json({ message: "That location is outside your access" });
+        allowed = new Set([pick]);
+      }
+      res.json(await listStudents(tenantId, allowed));
+    } catch (error) {
+      console.error("Failed to list students:", error);
+      res.status(500).json({ message: "Failed to list students" });
+    }
+  });
+
   app.get("/api/tenants/:tenantId/students/search", isAuthenticated, async (req: any, res) => {
     try {
       const tenantId = parseInt(req.params.tenantId);

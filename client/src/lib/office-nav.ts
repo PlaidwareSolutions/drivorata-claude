@@ -35,7 +35,8 @@ export const OFFICE_HUBS: Hub[] = [
     key: "students",
     title: "Students",
     pages: [
-      { title: "Enrollments", url: "/admin/enrollments", also: ["/admin/students/"] },
+      { title: "Students", url: "/admin/students", also: ["/admin/students/"] },
+      { title: "Enrollments", url: "/admin/enrollments" },
       { title: "Forms", url: "/admin/forms" },
     ],
   },

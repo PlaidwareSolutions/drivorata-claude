@@ -153,7 +153,7 @@ export default function StudentsPage() {
         </div>
       ) : (
         <div className="rounded-md border overflow-x-auto">
-          <Table>
+          <Table className="table-stack">
             <TableHeader>
               <TableRow>
                 <TableHead>Student</TableHead>
@@ -169,12 +169,12 @@ export default function StudentsPage() {
                   <TableCell>
                     <Link href={`/admin/students/${encodeURIComponent(s.key)}`} className="font-medium hover:underline">{s.name}</Link>
                     <div className="text-xs text-muted-foreground flex items-center gap-2 flex-wrap">
-                      <span className="break-all">{s.email ?? s.phone ?? ""}</span>
+                      <span className="break-words [overflow-wrap:anywhere]">{s.email ?? s.phone ?? ""}</span>
                       {!s.hasAccount && <Badge variant="outline" className="text-[10px] py-0">Guest</Badge>}
                     </div>
                   </TableCell>
-                  <TableCell className="text-sm">{s.programs.map((p) => p.name).join(", ") || "—"}</TableCell>
-                  <TableCell className="text-sm">
+                  <TableCell className="text-sm" data-label="Program">{s.programs.map((p) => p.name).join(", ") || "—"}</TableCell>
+                  <TableCell className="text-sm" data-label="Step">
                     {s.stage === "cancelled" ? <span className="text-muted-foreground">Cancelled</span>
                       : s.step ? (
                         <span className="flex items-center gap-2">
@@ -183,10 +183,10 @@ export default function StudentsPage() {
                         </span>
                       ) : "—"}
                   </TableCell>
-                  <TableCell className={`text-right text-sm ${s.balanceCents > 0 ? "font-medium text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}>
+                  <TableCell data-label="Balance" className={`text-right text-sm ${s.balanceCents > 0 ? "font-medium text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}>
                     {s.balanceCents > 0 ? money(s.balanceCents) : "—"}
                   </TableCell>
-                  <TableCell className="text-sm">{s.nextLessonAt ? when(s.nextLessonAt) : <span className="text-muted-foreground">None booked</span>}</TableCell>
+                  <TableCell className="text-sm" data-label="Next lesson">{s.nextLessonAt ? when(s.nextLessonAt) : <span className="text-muted-foreground">None booked</span>}</TableCell>
                 </TableRow>
               ))}
               {filtered.length === 0 && (

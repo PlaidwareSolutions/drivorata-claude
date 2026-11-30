@@ -262,7 +262,7 @@ export default function PaymentsPage() {
         <Card><CardContent className="p-8 text-center text-sm text-muted-foreground">No payments match.</CardContent></Card>
       ) : (
         <div className="rounded-md border overflow-x-auto">
-          <Table>
+          <Table className="table-stack">
             <TableHeader>
               <TableRow>
                 <TableHead>Date</TableHead>
@@ -280,8 +280,8 @@ export default function PaymentsPage() {
                 const st = statusOf(p);
                 return (
                   <TableRow key={p.id} data-testid={`row-payment-${p.id}`}>
-                    <TableCell className="whitespace-nowrap text-sm">{dateTime(p.completedAt || p.createdAt)}</TableCell>
-                    <TableCell className="font-mono text-sm whitespace-nowrap">
+                    <TableCell className="whitespace-nowrap text-sm" data-label="Date">{dateTime(p.completedAt || p.createdAt)}</TableCell>
+                    <TableCell className="font-mono text-sm whitespace-nowrap" data-label="Reference">
                       {p.enrollment ? (
                         <Link href={`/admin/enrollments?focusId=${p.enrollment.id}`} className="text-primary hover:underline">
                           {p.reference || `#${p.id}`}
@@ -290,12 +290,12 @@ export default function PaymentsPage() {
                         p.reference || `#${p.id}`
                       )}
                     </TableCell>
-                    <TableCell className="text-sm min-w-[180px]">
+                    <TableCell className="text-sm min-w-[180px] stack-title">
                       <div className="font-medium">{`${c.firstName ?? ""} ${c.lastName ?? ""}`.trim() || "—"}</div>
-                      <div className="text-muted-foreground break-all">{[c.email, c.phone].filter(Boolean).join(" · ")}</div>
+                      <div className="text-muted-foreground [overflow-wrap:anywhere]">{[c.email, c.phone].filter(Boolean).join(" · ")}</div>
                       {sourceOf(p) && <div className="text-xs text-muted-foreground">via {sourceOf(p)}</div>}
                     </TableCell>
-                    <TableCell className="text-sm min-w-[220px]">
+                    <TableCell className="text-sm sm:min-w-[220px]" data-label="For">
                       {itemsOf(p).map((it, i) => (
                         <div key={i}>
                           {it.label}
@@ -303,19 +303,19 @@ export default function PaymentsPage() {
                         </div>
                       ))}
                     </TableCell>
-                    <TableCell className="text-right text-sm whitespace-nowrap">
-                      {money(p.amountCents)}
+                    <TableCell className="text-right text-sm whitespace-nowrap" data-label="Amount">
+                      <span>{money(p.amountCents)}
                       {(p.discountCents ?? 0) > 0 && (
                         <div className="text-xs text-green-700 dark:text-green-400" data-testid={`text-discount-${p.id}`}>
                           −{money(p.discountCents ?? 0)} promo{p.metadataJson?.promoCode ? ` (${p.metadataJson.promoCode})` : ""}
                         </div>
                       )}
-                      <div className="text-xs text-muted-foreground">{METHOD[p.provider] ?? p.provider}</div>
+                      <div className="text-xs text-muted-foreground">{METHOD[p.provider] ?? p.provider}</div></span>
                     </TableCell>
-                    <TableCell>
+                    <TableCell data-label="Status">
                       <Badge variant="outline" className={st.className}>{st.label}</Badge>
                     </TableCell>
-                    <TableCell className="font-mono text-xs text-muted-foreground break-all min-w-[140px]">
+                    <TableCell className="font-mono text-xs text-muted-foreground break-all sm:min-w-[140px]" data-label="Transaction">
                       {p.providerPaymentId || p.providerOrderId || "—"}
                     </TableCell>
                   </TableRow>

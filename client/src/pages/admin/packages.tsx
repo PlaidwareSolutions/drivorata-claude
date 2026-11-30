@@ -1634,7 +1634,7 @@ export default function PackagesPage() {
         </Card>
       ) : viewMode === "table" ? (
         <div className="border rounded-md overflow-x-auto" data-testid="table-packages">
-          <Table>
+          <Table className="table-stack">
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
@@ -1681,15 +1681,15 @@ export default function PackagesPage() {
                         </Badge>
                       )}
                     </TableCell>
-                    <TableCell>
+                    <TableCell data-label="Status">
                       <Badge variant={pkg.active ? "default" : "secondary"}>
                         {pkg.active ? "Active" : "Inactive"}
                       </Badge>
                     </TableCell>
-                    <TableCell>
+                    <TableCell data-label="Availability">
                       {renderScopeBadge(pkg)}
                     </TableCell>
-                    <TableCell className="text-right whitespace-nowrap">
+                    <TableCell data-label="Price" className="text-right whitespace-nowrap">
                       {hasMixedPrices(pkg) ? (
                         <div className="flex flex-col items-end gap-0.5" data-testid={`prices-by-location-row-${pkg.id}`}>
                           {getEffectivePricesByLocation(pkg).map((r) => (
@@ -1703,28 +1703,28 @@ export default function PackagesPage() {
                         <>${(pkg.price / 100).toFixed(2)}</>
                       )}
                     </TableCell>
-                    <TableCell className="text-right whitespace-nowrap">
+                    <TableCell data-label="Classroom" className="text-right whitespace-nowrap">
                       {(pkg.classroomHoursRequired ?? 0) > 0 ? `${pkg.classroomHoursRequired}h` : <span className="text-muted-foreground">—</span>}
                     </TableCell>
-                    <TableCell className="text-right whitespace-nowrap">
+                    <TableCell data-label="Driving" className="text-right whitespace-nowrap">
                       {(pkg.driveHoursRequired ?? 0) > 0 ? `${pkg.driveHoursRequired}h` : <span className="text-muted-foreground">—</span>}
                     </TableCell>
-                    <TableCell className="whitespace-nowrap">
+                    <TableCell data-label="Ages" className="whitespace-nowrap">
                       {(pkg.ageMin || pkg.ageMax)
                         ? `${pkg.ageMin ?? "any"}-${pkg.ageMax ?? "any"}`
                         : <span className="text-muted-foreground">—</span>}
                     </TableCell>
-                    <TableCell className="whitespace-nowrap">
+                    <TableCell data-label="Hours given" className="whitespace-nowrap">
                       {((pkg.creditClassroom ?? 0) > 0 || (pkg.creditDrive ?? 0) > 0)
                         ? `${pkg.creditClassroom ?? 0} / ${pkg.creditDrive ?? 0}`
                         : <span className="text-muted-foreground">—</span>}
                     </TableCell>
-                    <TableCell>
+                    <TableCell data-label="Permit">
                       {pkg.requiresPermit
                         ? <Badge variant="outline"><Shield className="h-3 w-3 mr-1" /> Yes</Badge>
                         : <span className="text-muted-foreground">—</span>}
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell data-label="Actions" className="text-right">
                       <div className="inline-flex items-center gap-1">
                         <Link href={`/admin/packages/${pkg.id}`}>
                           <Button size="icon" variant="ghost" data-testid={`button-open-package-row-${pkg.id}`} title="Open">

@@ -934,7 +934,7 @@ export default function EnrollmentsPage() {
       </div>
 
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as AttentionTab)} className="mb-4">
-        <TabsList data-testid="tabs-enrollments">
+        <TabsList className="max-w-full overflow-x-auto justify-start" data-testid="tabs-enrollments">
           <TabsTrigger value="confirmed" data-testid="tab-confirmed">
             Enrollments ({confirmedEnrollments.length})
           </TabsTrigger>
@@ -1649,7 +1649,7 @@ export default function EnrollmentsPage() {
         <Card>
           <CardContent className="p-0">
             <div className="overflow-x-auto">
-              <table className="w-full" data-testid="table-enrollments">
+              <table className="w-full table-stack" data-testid="table-enrollments">
                 <thead>
                   <tr className="border-b text-left text-sm text-muted-foreground">
                     <th className="px-4 py-3 font-medium">
@@ -1659,7 +1659,7 @@ export default function EnrollmentsPage() {
                     </th>
                     <th className="px-4 py-3 font-medium hidden md:table-cell">
                       <button onClick={() => toggleConfirmedSort("package")} className="inline-flex items-center gap-1 hover:text-foreground" data-testid="sort-package">
-                        Package {confirmedSort.key === "package" && (confirmedSort.dir === "asc" ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />)}
+                        Program {confirmedSort.key === "package" && (confirmedSort.dir === "asc" ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />)}
                       </button>
                     </th>
                     <th className="px-4 py-3 font-medium hidden md:table-cell">Location</th>
@@ -1707,13 +1707,13 @@ export default function EnrollmentsPage() {
                                   {enrollment.firstName} {enrollment.lastName}
                                 </span>
                               )}
-                              <p className="text-xs text-muted-foreground truncate" data-testid={`text-student-email-${enrollment.id}`}>
+                              <p className="text-xs text-muted-foreground truncate max-w-[60vw] sm:max-w-none" data-testid={`text-student-email-${enrollment.id}`}>
                                 {enrollment.email}
                               </p>
                             </div>
                           </div>
                         </td>
-                        <td className="px-4 py-3 hidden md:table-cell">
+                        <td data-label="Program" className="px-4 py-3 hidden md:table-cell">
                           <div className="min-w-0">
                             <p className="text-sm font-medium truncate" data-testid={`text-package-name-${enrollment.id}`}>
                               {getPackageName(enrollment.packageId)}
@@ -1778,12 +1778,12 @@ export default function EnrollmentsPage() {
                             )}
                           </div>
                         </td>
-                        <td className="px-4 py-3 hidden md:table-cell">
+                        <td data-label="Location" className="px-4 py-3 hidden md:table-cell">
                           <span className="text-sm text-muted-foreground" data-testid={`text-location-name-${enrollment.id}`}>
                             {getLocationName(enrollment.locationId)}
                           </span>
                         </td>
-                        <td className="px-4 py-3">
+                        <td data-label="Status" className="px-4 py-3">
                           <Badge
                             variant={getStatusBadgeVariant(enrollment.status)}
                             className={getStatusBadgeClassName(enrollment.status)}
@@ -1792,7 +1792,7 @@ export default function EnrollmentsPage() {
                             {statusLabels[enrollment.status] || enrollment.status}
                           </Badge>
                         </td>
-                        <td className="px-4 py-3 hidden lg:table-cell">
+                        <td data-label="Hours" className="px-4 py-3 hidden lg:table-cell">
                           {(() => {
                             const pkg = packages.find((p) => p.id === enrollment.packageId);
                             const totalClassroom = pkg?.creditClassroom ?? 0;
@@ -1863,12 +1863,12 @@ export default function EnrollmentsPage() {
                             );
                           })()}
                         </td>
-                        <td className="px-4 py-3 hidden lg:table-cell">
+                        <td data-label="Enrolled" className="px-4 py-3 hidden lg:table-cell">
                           <span className="text-sm text-muted-foreground" data-testid={`text-date-enrolled-${enrollment.id}`}>
                             {formatDate(enrollment.createdAt)}
                           </span>
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 stack-full">
                           <div className="flex items-center justify-end gap-1">
                             {enrollment.status === "awaiting_approval" && (
                               <Button

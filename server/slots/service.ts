@@ -1,3 +1,4 @@
+import { familyEnrollments } from "../family";
 import { and, eq, gte, inArray, lt } from "drizzle-orm";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { db } from "../db";
@@ -330,9 +331,8 @@ export async function releaseSlotForSession(tenantId: number, sessionId: number)
 
 /** Enrollments a storefront student or parent may act for, by email. */
 export async function enrollmentsForEmail(tenantId: number, email: string): Promise<Enrollment[]> {
-  const e = email.trim().toLowerCase();
-  const all = await storage.getEnrollments(tenantId, {});
-  return all.filter((x) => (x.email ?? "").toLowerCase() === e || (x.parentEmail ?? "").toLowerCase() === e);
+  // FAM-1: the student's own, as typed parent, or as a guardian linked to the student (MOD-2).
+  return familyEnrollments(tenantId, email);
 }
 
 /** Upcoming and recent lessons for these enrollments, for "My lessons". */

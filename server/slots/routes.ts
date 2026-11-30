@@ -1,3 +1,4 @@
+import { familyFor } from "../family";
 import type { Express, RequestHandler } from "express";
 import crypto from "crypto";
 import { and, desc, eq, gt, gte, inArray, isNull, lt } from "drizzle-orm";
@@ -309,6 +310,18 @@ export function registerSlotRoutes(app: Express, isAuthenticated: RequestHandler
       res.json({ email: me.email, enrollments: out });
     } catch (err) {
       sendError(res, err, "Failed to load enrollments");
+    }
+  });
+
+  // FAM-2: the family view: each child's step, next lesson, instructor note,
+  // hours left, one balance and what needs the family's attention.
+  app.get("/api/public/tenant/:slug/student/family", requireApiKey, async (req: any, res) => {
+    try {
+      const me = await storefrontStudent(req, res);
+      if (!me) return;
+      res.json(await familyFor(me.tenant.id, me.email));
+    } catch (err) {
+      sendError(res, err, "Failed to load your family");
     }
   });
 

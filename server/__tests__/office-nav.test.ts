@@ -17,6 +17,7 @@ test("seven hubs in the agreed order", () => {
 
 test("every old menu page is a tab of exactly one hub", () => {
   for (const url of OLD_MENU) {
+    if (url === "/admin/online-courses") continue; // PRG-1: a type inside Programs, below
     const homes = OFFICE_HUBS.filter((h) => h.pages.some((p) => p.url === url));
     assert.equal(homes.length, 1, url);
     assert.equal(findHubPage(url)?.page.url, url);
@@ -32,6 +33,11 @@ test("SCH-6: open slots live under Availability", () => {
 
 test("MNY-1: the Money hub has payments, balances owed and revenue", () => {
   assert.deepEqual(OFFICE_HUBS.find((h) => h.key === "money")?.pages.map((p) => p.url), ["/admin/payments", "/admin/money/balances", "/admin/money/revenue"]);
+});
+
+test("PRG-1: online courses live inside Programs", () => {
+  assert.equal(findHubPage("/admin/online-courses")?.page.url, "/admin/packages");
+  assert.deepEqual(OFFICE_HUBS.find((h) => h.key === "programs")?.pages.map((p) => p.title), ["Programs", "Promotions"]);
 });
 
 test("detail pages light up their hub", () => {

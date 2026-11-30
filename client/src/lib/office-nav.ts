@@ -44,8 +44,8 @@ export const OFFICE_HUBS: Hub[] = [
     key: "programs",
     title: "Programs",
     pages: [
-      { title: "Programs", url: "/admin/packages", also: ["/admin/packages/", "/admin/sessions/"] },
-      { title: "Online courses", url: "/admin/online-courses" },
+      // PRG-1: online courses are a program type inside Programs.
+      { title: "Programs", url: "/admin/packages", also: ["/admin/packages/", "/admin/sessions/", "/admin/online-courses"] },
       { title: "Promotions", url: "/admin/promotions" },
     ],
   },

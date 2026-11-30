@@ -1,6 +1,7 @@
-import { createContext, useContext, useState, useEffect } from "react";
+import { createContext, useCallback, useContext, useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTenant } from "@/lib/tenant-context";
+import { useAuth } from "@/hooks/use-auth";
 import type { Location } from "@shared/schema";
 
 interface LocationFilterContextType {
@@ -17,10 +18,32 @@ const LocationFilterContext = createContext<LocationFilterContextType>({
   isLoading: false,
 });
 
+// NAV-3: the header filter is remembered per user and school in this browser.
+const storageKey = (userId: string, tenantId: number) => `drivorata.locationFilter.${userId}.${tenantId}`;
+function readStored(key: string | null): number | null {
+  if (!key) return null;
+  try {
+    const n = parseInt(window.localStorage.getItem(key) ?? "", 10);
+    return Number.isInteger(n) && n > 0 ? n : null;
+  } catch { return null; }
+}
+function writeStored(key: string | null, id: number | null) {
+  if (!key) return;
+  try {
+    if (id == null) window.localStorage.removeItem(key); else window.localStorage.setItem(key, String(id));
+  } catch { /* storage unavailable: the filter just isn't remembered */ }
+}
+
 export function LocationFilterProvider({ children }: { children: React.ReactNode }) {
   const { currentTenant } = useTenant();
   const tenantId = currentTenant?.tenant.id;
-  const [selectedLocationId, setSelectedLocationId] = useState<number | null>(null);
+  const { user } = useAuth();
+  const key = user?.id && tenantId ? storageKey(user.id, tenantId) : null;
+  const [selectedLocationId, setSelected] = useState<number | null>(() => readStored(key));
+  const setSelectedLocationId = useCallback((id: number | null) => {
+    setSelected(id);
+    writeStored(key, id);
+  }, [key]);
 
   const { data: locations = [], isLoading } = useQuery<Location[]>({
     queryKey: ["/api/tenants", tenantId, "locations"],
@@ -32,9 +55,10 @@ export function LocationFilterProvider({ children }: { children: React.ReactNode
     enabled: !!tenantId,
   });
 
+  // Switching school (or user) loads that pair's remembered choice.
   useEffect(() => {
-    setSelectedLocationId(null);
-  }, [tenantId]);
+    setSelected(readStored(key));
+  }, [key]);
 
   // Clear a stale selection if the chosen location is no longer active (or
   // has been deleted). Prevents an invisible filter from silently narrowing

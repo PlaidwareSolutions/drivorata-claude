@@ -26,6 +26,7 @@ import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { ChevronLeft, ChevronRight, GripVertical, Car, AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
 import { useTenant } from "@/lib/tenant-context";
 import { useLocationFilter } from "@/lib/location-filter-context";
+import { LocationFilterIndicator } from "@/components/admin/location-filter-indicator";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
@@ -255,7 +256,7 @@ function LessonBlock({
 export default function DrivingCalendarPage() {
   const { currentTenant } = useTenant();
   const tenantId = currentTenant?.tenant.id;
-  const { locations, selectedLocationId } = useLocationFilter();
+  const { locations, selectedLocationId, setSelectedLocationId } = useLocationFilter();
   const { toast } = useToast();
   const activeLocations = locations.filter((l) => l.active !== false);
   // TODAY-1: Today links here with ?enrollmentId=&locationId= to book one student.
@@ -589,9 +590,12 @@ export default function DrivingCalendarPage() {
   return (
     <div className="p-4 md:p-6 space-y-4">
       <div className="flex items-center gap-2 flex-wrap">
-        <h1 className="text-2xl font-bold mr-auto">Driving lessons</h1>
-        {activeLocations.length > 1 && (
-          <Select value={locationId ? String(locationId) : undefined} onValueChange={(v) => setLocationId(Number(v))}>
+        <h1 className="text-2xl font-bold">Driving lessons</h1>
+        <div className="mr-auto"><LocationFilterIndicator appliesHere /></div>
+        {/* NAV-3: the board shows one location. With the header on "All locations",
+            picking one here sets the header filter, so there is still one filter. */}
+        {activeLocations.length > 1 && !selectedLocationId && (
+          <Select value={locationId ? String(locationId) : undefined} onValueChange={(v) => { setLocationId(Number(v)); setSelectedLocationId(Number(v)); }}>
             <SelectTrigger className="w-[180px] h-9" data-testid="select-driving-location"><SelectValue placeholder="Location" /></SelectTrigger>
             <SelectContent>
               {activeLocations.map((l) => <SelectItem key={l.id} value={String(l.id)}>{l.name}</SelectItem>)}

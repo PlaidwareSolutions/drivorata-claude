@@ -964,7 +964,31 @@ GET /api/public/tenant/:slug/student/enrollments
       "hours": [ { "type": "BTW_PRACTICE", "required": 7, "booked": 1, "attended": 1, "remaining": 5 }, … ] } ] }
 ```
 
-A parent's email returns each of their children's enrollments.
+A parent's email returns each of their children's enrollments: children whose
+enrollment names that parent email, and children the school linked that
+parent to as a guardian.
+
+### 5.2a Family view
+
+Families sign in on the school's storefront only; this is the home screen for
+a student or a parent.
+
+```
+GET /api/public/tenant/:slug/student/family
+→ { "email": "pat@example.com", "isGuardian": true, "balanceCents": 2500,
+    "needsYou": [ { "childKey": "student:41", "enrollmentId": null, "kind": "pay", "text": "Ann: $25.00 to pay" },
+                  { "childKey": "student:42", "enrollmentId": 815, "kind": "step", "text": "Bob: Upload your learner permit" } ],
+    "children": [ { "key": "student:41", "firstName": "Ann", "lastName": "Lee", "isYou": false, "owedCents": 2500,
+                    "enrollments": [ { "id": 812, "packageName": "Teen Complete",
+                      "step": { "label": "Driving lessons", "current": 4, "total": 8, "complete": false, "action": "Book your next lesson" },
+                      "hoursLeft": { "classroom": 0, "drive": 5 },
+                      "nextLesson": { "startAt": "…Z", "type": "BTW_PRACTICE", "instructorName": "Sam" },
+                      "lastNote": { "text": "Great parking. Next: highway.", "at": "…Z" } } ] } ] }
+```
+
+`isYou` marks the signed-in student's own record (students first). Show one
+family balance and the `needsYou` list at the top; "pay" items come first.
+Each child is one student record, even with several enrollments.
 
 ### 5.3 Open times
 

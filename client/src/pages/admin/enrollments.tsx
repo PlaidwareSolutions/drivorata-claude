@@ -405,7 +405,8 @@ export default function EnrollmentsPage() {
   const [statusFilter, setStatusFilter] = useState<"all" | StageGroup>("all");
   const [paymentFilter, setPaymentFilter] = useState<"all" | "unpaid" | "paid" | "refunded">("all");
   const [packageFilter, setPackageFilter] = useState("all");
-  const [locationFilter, setLocationFilter] = useState("all");
+  // NAV-3: location comes from the header filter only.
+  const locationFilter = selectedLocationId !== null ? String(selectedLocationId) : "all";
   const [creditFilter, setCreditFilter] = useState("all");
   const [dateFilter, setDateFilter] = useState("all");
 
@@ -424,9 +425,6 @@ export default function EnrollmentsPage() {
   const [abandonedSearch, setAbandonedSearch] = useState("");
   const [abandonedSort, setAbandonedSort] = useState<"newest" | "oldest">("newest");
 
-  useEffect(() => {
-    setLocationFilter(selectedLocationId !== null ? String(selectedLocationId) : "all");
-  }, [selectedLocationId]);
   const [editingEnrollment, setEditingEnrollment] = useState<Enrollment | null>(null);
   const [creditLedgerEnrollment, setCreditLedgerEnrollment] = useState<Enrollment | null>(null);
   const [sigViewEnrollment, setSigViewEnrollment] = useState<Enrollment | null>(null);
@@ -858,7 +856,7 @@ export default function EnrollmentsPage() {
     }
   });
 
-  const activeFilterCount = (statusFilter !== "all" ? 1 : 0) + (paymentFilter !== "all" ? 1 : 0) + (packageFilter !== "all" ? 1 : 0) + (locationFilter !== "all" ? 1 : 0) + (creditFilter !== "all" ? 1 : 0) + (dateFilter !== "all" ? 1 : 0) + (searchQuery ? 1 : 0);
+  const activeFilterCount = (statusFilter !== "all" ? 1 : 0) + (paymentFilter !== "all" ? 1 : 0) + (packageFilter !== "all" ? 1 : 0) + (creditFilter !== "all" ? 1 : 0) + (dateFilter !== "all" ? 1 : 0) + (searchQuery ? 1 : 0);
 
   const statusCounts = baseEnrollments.reduce((acc, e) => {
     const g = stageGroupOf(e);
@@ -886,7 +884,6 @@ export default function EnrollmentsPage() {
     setStatusFilter("all");
     setPaymentFilter("all");
     setPackageFilter("all");
-    setLocationFilter("all");
     setCreditFilter("all");
     setDateFilter("all");
     setSearchQuery("");
@@ -1598,19 +1595,6 @@ export default function EnrollmentsPage() {
             {packages.map((pkg) => (
               <SelectItem key={pkg.id} value={String(pkg.id)}>
                 {pkg.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={locationFilter} onValueChange={setLocationFilter}>
-          <SelectTrigger className="w-[180px]" data-testid="select-filter-location">
-            <SelectValue placeholder="All Locations" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Locations</SelectItem>
-            {locations.map((loc) => (
-              <SelectItem key={loc.id} value={String(loc.id)}>
-                {loc.name}
               </SelectItem>
             ))}
           </SelectContent>

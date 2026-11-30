@@ -17,7 +17,9 @@ export function PageTip() {
   const page = findHubPage(location)?.page;
   const [dismissed, setDismissed] = useState<Set<string>>(() => readDismissed());
   useEffect(() => setDismissed(readDismissed()), [location]);
-  if (!page?.tip || dismissed.has(page.url)) return null;
+  // G4: tips belong to the hub page itself, not to the detail pages under it.
+  const here = location.split("?")[0].replace(/\/+$/, "") || "/admin";
+  if (!page?.tip || dismissed.has(page.url) || here !== page.url) return null;
   // HELP-2: the page's first how-to article.
   const how = articlesForPage(page.url)[0];
   const hide = () => {
@@ -26,7 +28,7 @@ export function PageTip() {
     try { localStorage.setItem(KEY, JSON.stringify(Array.from(next))); } catch { /* storage blocked */ }
   };
   return (
-    <div className="mx-6 mt-3 flex items-start gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground" role="note" data-testid="page-tip">
+    <div className="mx-4 sm:mx-6 mt-3 flex items-start gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground" role="note" data-testid="page-tip">
       <Lightbulb className="h-4 w-4 mt-0.5 shrink-0" />
       <p className="flex-1">
         {page.tip}

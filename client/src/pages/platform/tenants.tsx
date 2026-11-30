@@ -36,6 +36,7 @@ interface TenantWithStats {
   memberCount: number;
   enrollmentCount: number;
   previewMode?: boolean;
+  practiceOfTenantId?: number | null;
   websiteEnabled?: boolean;
   planId: number | null;
   subscriptionStatus: string | null;
@@ -53,6 +54,16 @@ interface TenantWithStats {
 function formatCents(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
 }
+
+const SUBSCRIPTION_LABELS: Record<string, string> = {
+  trialing: "Trial",
+  active: "Paying",
+  past_due: "Payment overdue",
+  canceled: "Cancelled",
+  cancelled: "Cancelled",
+  unpaid: "Unpaid",
+  incomplete: "Setup not finished",
+};
 
 function getStatusVariant(status: string | null): "default" | "secondary" | "destructive" | "outline" {
   switch (status) {
@@ -122,15 +133,17 @@ export default function PlatformTenants() {
         {filteredTenants.map((tenant) => (
           <Card key={tenant.id} data-testid={`card-tenant-${tenant.id}`}>
             <CardContent className="p-4">
-              <div className="flex items-center justify-between flex-wrap gap-2">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-1 flex-wrap">
-                    <h3 className="font-semibold text-base truncate" data-testid={`text-tenant-name-${tenant.id}`}>
+                    <h3 className="font-semibold text-base break-words" data-testid={`text-tenant-name-${tenant.id}`}>
                       {tenant.name}
                     </h3>
-                    <Badge variant={tenant.active ? "default" : "secondary"} className="text-xs">
-                      {tenant.active ? "Active" : "Inactive"}
-                    </Badge>
+                    {/* PL1: one status, and practice copies are marked. */}
+                    {!tenant.active && <Badge variant="secondary" className="text-xs">Switched off</Badge>}
+                    {tenant.practiceOfTenantId && (
+                      <Badge variant="outline" className="text-xs" data-testid={`badge-practice-${tenant.id}`}>Practice</Badge>
+                    )}
                     {tenant.previewMode && (
                       <Badge className="text-xs bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-800" data-testid={`badge-preview-${tenant.id}`}>
                         <FlaskConical className="h-3 w-3 mr-1" />
@@ -143,12 +156,14 @@ export default function PlatformTenants() {
                         {tenant.planName}
                       </Badge>
                     )}
-                    <Badge variant={getStatusVariant(tenant.subscriptionStatus)} className="text-xs" data-testid={`badge-subscription-status-${tenant.id}`}>
-                      {tenant.subscriptionStatus || "trialing"}
-                    </Badge>
+                    {!tenant.practiceOfTenantId && (
+                      <Badge variant={getStatusVariant(tenant.subscriptionStatus)} className="text-xs" data-testid={`badge-subscription-status-${tenant.id}`}>
+                        {SUBSCRIPTION_LABELS[tenant.subscriptionStatus || "trialing"] ?? tenant.subscriptionStatus}
+                      </Badge>
+                    )}
                   </div>
                   <p className="text-sm text-muted-foreground mb-2">
-                    {tenant.slug}{tenant.customDomain ? ` | ${tenant.customDomain}` : ""}
+                    <span className="break-all">{tenant.slug}{tenant.customDomain ? ` | ${tenant.customDomain}` : ""}</span>
                   </p>
                   <div className="flex items-center gap-4 text-sm text-muted-foreground flex-wrap">
                     <span className="flex items-center gap-1">
@@ -171,7 +186,7 @@ export default function PlatformTenants() {
                     )}
                   </div>
                 </div>
-                <div className="flex items-center gap-2 ml-4">
+                <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
                   <Button
                     size="sm"
                     variant="outline"

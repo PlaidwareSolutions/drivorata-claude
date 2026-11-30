@@ -3,7 +3,7 @@ import { emailWelcomeLink } from "./auth/password-links";
 import { isAuthenticated } from "./auth";
 import { getClientIp } from "./lib/request";
 import { db } from "./db";
-import { platformMembers, tenants, tenantMembers, users, enrollments, locations, payments, leads, leadNotes, insertLeadSchema, passwordResetTokens, supportTickets, affiliates, affiliateReferrals, affiliateCommissions, platformPlans, tenantInvoices } from "@shared/schema";
+import { platformMembers, tenants, tenantMembers, users, enrollments, locations, payments, leads, leadNotes, insertLeadSchema, passwordResetTokens, supportTickets, affiliates, affiliateReferrals, affiliateCommissions, platformPlans, tenantInvoices, tenantPaymentSettings } from "@shared/schema";
 import { applyDemoData, purgePreviewData } from "./demo-data";
 import { PracticeError, createPracticeSchool, practiceFor, resetPracticeSchool } from "./practice/practice-school";
 import { seedDemoTenant, clearDemoTenant } from "./seed-demo-tenant";
@@ -268,6 +268,7 @@ export function registerPlatformRoutes(app: Express): void {
             currentPeriodStart: tenants.currentPeriodStart,
             currentPeriodEnd: tenants.currentPeriodEnd,
             stripeCustomerId: tenants.stripeCustomerId,
+            practiceOfTenantId: tenants.practiceOfTenantId,
           })
           .from(tenants)
           .orderBy(desc(tenants.createdAt));
@@ -292,9 +293,20 @@ export function registerPlatformRoutes(app: Express): void {
               .from(enrollments)
               .where(eq(enrollments.tenantId, tenant.id));
 
+            // PL2: a school with no card provider switched on can't take online payments.
+            const [pay] = await db
+              .select({
+                stripe: tenantPaymentSettings.stripeEnabled,
+                paypal: tenantPaymentSettings.paypalEnabled,
+                authnet: tenantPaymentSettings.authnetEnabled,
+              })
+              .from(tenantPaymentSettings)
+              .where(eq(tenantPaymentSettings.tenantId, tenant.id));
+
             const plan = tenant.planId ? planMap.get(tenant.planId) : null;
             return {
               ...tenant,
+              hasPaymentProvider: !!(pay?.stripe || pay?.paypal || pay?.authnet),
               locationCount: locCount.count,
               memberCount: memCount.count,
               enrollmentCount: enrCount.count,

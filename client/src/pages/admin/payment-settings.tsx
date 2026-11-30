@@ -27,7 +27,30 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Skeleton } from "@/components/ui/skeleton";
-import { CreditCard, Shield, CheckCircle, XCircle, Loader2, Clock, Trash2, Banknote, PenLine, Eye, EyeOff } from "lucide-react";
+import { CreditCard, Shield, CheckCircle, XCircle, Loader2, Clock, Trash2, Banknote, PenLine, Eye, EyeOff, Copy } from "lucide-react";
+
+function WebhookUrl({ path }: { path: string }) {
+  const url = `${window.location.origin}${path}`;
+  const [copied, setCopied] = useState(false);
+  return (
+    <span className="my-1 flex items-center gap-2 rounded border bg-muted/50 px-2 py-1">
+      <code className="min-w-0 flex-1 break-all text-xs">{url}</code>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-7 shrink-0 gap-1 px-2"
+        onClick={() => {
+          navigator.clipboard?.writeText(url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {});
+        }}
+        data-testid={`button-copy-webhook-${path.split("/").pop()}`}
+      >
+        <Copy className="h-3.5 w-3.5" />
+        {copied ? "Copied" : "Copy"}
+      </Button>
+    </span>
+  );
+}
 import { Badge } from "@/components/ui/badge";
 
 const paymentSettingsSchema = z.object({
@@ -419,6 +442,16 @@ export default function PaymentSettingsPage({ embedded = false }: { embedded?: b
     );
   }
 
+  const stripeOn = form.watch("stripeEnabled");
+  const paypalOn = form.watch("paypalEnabled");
+  const authnetOn = form.watch("authnetEnabled");
+  // Order by what is saved, so a card doesn't jump while its switch is flipped.
+  const providerOrder = {
+    authnet: settings?.authnetEnabled ? 0 : 3,
+    stripe: settings?.stripeEnabled ? 1 : 4,
+    paypal: settings?.paypalEnabled ? 2 : 5,
+  };
+
   return (
     <div className={embedded ? "" : "p-6"}>
       {!embedded && (
@@ -430,12 +463,13 @@ export default function PaymentSettingsPage({ embedded = false }: { embedded?: b
 
       <Form {...form}>
         <form onSubmit={form.handleSubmit((data) => mutation.mutate(data))}>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between gap-4">
+          {/* ST1: the provider(s) in use come first; switched-off ones fold to one line. */}
+          <div className="flex flex-col gap-6 mb-6" data-testid="list-payment-providers">
+            <Card style={{ order: providerOrder.stripe }} data-testid="card-stripe">
+              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-2">
                   <Shield className="h-5 w-5" />
-                  <CardTitle className="text-lg">Stripe Settings</CardTitle>
+                  <CardTitle className="text-lg">Stripe</CardTitle>
                 </div>
                 <FormField
                   control={form.control}
@@ -455,7 +489,7 @@ export default function PaymentSettingsPage({ embedded = false }: { embedded?: b
                   )}
                 />
               </CardHeader>
-              <CardContent className="space-y-4">
+              <CardContent className={stripeOn ? "space-y-4" : "hidden"}>
                 <FormField
                   control={form.control}
                   name="stripeSecretKey"
@@ -515,9 +549,9 @@ export default function PaymentSettingsPage({ embedded = false }: { embedded?: b
                       </div>
                       <p className="text-xs text-muted-foreground">
                         Without it, paid checkouts are never confirmed. In Stripe, add a webhook endpoint for{" "}
-                        <code>{window.location.origin}/api/webhooks/stripe</code> with the events{" "}
-                        <code>checkout.session.completed</code>, <code>checkout.session.async_payment_succeeded</code>,{" "}
-                        <code>checkout.session.async_payment_failed</code> and <code>checkout.session.expired</code>,
+                        <WebhookUrl path="/api/webhooks/stripe" /> with the events{" "}
+                        <code className="break-all">checkout.session.completed</code>, <code className="break-all">checkout.session.async_payment_succeeded</code>,{" "}
+                        <code className="break-all">checkout.session.async_payment_failed</code> and <code className="break-all">checkout.session.expired</code>,
                         then paste its signing secret here.
                       </p>
                       <FormControl>
@@ -569,11 +603,11 @@ export default function PaymentSettingsPage({ embedded = false }: { embedded?: b
               </CardContent>
             </Card>
 
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between gap-4">
+            <Card style={{ order: providerOrder.paypal }} data-testid="card-paypal">
+              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-2">
                   <CreditCard className="h-5 w-5" />
-                  <CardTitle className="text-lg">PayPal Settings</CardTitle>
+                  <CardTitle className="text-lg">PayPal</CardTitle>
                 </div>
                 <FormField
                   control={form.control}
@@ -593,7 +627,7 @@ export default function PaymentSettingsPage({ embedded = false }: { embedded?: b
                   )}
                 />
               </CardHeader>
-              <CardContent className="space-y-4">
+              <CardContent className={paypalOn ? "space-y-4" : "hidden"}>
                 <FormField
                   control={form.control}
                   name="paypalClientId"
@@ -697,10 +731,9 @@ export default function PaymentSettingsPage({ embedded = false }: { embedded?: b
                 </div>
               </CardContent>
             </Card>
-          </div>
 
-          <Card className="mb-6" data-testid="card-authnet">
-            <CardHeader className="flex flex-row items-center justify-between gap-4">
+          <Card style={{ order: providerOrder.authnet }} data-testid="card-authnet">
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-2">
                 <Shield className="h-5 w-5" />
                 <CardTitle className="text-lg">Authorize.net (Chase)</CardTitle>
@@ -718,13 +751,13 @@ export default function PaymentSettingsPage({ embedded = false }: { embedded?: b
                 )}
               />
             </CardHeader>
-            <CardContent className="space-y-4">
+            <CardContent className={authnetOn ? "space-y-4" : "hidden"}>
               <CardDescription>
                 Customers pay on Authorize.net's secure page; card details never reach this site. In the Authorize.net
                 Merchant Interface (Account → Settings → API Credentials &amp; Keys) create the keys below, and under
-                Account → Webhooks add <code>{window.location.origin}/api/webhooks/authorizenet</code> with the events{" "}
-                <code>net.authorize.payment.authcapture.created</code>, <code>net.authorize.payment.fraud.held</code> and{" "}
-                <code>net.authorize.payment.fraud.approved</code>.
+                Account → Webhooks add <WebhookUrl path="/api/webhooks/authorizenet" /> with the events{" "}
+                <code className="break-all">net.authorize.payment.authcapture.created</code>, <code className="break-all">net.authorize.payment.fraud.held</code> and{" "}
+                <code className="break-all">net.authorize.payment.fraud.approved</code>.
               </CardDescription>
               <div className="grid gap-4 sm:grid-cols-2">
                 <FormField
@@ -834,6 +867,7 @@ export default function PaymentSettingsPage({ embedded = false }: { embedded?: b
               </div>
             </CardContent>
           </Card>
+          </div>
 
           <Card className="mb-6">
             <CardHeader className="flex flex-row items-center justify-between gap-4">

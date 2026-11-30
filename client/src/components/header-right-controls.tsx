@@ -147,7 +147,7 @@ export function HeaderRightControls() {
           <Button
             size="icon"
             variant="ghost"
-            className="h-8 w-8"
+            className="h-8 w-8 hidden sm:inline-flex"
             onClick={cycleTheme}
             data-testid="button-appearance-toggle"
           >

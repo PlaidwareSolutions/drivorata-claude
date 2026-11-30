@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "wouter";
+import { Link, Redirect } from "wouter";
 import { Search, X } from "lucide-react";
 import { useTenant } from "@/lib/tenant-context";
 import { useLocationFilter } from "@/lib/location-filter-context";
@@ -62,6 +62,13 @@ export function matchesStudent(
 }
 
 export default function StudentsPage() {
+  const { currentTenant, hasAnyRole } = useTenant();
+  // Instructors see their own students on My day (the office list is admin-only).
+  if (currentTenant && !hasAnyRole("platform_admin", "tenant_admin", "office_manager")) return <Redirect to="/admin/my-day?tab=students" />;
+  return <OfficeStudents />;
+}
+
+function OfficeStudents() {
   const { currentTenant } = useTenant();
   const tenantId = currentTenant?.tenant.id;
   const { selectedLocationId } = useLocationFilter();

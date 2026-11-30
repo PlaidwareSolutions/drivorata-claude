@@ -20,7 +20,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { db } from "../db";
 import {
-  bookings, enrollments, faqs, formTemplates, locations, packageComponents, packageLocations, packages,
+  bookings, creditLedger, enrollments, faqs, formTemplates, locations, packageComponents, packageLocations, packages,
   packageUpsellDependencies, payments, permitSubmissions, promotions, publishedSlots, scheduleOfferings,
   scheduleSessions, studentCharges, tenantAnnouncements, tenantApiKeys, tenantEmailTemplates, tenantMembers,
   tenantPaymentSettings, tenantThemes, tenants, testimonials, users, vehicles, instructorAvailability,
@@ -421,6 +421,17 @@ async function seedPeople(dstId: number, actorUserId: string): Promise<void> {
         completedAt: (opts.payStatus ?? "COMPLETED") === "COMPLETED" ? created : null, createdAt: created,
       } as any);
     }
+    // Hours come from the credit ledger (MOD-4), as for a real school: granted
+    // once the program is paid for, used up by each booking below.
+    if (opts.status !== "pending_payment") {
+      const grants = [
+        { type: "CLASSROOM" as const, delta: pkg.classroomHoursRequired || pkg.creditClassroom || 0 },
+        { type: "DRIVE" as const, delta: pkg.driveHoursRequired || pkg.creditDrive || 0 },
+      ].filter((g) => g.delta > 0);
+      if (grants.length) {
+        await db.insert(creditLedger).values(grants.map((g) => ({ tenantId: dstId, enrollmentId: e.id, type: g.type, delta: g.delta, reason: "PACKAGE_GRANT" as const, note: "Practice school" })));
+      }
+    }
     if (who.parent) {
       const g = await ensureGuardian(dstId, { name: who.parent.name, email: parentEmail!, phone: "(972) 555-0199" });
       if (g) await linkGuardian(studentId, g);
@@ -432,6 +443,11 @@ async function seedPeople(dstId: number, actorUserId: string): Promise<void> {
       tenantId: dstId, enrollmentId, sessionId, status, componentType, creditType: componentType === "IN_CLASS" ? "CLASSROOM" : "DRIVE", creditAmount: hours, ...extra,
     } as any).returning();
     await db.update(scheduleSessions).set({ bookedCount: sql`${scheduleSessions.bookedCount} + 1` }).where(eq(scheduleSessions.id, sessionId));
+    if (hours > 0 && componentType !== "ROAD_TEST") {
+      await db.insert(creditLedger).values({
+        tenantId: dstId, enrollmentId, type: componentType === "IN_CLASS" ? "CLASSROOM" : "DRIVE", delta: -hours, reason: "SESSION_CONSUME", refId: `booking-${b.id}`,
+      });
+    }
     return b;
   };
   const lesson = async (type: "BTW_PRACTICE" | "BTW_OBSERVATION" | "BTW_PAIR" | "ROAD_TEST", days: number, start: string, hours: number, instructorId: string, car: number) => {

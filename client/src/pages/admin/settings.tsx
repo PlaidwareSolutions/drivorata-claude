@@ -356,7 +356,7 @@ function GeneralTab({ tenantId }: { tenantId: number }) {
                   <div className="pr-4">
                     <FormLabel className="m-0">Approve each new enrollment</FormLabel>
                     <FormDescription>
-                      After a card payment, the enrollment waits on the Enrollments page under "Awaiting approval". The student gets their hours but can't book lessons until you approve, and approving emails them their next step. Cash payments you confirm in person don't need a second approval.
+                      After a card payment, the enrollment waits on the Enrollments page under "Paid, needs approval". The student gets their hours but can't book lessons until you approve, and approving emails them their next step. Cash payments you confirm in person don't need a second approval.
                     </FormDescription>
                   </div>
                   <FormControl>
@@ -1302,7 +1302,7 @@ export default function SettingsPage() {
       <h1 className="text-2xl font-bold mb-6">School settings</h1>
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="mb-6 h-auto flex-wrap justify-start" data-testid="settings-tabs">
-          <TabsTrigger value="general" data-testid="tab-general">School</TabsTrigger>
+          <TabsTrigger value="general" data-testid="tab-general">Details</TabsTrigger>
           <TabsTrigger value="scheduling" data-testid="tab-scheduling">Scheduling rules</TabsTrigger>
           <TabsTrigger value="journey" data-testid="tab-journey">Journey and road test</TabsTrigger>
           <TabsTrigger value="fees" data-testid="tab-fees">Fees and policies</TabsTrigger>

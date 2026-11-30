@@ -363,14 +363,46 @@ export default function StudentDetailPage() {
           <h1 className="text-2xl font-bold" data-testid="text-student-detail-name">
             {student.firstName} {student.lastName}
           </h1>
-          <p className="text-sm text-muted-foreground" data-testid="text-student-detail-email">{student.email}</p>
+          <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]" data-testid="text-student-detail-email">{student.email}</p>
+          {/* S4: the numbers the office calls, at the top. */}
+          <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm" data-testid="student-header-contacts">
+            {contact.phone && (
+              <a href={`tel:${contact.phone}`} className="inline-flex items-center gap-1 hover:underline" data-testid="link-student-phone">
+                <Phone className="h-3.5 w-3.5" />{contact.phone}
+              </a>
+            )}
+            {(data.guardians?.length ?? 0) > 0
+              ? data.guardians!.map((g) => (
+                <span key={g.id} className="inline-flex items-center gap-1 text-muted-foreground" data-testid={`header-guardian-${g.id}`}>
+                  {g.name} ({g.relationship || "parent"})
+                  {g.phone && <a href={`tel:${g.phone}`} className="text-foreground hover:underline inline-flex items-center gap-1"><Phone className="h-3.5 w-3.5" />{g.phone}</a>}
+                </span>
+              ))
+              : (contact.parentName || contact.parentPhone) && (
+                <span className="inline-flex items-center gap-1 text-muted-foreground" data-testid="header-parent">
+                  {contact.parentName || "Parent"}
+                  {contact.parentPhone && <a href={`tel:${contact.parentPhone}`} className="text-foreground hover:underline inline-flex items-center gap-1"><Phone className="h-3.5 w-3.5" />{contact.parentPhone}</a>}
+                </span>
+              )}
+          </div>
         </div>
         {data.hasAccount === false && (
           <Badge variant="outline" data-testid="badge-guest-student" title="Checked out as a guest; no login yet">Guest (no login)</Badge>
         )}
       </div>
 
-      <ProfileSummary data={data} onTab={setTab} contactEmails={[contact.email, contact.parentEmail]} />
+      <ProfileSummary
+        data={data}
+        onTab={(t, toOwed) => {
+          setTab(t);
+          // S3: land on what's owed: fees (with the cash button) or the program balance.
+          if (toOwed) setTimeout(() => {
+            const el = document.querySelector((data.balance?.feesOwedCents ?? 0) > 0 ? '[data-testid="section-fees"]' : '[data-testid="section-payments"]');
+            el?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }, 50);
+        }}
+        contactEmails={[contact.email, contact.parentEmail]}
+      />
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="mb-4 flex-wrap h-auto" data-testid="tabs-student">
@@ -687,6 +719,11 @@ export default function StudentDetailPage() {
               Owed {money(data.balance.owedCents)}
             </span>
           </p>
+          {data.balance.owedCents > 0 && (
+            <p className="text-sm rounded-md border bg-muted/40 px-3 py-2" data-testid="text-balance-how-to-pay">
+              The family can pay the program balance by card from their account on your website. Fees owed can be taken in cash in Fees below.
+            </p>
+          )}
           {data.payments.length === 0 ? (
             <Card>
               <CardContent className="py-12 text-center text-muted-foreground">
@@ -813,7 +850,7 @@ export default function StudentDetailPage() {
 }
 
 /** STU-5: what the office needs at a glance, with the three common actions. */
-function ProfileSummary({ data, onTab, contactEmails }: { data: StudentDetailData; onTab: (t: string) => void; contactEmails: Array<string | null | undefined> }) {
+function ProfileSummary({ data, onTab, contactEmails }: { data: StudentDetailData; onTab: (t: string, toOwed?: boolean) => void; contactEmails: Array<string | null | undefined> }) {
   const live = data.enrollments.filter((e: any) => !["cancelled", "refunded", "expired"].includes(e.status));
   const now = Date.now();
   const next = data.bookings
@@ -831,9 +868,17 @@ function ProfileSummary({ data, onTab, contactEmails }: { data: StudentDetailDat
   const roadTestRows = live.filter((e: any) => data.progress?.[e.id]?.components.some((c) => c.type === "ROAD_TEST"));
   const roadTest = roadTestRows.map((e: any) => data.roadTest?.[e.id]).find(Boolean);
   const roadTestTaken = roadTestRows.some((e: any) => data.progress?.[e.id]?.components.some((c) => c.type === "ROAD_TEST" && c.attendedHours > 0));
+  const roadTestBooked = !roadTestTaken && data.bookings.some((b: any) => b.status === "BOOKED" && (b.componentType === "ROAD_TEST" || b.session?.type === "ROAD_TEST"));
   const owed = data.balance ? data.balance.owedCents + (data.balance.feesOwedCents ?? 0) : null;
   const driving = live.find((e: any) => (data.progress?.[e.id]?.components ?? []).some((c) => (c.type === "BTW_PRACTICE" || c.type === "BTW_OBSERVATION") && c.remainingHours > 0)) ?? main;
   const bookHref = driving ? `/admin/driving?enrollmentId=${driving.id}${driving.locationId ? `&locationId=${driving.locationId}` : ""}` : "/admin/driving";
+  // S2: the main button follows where the student is: money owed first, then
+  // driving hours to book, then a road test that's ready. Otherwise no main button.
+  const drivingLeft = (hours.get("BTW_PRACTICE") ?? 0) + (hours.get("BTW_OBSERVATION") ?? 0) > 0;
+  const roadTestToBook = !roadTestTaken && !roadTestBooked && !!roadTest?.eligible;
+  const roadRow = roadTestRows.find((e: any) => data.roadTest?.[e.id]?.eligible) ?? roadTestRows[0];
+  const roadHref = roadRow ? `/admin/driving?enrollmentId=${roadRow.id}${roadRow.locationId ? `&locationId=${roadRow.locationId}` : ""}` : "/admin/driving";
+  const primary: "pay" | "book" | "road" | null = owed != null && owed > 0 ? "pay" : drivingLeft ? "book" : roadTestToBook ? "road" : null;
   const emails = Array.from(new Set(contactEmails.filter((x): x is string => !!x)));
 
   const Item = ({ label, children, testId }: { label: string; children: React.ReactNode; testId: string }) => (
@@ -864,13 +909,20 @@ function ProfileSummary({ data, onTab, contactEmails }: { data: StudentDetailDat
           )}
           {roadTestRows.length > 0 && (
             <Item label="Road test" testId="summary-road-test">
-              {roadTestTaken ? "Taken" : roadTest?.eligible ? "Ready to book" : "Not yet"}
+              {roadTestTaken ? "Taken" : roadTestBooked ? "Booked" : roadTest?.eligible ? "Ready to book" : "Not yet"}
             </Item>
           )}
         </div>
         <div className="flex gap-2 flex-wrap">
-          <Button size="sm" asChild data-testid="button-summary-book"><Link href={bookHref}>Book lesson</Link></Button>
-          {owed != null && <Button size="sm" variant="outline" onClick={() => onTab("payments")} data-testid="button-summary-payment">Take payment</Button>}
+          {owed != null && owed > 0 && (
+            <Button size="sm" variant={primary === "pay" ? "default" : "outline"} onClick={() => onTab("payments", true)} data-testid="button-summary-payment">Take payment</Button>
+          )}
+          {drivingLeft && (
+            <Button size="sm" variant={primary === "book" ? "default" : "outline"} asChild data-testid="button-summary-book"><Link href={bookHref}>Book lesson</Link></Button>
+          )}
+          {roadTestToBook && (
+            <Button size="sm" variant={primary === "road" ? "default" : "outline"} asChild data-testid="button-summary-road-test"><Link href={roadHref}>Book road test</Link></Button>
+          )}
           {emails.length > 0 && (
             <Button size="sm" variant="outline" asChild data-testid="button-summary-email"><a href={`mailto:${emails.join(",")}`}>Email family</a></Button>
           )}

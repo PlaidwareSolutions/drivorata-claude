@@ -109,7 +109,7 @@ test("buying 2 hours online adds them to the same enrollment once paid", async (
   assert.equal(co.status, 200, JSON.stringify(co.body));
   assert.match(co.body.redirectUrl, /^https:\/\/checkout\.example\/pay\//);
   assert.equal(started.at(-1)!.amountCents, 9000);
-  assert.match(started.at(-1)!.successUrl, /\/admin\/my-bookings\?addOnPaid=1$/);
+  assert.match(started.at(-1)!.successUrl, /\/admin\/my-bookings\?addOnPaid=1&ref=[A-Z0-9-]+$/);
 
   // Not paid yet: nothing changes.
   assert.equal((await practice(s.enrollmentA))?.remainingHours, 0);
@@ -209,6 +209,7 @@ test("storefront: a signed-in student lists add-ons and starts checkout with its
     enrollmentId: s.enrollmentA, packageId: addOnPkg, successUrl: "https://school.example/account?paid=1", cancelUrl: "https://school.example/account",
   }, token);
   assert.equal(co.status, 200, JSON.stringify(co.body));
-  assert.equal(started.at(-1)!.successUrl, "https://school.example/account?paid=1");
+  assert.ok(co.body.reference);
+  assert.equal(started.at(-1)!.successUrl, `https://school.example/account?paid=1&ref=${co.body.reference}`);
   assert.equal(started.at(-1)!.metadata.kind, "add_on");
 });

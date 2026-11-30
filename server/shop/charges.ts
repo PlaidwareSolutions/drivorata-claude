@@ -10,7 +10,7 @@ import { storage } from "../storage";
 import { getRequestBaseUrl } from "../lib/request";
 import { enrollmentsForEmail } from "../slots/service";
 import { studentFromToken } from "../slots/routes";
-import { shopCheckout } from "./add-ons";
+import { shopCheckout, withRef } from "./add-ons";
 
 export class ChargeError extends Error {
   constructor(public status: number, message: string, public code?: string) { super(message); }
@@ -41,14 +41,6 @@ export async function startChargesCheckout(tenantId: number, enrollment: Enrollm
   });
   await storage.updatePayment(payment.id, { providerOrderId: result.providerOrderId, status: "PENDING" } as any);
   return { redirectUrl: result.redirectUrl, paymentId: payment.id, reference: payment.reference ?? null, amountCents };
-}
-
-/** The return URL carries the payment reference, so the page can ask for its status. */
-function withRef(url: string, reference: string | null | undefined): string {
-  if (!reference) return url;
-  const u = new URL(url);
-  u.searchParams.set("ref", reference);
-  return u.toString();
 }
 
 /** What a family sees: no office notes or staff ids. */

@@ -1067,13 +1067,14 @@ GET  /api/public/tenant/:slug/student/add-ons?enrollmentId=812
 
 POST /api/public/tenant/:slug/student/add-ons/checkout
      { "enrollmentId": 812, "packageId": 77, "successUrl"?: "https://…", "cancelUrl"?: "https://…" }
-→ 200 { "redirectUrl": "https://checkout.stripe.com/…", "paymentId", "addOnId", "amountCents" }
+→ 200 { "redirectUrl": "https://checkout.stripe.com/…", "paymentId", "reference": "DRV-…", "addOnId", "amountCents" }
 → 404 { "code": "ADD_ON_NOT_AVAILABLE" }            // not offered for this enrollment
 → 400 { "code": "PAYMENT_PROVIDER_NOT_CONFIGURED" } // no card processor: send them to the office
 → 400 { "code": "INVALID_DATA" }                    // return URLs must be https
 ```
 
-Send the student to `redirectUrl`. The hours appear once the payment is
+Send the student to `redirectUrl`; they come back to `successUrl` with
+`ref=<reference>` added, for `GET /checkout/:reference/status`. The hours appear once the payment is
 confirmed (usually within a minute of returning to `successUrl`), so refetch
 `/student/enrollments` or `/student/slots` after a short wait. Without
 `successUrl`/`cancelUrl` the student comes back to `/site/:slug`.

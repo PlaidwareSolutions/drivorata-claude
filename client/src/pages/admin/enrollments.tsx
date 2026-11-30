@@ -42,6 +42,7 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Link, useSearch } from "wouter";
 import type { CreditLedgerEntry } from "@shared/schema";
+import { PAYMENT_STATE_LABELS, type EnrollmentPaymentState, type EnrollmentStage } from "@shared/enrollment-state";
 import { useLocationFilter } from "@/lib/location-filter-context";
 import { LocationFilterIndicator } from "@/components/admin/location-filter-indicator";
 import { UnconfirmedCardPaymentsPanel, useUnconfirmedCardPayments } from "@/components/admin/unconfirmed-card-payments";
@@ -51,6 +52,8 @@ import { EnrollmentRefundButton } from "@/components/admin/enrollment-refund";
 
 type Enrollment = {
   id: number;
+  stage: EnrollmentStage;
+  paymentState: EnrollmentPaymentState;
   tenantId: number;
   userId: string | null;
   packageId: number;
@@ -377,6 +380,20 @@ function CartReminderSettingsCard({
   );
 }
 
+// MOD-3: the Enrollments list groups by stage, with payment as its own filter.
+type StageGroup = "waiting" | "active" | "completed" | "cancelled";
+const STAGE_GROUPS: { key: StageGroup; label: string }[] = [
+  { key: "waiting", label: "Waiting for approval" },
+  { key: "active", label: "Active" },
+  { key: "completed", label: "Completed" },
+  { key: "cancelled", label: "Cancelled" },
+];
+function stageGroupOf(e: Pick<Enrollment, "stage">): StageGroup {
+  if (e.stage === "applied") return "waiting";
+  if (e.stage === "approved" || e.stage === "in_progress") return "active";
+  return e.stage;
+}
+
 export default function EnrollmentsPage() {
   const { currentTenant } = useTenant();
   const tenantId = currentTenant?.tenant.id;
@@ -384,7 +401,9 @@ export default function EnrollmentsPage() {
 
   const { selectedLocationId } = useLocationFilter();
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
+  // MOD-3: filter on stage (where the student is) and payment state separately.
+  const [statusFilter, setStatusFilter] = useState<"all" | StageGroup>("all");
+  const [paymentFilter, setPaymentFilter] = useState<"all" | "unpaid" | "paid" | "refunded">("all");
   const [packageFilter, setPackageFilter] = useState("all");
   const [locationFilter, setLocationFilter] = useState("all");
   const [creditFilter, setCreditFilter] = useState("all");
@@ -803,9 +822,10 @@ export default function EnrollmentsPage() {
 
   // The Confirmed tab must never include expired rows. Expired enrollments
   // appear only in the "Expired & abandoned" tab.
-  const baseEnrollments = enrollments.filter((e) => e.status !== "expired");
+  const baseEnrollments = enrollments.filter((e) => e.paymentState !== "expired");
   const filteredEnrollments = baseEnrollments.filter((e) => {
-    if (statusFilter !== "all" && e.status !== statusFilter) return false;
+    if (statusFilter !== "all" && stageGroupOf(e) !== statusFilter) return false;
+    if (paymentFilter !== "all" && e.paymentState !== paymentFilter) return false;
     if (packageFilter !== "all" && e.packageId !== parseInt(packageFilter)) return false;
     if (locationFilter !== "all" && e.locationId !== parseInt(locationFilter)) return false;
     if (creditFilter !== "all" && getCreditStatus(e) !== creditFilter) return false;
@@ -838,10 +858,15 @@ export default function EnrollmentsPage() {
     }
   });
 
-  const activeFilterCount = (statusFilter !== "all" ? 1 : 0) + (packageFilter !== "all" ? 1 : 0) + (locationFilter !== "all" ? 1 : 0) + (creditFilter !== "all" ? 1 : 0) + (dateFilter !== "all" ? 1 : 0) + (searchQuery ? 1 : 0);
+  const activeFilterCount = (statusFilter !== "all" ? 1 : 0) + (paymentFilter !== "all" ? 1 : 0) + (packageFilter !== "all" ? 1 : 0) + (locationFilter !== "all" ? 1 : 0) + (creditFilter !== "all" ? 1 : 0) + (dateFilter !== "all" ? 1 : 0) + (searchQuery ? 1 : 0);
 
-  const statusCounts = enrollments.reduce((acc, e) => {
-    acc[e.status] = (acc[e.status] || 0) + 1;
+  const statusCounts = baseEnrollments.reduce((acc, e) => {
+    const g = stageGroupOf(e);
+    acc[g] = (acc[g] || 0) + 1;
+    return acc;
+  }, {} as Record<string, number>);
+  const paymentCounts = baseEnrollments.reduce((acc, e) => {
+    acc[e.paymentState] = (acc[e.paymentState] || 0) + 1;
     return acc;
   }, {} as Record<string, number>);
 
@@ -859,6 +884,7 @@ export default function EnrollmentsPage() {
 
   function clearAllFilters() {
     setStatusFilter("all");
+    setPaymentFilter("all");
     setPackageFilter("all");
     setLocationFilter("all");
     setCreditFilter("all");
@@ -896,8 +922,8 @@ export default function EnrollmentsPage() {
     return <div className="p-6 text-muted-foreground">Select a school first.</div>;
   }
 
-  const confirmedEnrollments = enrollments.filter(e => !["expired"].includes(e.status));
-  const expiredEnrollments = enrollments.filter(e => e.status === "expired");
+  const confirmedEnrollments = baseEnrollments;
+  const expiredEnrollments = enrollments.filter(e => e.paymentState === "expired");
   const awaitingApproval = enrollments.filter(e => e.status === "awaiting_approval");
 
   return (
@@ -915,7 +941,7 @@ export default function EnrollmentsPage() {
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as AttentionTab)} className="mb-4">
         <TabsList data-testid="tabs-enrollments">
           <TabsTrigger value="confirmed" data-testid="tab-confirmed">
-            Confirmed ({confirmedEnrollments.length})
+            Enrollments ({confirmedEnrollments.length})
           </TabsTrigger>
           {awaitingApproval.length > 0 && (
             <TabsTrigger value="awaiting_approval" data-testid="tab-awaiting-approval">
@@ -1486,17 +1512,9 @@ export default function EnrollmentsPage() {
           onClick={() => setStatusFilter("all")}
           data-testid="chip-status-all"
         >
-          All ({enrollments.length})
+          All ({baseEnrollments.length})
         </Button>
-        {[
-          { key: "pending", label: "Pending" },
-          { key: "pending_payment", label: "Awaiting Payment" },
-          { key: "awaiting_approval", label: "Awaiting Approval" },
-          { key: "confirmed", label: "Confirmed" },
-          { key: "in_progress", label: "In Progress" },
-          { key: "completed", label: "Completed" },
-          { key: "cancelled", label: "Cancelled" },
-        ].filter(s => (statusCounts[s.key] || 0) > 0).map(s => (
+        {STAGE_GROUPS.filter(s => (statusCounts[s.key] || 0) > 0).map(s => (
           <Button
             key={s.key}
             variant={statusFilter === s.key ? "default" : "outline"}
@@ -1505,6 +1523,29 @@ export default function EnrollmentsPage() {
             data-testid={`chip-status-${s.key}`}
           >
             {s.label} ({statusCounts[s.key] || 0})
+          </Button>
+        ))}
+      </div>
+
+      <div className="flex items-center gap-2 mb-3 flex-wrap" data-testid="filter-payment-chips">
+        <span className="text-sm text-muted-foreground mr-1">Payment:</span>
+        <Button
+          variant={paymentFilter === "all" ? "default" : "outline"}
+          size="sm"
+          onClick={() => setPaymentFilter("all")}
+          data-testid="chip-payment-all"
+        >
+          All
+        </Button>
+        {(["unpaid", "paid", "refunded"] as const).filter(k => (paymentCounts[k] || 0) > 0).map(k => (
+          <Button
+            key={k}
+            variant={paymentFilter === k ? "default" : "outline"}
+            size="sm"
+            onClick={() => setPaymentFilter(k)}
+            data-testid={`chip-payment-${k}`}
+          >
+            {PAYMENT_STATE_LABELS[k]} ({paymentCounts[k]})
           </Button>
         ))}
       </div>

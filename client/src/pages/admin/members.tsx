@@ -216,6 +216,7 @@ function LocationCheckboxList({
   onChangeLocType: (locId: string, value: string) => void;
   idPrefix: string;
 }) {
+  const [perLocation, setPerLocation] = useState(() => Object.keys(instructorTypeByLoc).length > 0);
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-2">
@@ -243,7 +244,7 @@ function LocationCheckboxList({
             <Label htmlFor={`${idPrefix}-loc-${loc.id}`} className="text-sm font-normal cursor-pointer min-w-[100px]">
               {loc.name}
             </Label>
-            {isInstructor && locActive && (
+            {isInstructor && perLocation && locActive && (
               <Select
                 value={perLocType || "DEFAULT"}
                 onValueChange={(val) => onChangeLocType(String(loc.id), val)}
@@ -252,16 +253,21 @@ function LocationCheckboxList({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="DEFAULT">Use Default</SelectItem>
-                  <SelectItem value="CLASSROOM">Classroom</SelectItem>
-                  <SelectItem value="DRIVE">Drive</SelectItem>
-                  <SelectItem value="BOTH">Both</SelectItem>
+                  <SelectItem value="DEFAULT">Same as above</SelectItem>
+                  <SelectItem value="CLASSROOM">Classes only</SelectItem>
+                  <SelectItem value="DRIVE">Driving lessons only</SelectItem>
+                  <SelectItem value="BOTH">Lessons and classes</SelectItem>
                 </SelectContent>
               </Select>
             )}
           </div>
         );
       })}
+      {isInstructor && locations.length > 1 && !perLocation && (
+        <button type="button" className="pl-4 text-xs text-muted-foreground underline" onClick={() => setPerLocation(true)} data-testid={`button-${idPrefix}-per-location-type`}>
+          Teaches different things at each location?
+        </button>
+      )}
     </div>
   );
 }
@@ -277,15 +283,15 @@ function InstructorTypeSelector({
 }) {
   return (
     <div className="space-y-1">
-      <Label className="text-xs text-muted-foreground">Default Instructor Type</Label>
+      <Label className="text-xs text-muted-foreground">Can teach</Label>
       <Select value={value} onValueChange={onChange}>
         <SelectTrigger data-testid={testId}>
           <SelectValue placeholder="Instructor Type" />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="CLASSROOM">Classroom Only</SelectItem>
-          <SelectItem value="DRIVE">Drive Only</SelectItem>
-          <SelectItem value="BOTH">Classroom & Drive</SelectItem>
+          <SelectItem value="BOTH">Lessons and classes</SelectItem>
+          <SelectItem value="DRIVE">Driving lessons only</SelectItem>
+          <SelectItem value="CLASSROOM">Classes only</SelectItem>
         </SelectContent>
       </Select>
       <p className="text-xs text-muted-foreground">Used for locations without a specific override below</p>
@@ -846,6 +852,10 @@ export default function MembersPage() {
     }
     return counts;
   }, [members]);
+  const staffCount = useMemo(
+    () => new Set(members.filter((m) => STAFF_ROLES.has(m.role)).map((m) => getMemberKey(m))).size,
+    [members],
+  );
 
   const memberStatusCounts = useMemo(() => {
     const map = new Map<string, Set<string>>();
@@ -906,7 +916,7 @@ export default function MembersPage() {
           onClick={() => setRoleFilter("all")}
           data-testid="chip-role-all"
         >
-          All Roles ({members.length})
+          All staff ({staffCount})
         </Button>
         {allRoles.filter(r => roleCounts[r] > 0).map(r => (
           <Button
@@ -1143,7 +1153,7 @@ export default function MembersPage() {
       <Dialog open={inviteOpen} onOpenChange={(open) => { if (!open) { setInviteOpen(false); inviteLoc.reset(); } }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{existingMemberForInvite ? "Add Role" : "Invite Member"}</DialogTitle>
+            <DialogTitle>{existingMemberForInvite ? "Add Role" : "Invite staff"}</DialogTitle>
             <DialogDescription>
               {existingMemberForInvite
                 ? `Add an additional role for ${existingMemberForInvite.name}. They currently have: ${existingMemberForInvite.existingRoles.map(r => roleLabels[r] || r).join(", ")}.`

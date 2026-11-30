@@ -1,4 +1,5 @@
 import { useTenant } from "@/lib/tenant-context";
+import { sessionTitle } from "@/lib/labels";
 import { useQuery } from "@tanstack/react-query";
 import { useRoute, Link } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -254,7 +255,7 @@ export default function SessionDetailPage() {
         <div>
           <div className="flex items-center gap-3 flex-wrap">
             <h1 className="text-2xl font-bold" data-testid="text-session-detail-title">
-              {session.type === "CLASSROOM" ? "Classroom" : session.type === "BTW_OBSERVATION" ? "BTW Observation" : session.type === "BTW_PRACTICE" ? "BTW Practice" : session.type === "ROAD_TEST" ? "Road Test" : "Drive"} Session #{session.id}
+              {sessionTitle(session)}
             </h1>
             <Badge
               variant={getSessionBadgeVariant(session.status)}
@@ -268,14 +269,14 @@ export default function SessionDetailPage() {
             {formatDate(session.startAt)}
           </p>
         </div>
-        {session.status !== "CANCELLED" && (
+        {session.status !== "CANCELLED" && new Date(session.endAt ?? session.startAt).getTime() > Date.now() && (
           <Button
             variant="outline"
             onClick={() => setReschedOpen(true)}
             data-testid="button-cancel-reschedule"
           >
             <CalendarClock className="h-4 w-4 mr-2" />
-            Cancel & Reschedule
+            Cancel or move
           </Button>
         )}
       </div>
@@ -465,7 +466,7 @@ export default function SessionDetailPage() {
         <CardHeader className="pb-2">
           <CardTitle className="text-base flex items-center gap-2">
             <BookOpen className="h-4 w-4" />
-            Fulfillable Packages ({fulfillablePackages.length})
+            Programs this counts toward ({fulfillablePackages.length})
           </CardTitle>
         </CardHeader>
         <CardContent>

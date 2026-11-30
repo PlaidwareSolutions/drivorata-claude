@@ -122,6 +122,7 @@ interface TenantWithStats {
   logoUrl: string | null;
   locationCount: number;
   memberCount: number;
+  instructorCount?: number;
   enrollmentCount: number;
   previewMode?: boolean;
   websiteEnabled?: boolean;
@@ -711,7 +712,7 @@ export default function PlatformTenantDetail() {
         <p className="text-muted-foreground">School not found.</p>
         <Button variant="outline" onClick={() => setLocation("/platform/tenants")} data-testid="button-back-to-tenants">
           <ArrowLeft className="h-4 w-4 mr-2" />
-          Back to Tenants
+          Back to Schools
         </Button>
       </div>
     );
@@ -1139,7 +1140,7 @@ export default function PlatformTenantDetail() {
             <div className="space-y-3">
               <UsageMeter label="Locations" used={tenant.locationCount} max={tenant.maxLocations} />
               <UsageMeter label="Students" used={tenant.enrollmentCount} max={tenant.maxStudents} />
-              <UsageMeter label="Instructors" used={tenant.memberCount} max={tenant.maxInstructors} />
+              <UsageMeter label="Instructors" used={tenant.instructorCount ?? tenant.memberCount} max={tenant.maxInstructors} />
             </div>
           </div>
 

@@ -426,7 +426,7 @@ export default function CompleteProfilePage() {
                             <SelectContent>
                               <SelectItem value="CLASSROOM">Classroom</SelectItem>
                               <SelectItem value="DRIVE">Behind-the-Wheel</SelectItem>
-                              <SelectItem value="BOTH">Classroom & BTW</SelectItem>
+                              <SelectItem value="BOTH">Classes and driving lessons</SelectItem>
                             </SelectContent>
                           </Select>
                           <FormMessage />

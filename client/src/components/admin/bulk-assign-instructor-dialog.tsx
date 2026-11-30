@@ -372,7 +372,7 @@ export function BulkAssignInstructorDialog({
                   <ul className="text-xs text-muted-foreground max-h-32 overflow-auto pl-5 list-disc">
                     {lastResult.skipped.map((sk) => (
                       <li key={sk.sessionId} data-testid={`bulk-skipped-${sk.sessionId}`}>
-                        Session #{sk.sessionId}: {sk.reason}
+                        {sk.reason}
                       </li>
                     ))}
                   </ul>

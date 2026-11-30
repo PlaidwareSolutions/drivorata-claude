@@ -1,4 +1,5 @@
 import MyDayPage from "@/pages/admin/my-day";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useTenant } from "@/lib/tenant-context";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -19,7 +20,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { useState } from "react";
-import { Settings, Send, Network } from "lucide-react";
+import { Settings, Send, Network, Plus } from "lucide-react";
 import { SchedulingRelationshipsDiagram } from "@/components/admin/scheduling-relationships-diagram";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -536,7 +537,8 @@ type QuickActionRole = "tenant_admin" | "office_manager" | "instructor" | "platf
 
 type QuickActionItemWithRoles = QuickActionItem & { roles: QuickActionRole[] };
 
-function QuickActionsPanel({ tenantId }: { tenantId: number }) {
+// T2: variant "menu" is the "+ New" button at the top of Today; "panel" is the grid in More tools.
+function QuickActionsPanel({ tenantId, variant = "panel" }: { tenantId: number; variant?: "panel" | "menu" }) {
   const [, setLocation] = useLocation();
   const { currentTenant } = useTenant();
   const [manualEnrollOpen, setManualEnrollOpen] = useState(false);
@@ -614,7 +616,7 @@ function QuickActionsPanel({ tenantId }: { tenantId: number }) {
     },
     {
       key: "invite",
-      label: "Invite Member",
+      label: "Invite staff",
       description: "Add staff or student",
       icon: Users,
       onClick: () => goCreate("/admin/members", "invite"),
@@ -668,6 +670,40 @@ function QuickActionsPanel({ tenantId }: { tenantId: number }) {
     a.roles.some((r) => userRoles.includes(r)),
   );
 
+  const dialogs = (
+    <>
+      <ManualEnrollmentWizard tenantId={tenantId} open={manualEnrollOpen} onOpenChange={setManualEnrollOpen} />
+      <PrivateLessonWizard tenantId={tenantId} open={privateLessonOpen} onOpenChange={setPrivateLessonOpen} />
+      <BroadcastMessageWizard tenantId={tenantId} open={broadcastOpen} onOpenChange={setBroadcastOpen} />
+      <AddPackageWizard tenantId={tenantId} open={addPackageOpen} onOpenChange={setAddPackageOpen} />
+    </>
+  );
+
+  if (variant === "menu") {
+    const menu: { key: string; label: string; onClick: () => void }[] = [
+      { key: "enroll", label: "New enrollment", onClick: () => setManualEnrollOpen(true) },
+      { key: "lesson", label: "Book a lesson", onClick: () => setLocation("/admin/driving") },
+      { key: "private-lesson", label: "Private lesson or road test", onClick: () => setPrivateLessonOpen(true) },
+      { key: "payment", label: "Take a payment", onClick: () => setLocation("/admin/money/balances") },
+      { key: "broadcast", label: "Message families", onClick: () => setBroadcastOpen(true) },
+    ];
+    return (
+      <>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button data-testid="button-new-menu"><Plus className="h-4 w-4 mr-1" /> New</Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {menu.map((m) => (
+              <DropdownMenuItem key={m.key} onClick={m.onClick} data-testid={`menu-new-${m.key}`}>{m.label}</DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        {dialogs}
+      </>
+    );
+  }
+
   return (
     <>
       <Card className="mb-6" data-testid="card-quick-actions">
@@ -715,10 +751,7 @@ function QuickActionsPanel({ tenantId }: { tenantId: number }) {
           )}
         </CardContent>
       </Card>
-      <ManualEnrollmentWizard tenantId={tenantId} open={manualEnrollOpen} onOpenChange={setManualEnrollOpen} />
-      <PrivateLessonWizard tenantId={tenantId} open={privateLessonOpen} onOpenChange={setPrivateLessonOpen} />
-      <BroadcastMessageWizard tenantId={tenantId} open={broadcastOpen} onOpenChange={setBroadcastOpen} />
-      <AddPackageWizard tenantId={tenantId} open={addPackageOpen} onOpenChange={setAddPackageOpen} />
+      {dialogs}
     </>
   );
 }
@@ -883,14 +916,15 @@ export default function AdminDashboard() {
             <h1 className="text-2xl font-bold" data-testid="text-dashboard-title">Today</h1>
             <div className="mt-2"><LocationFilterIndicator appliesHere /></div>
           </div>
-          <SchedulingDiagramDialog />
+          <QuickActionsPanel tenantId={tenantId} variant="menu" />
         </div>
         <TodayView tenantId={tenantId}>
           <details className="group rounded-md border p-4" data-testid="details-more-tools">
-            <summary className="cursor-pointer text-sm font-medium">More tools: new enrollment, private lesson, message families, setup health</summary>
+            <summary className="cursor-pointer text-sm font-medium">More tools: all quick actions, setup health, scheduling diagram</summary>
             <div className="mt-4">
               <QuickActionsPanel tenantId={tenantId} />
               <SetupHealthCard tenantId={tenantId} />
+              <div className="mt-4"><SchedulingDiagramDialog /></div>
             </div>
           </details>
         </TodayView>

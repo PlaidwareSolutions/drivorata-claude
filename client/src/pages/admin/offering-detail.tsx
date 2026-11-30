@@ -249,7 +249,7 @@ export default function OfferingDetailPage() {
       <div className="p-6">
         <Link href={fallbackPkgHref}>
           <Button variant="ghost" size="sm" className="mb-4" data-testid="button-back-offerings">
-            <ArrowLeft className="h-4 w-4 mr-1" /> Back to Cohorts
+            <ArrowLeft className="h-4 w-4 mr-1" /> Back to class groups
           </Button>
         </Link>
         <Card>
@@ -299,7 +299,7 @@ export default function OfferingDetailPage() {
         />
         <Link href={backHref}>
           <Button variant="ghost" size="sm" className="mb-2" data-testid="button-back-offerings">
-            <ArrowLeft className="h-4 w-4 mr-1" /> Back to Cohorts
+            <ArrowLeft className="h-4 w-4 mr-1" /> Back to class groups
           </Button>
         </Link>
         <div className="flex items-start justify-between gap-4 flex-wrap">
@@ -336,7 +336,7 @@ export default function OfferingDetailPage() {
                 onClick={() => setChangePkgOpen(true)}
                 data-testid="button-change-package"
               >
-                <ArrowRightLeft className="h-4 w-4 mr-1" /> Change package
+                <ArrowRightLeft className="h-4 w-4 mr-1" /> Change program
               </Button>
             )}
             {canEdit && (
@@ -413,7 +413,7 @@ export default function OfferingDetailPage() {
       </div>
 
       <Tabs value={tabValue} onValueChange={setTabValue} className="w-full">
-        <TabsList>
+        <TabsList className="max-w-full overflow-x-auto justify-start">
           <TabsTrigger value="overview" data-testid="tab-overview"><ClipboardList className="h-4 w-4 mr-1" />Overview</TabsTrigger>
           <TabsTrigger value="sessions" data-testid="tab-sessions"><Calendar className="h-4 w-4 mr-1" />Classes ({activeSessions.length})</TabsTrigger>
           <TabsTrigger value="roster" data-testid="tab-roster"><Users className="h-4 w-4 mr-1" />Roster ({activeRoster.length})</TabsTrigger>

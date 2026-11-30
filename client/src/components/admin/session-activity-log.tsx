@@ -16,7 +16,7 @@ const ACTION_LABELS: Record<string, string> = {
   email_failed: "Email Failed",
   email_skipped: "Email Skipped (no provider)",
   booking_moved: "Booking Moved",
-  btw_scheduled: "BTW Scheduled",
+  btw_scheduled: "Lesson booked",
 };
 
 const STATUS_VARIANT: Record<string, "default" | "secondary" | "destructive" | "outline"> = {

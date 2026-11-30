@@ -251,7 +251,7 @@ export function ChangeOfferingPackageDialog({
       <DialogContent data-testid="dialog-change-offering-package">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <ArrowRightLeft className="h-5 w-5" /> Change package
+            <ArrowRightLeft className="h-5 w-5" /> Change program
           </DialogTitle>
           <DialogDescription>
             Re-parent <span className="font-medium">{offering?.name}</span> to a different package.

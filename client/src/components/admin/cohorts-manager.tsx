@@ -677,7 +677,7 @@ export default function ScheduleOfferingsPage({
             }}>
               <DialogTrigger asChild>
                 <Button data-testid="button-add-offering">
-                  <Plus className="h-4 w-4 mr-1" /> Add Cohort
+                  <Plus className="h-4 w-4 mr-1" /> Add class group
                 </Button>
               </DialogTrigger>
               <DialogContent className="max-w-xl max-h-[85vh] overflow-y-auto">

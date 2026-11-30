@@ -198,6 +198,7 @@ export default function SchedulePage() {
     return v && /^\d+$/.test(v) ? Number(v) : null;
   }, [search]);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [classTab, setClassTab] = useState("sessions");
   const [editSessionId, setEditSessionId] = useState<number | null>(null);
   const [viewBookingsSessionId, setViewBookingsSessionId] = useState<number | null>(null);
   // C1: this tab is for classroom sessions; driving lessons live on Lessons.
@@ -979,7 +980,7 @@ export default function SchedulePage() {
           </Button>
         </div>
       )}
-      <Tabs defaultValue="sessions">
+      <Tabs value={classTab} onValueChange={setClassTab}>
         <div className="flex items-center justify-between gap-4 flex-wrap mb-6">
           <div className="flex items-center gap-3 flex-wrap">
             <h1 className="text-2xl font-bold">Classes</h1>
@@ -992,6 +993,8 @@ export default function SchedulePage() {
               {/* SCH-6: class groups sit next to their classes. */}
               <TabsTrigger value="groups" data-testid="tab-class-groups">Class groups</TabsTrigger>
             </TabsList>
+            {/* C3: the Class groups tab has its own "Create class group". */}
+            {classTab !== "groups" && (<>
             <Button
               variant="outline"
               onClick={() => setBulkAssignOpen(true)}
@@ -1002,12 +1005,12 @@ export default function SchedulePage() {
             <Dialog open={createDialogOpen} onOpenChange={(open) => { setCreateDialogOpen(open); if (!open) createForm.reset(defaultFormValues); }}>
               <DialogTrigger asChild>
                 <Button data-testid="button-create-session">
-                  <Plus className="h-4 w-4 mr-1" /> Create class
+                  <Plus className="h-4 w-4 mr-1" /> Add class
                 </Button>
               </DialogTrigger>
               <DialogContent className="max-h-[90vh] overflow-y-auto">
                 <DialogHeader>
-                  <DialogTitle>Create Class</DialogTitle>
+                  <DialogTitle>Add class</DialogTitle>
                 </DialogHeader>
                 <Form {...createForm}>
                   <form
@@ -1323,12 +1326,13 @@ export default function SchedulePage() {
                       )}
                     />
                     <Button type="submit" disabled={createMutation.isPending} data-testid="button-submit-session">
-                      {createMutation.isPending ? "Creating..." : "Create Class"}
+                      {createMutation.isPending ? "Adding..." : "Add class"}
                     </Button>
                   </form>
                 </Form>
               </DialogContent>
             </Dialog>
+            </>)}
           </div>
         </div>
 

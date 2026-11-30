@@ -169,6 +169,13 @@
       "when": 1796007084517,
       "tag": "0023_drop_hours_completed",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796010343295,
+      "tag": "0024_permit_submissions",
+      "breakpoints": true
     }
   ]
 }

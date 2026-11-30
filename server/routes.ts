@@ -104,6 +104,8 @@ import { listStudents } from "./students-list";
 import { moneySummary } from "./money";
 import { notifyParents, parentEmailsFor } from "./lib/parent-notify";
 import { DEFAULT_STEPS, journeyFor, syncJourney, syncJourneySoon, STEP_KEYS } from "./lib/journey";
+import { latestPermitSubmissions, officePermit, savePermitIssuedAt } from "./permits";
+import { registerPermitRoutes } from "./permit-routes";
 import { groupStudents, parseStudentKey, resolveStudentKey } from "./lib/student-key";
 import { guardiansForStudent } from "./lib/guardians";
 import { sendAdminEnrollmentNotification, sendCheckoutOwnerNotification } from "./admin-enrollment-notifications";
@@ -233,6 +235,7 @@ export async function registerRoutes(
   registerSlotRoutes(app, isAuthenticated, requireApiKey);
   registerShopRoutes(app, isAuthenticated, requireApiKey);
   registerStorefrontChargeRoutes(app, requireApiKey);
+  registerPermitRoutes(app, isAuthenticated, requireApiKey);
 
   async function requireAffiliate(req: any, res: Response, next: NextFunction) {
     const userId = req.user?.claims?.sub;
@@ -3328,15 +3331,8 @@ export async function registerRoutes(
       const account = key.userId ? await storage.getUser(key.userId) : undefined;
       const rows = filterToScope(scope, await storage.getStudentEnrollments(tenantId, { userId: key.userId, email: key.email ?? account?.email ?? null, studentId: key.studentId }));
       if (rows.length === 0) return res.status(404).json({ message: "Student not found" });
-      const userId = key.userId ?? rows.find((e) => e.userId)?.userId ?? null;
-      const member = userId ? (await storage.getTenantMemberRoles(tenantId, userId)).find((m) => m.role === "student") : undefined;
-      if (member) {
-        await storage.updateTenantMember(member.id, tenantId, { permitIssuedAt } as any);
-      } else {
-        for (const e of rows) await storage.updateEnrollment(e.id, tenantId, { permitIssuedAt } as any);
-      }
-      for (const e of rows) syncJourneySoon(tenantId, e.id);
-      res.json({ permitIssuedAt, storedOn: member ? "membership" : "enrollments" });
+      const storedOn = await savePermitIssuedAt(tenantId, rows, permitIssuedAt, key.userId);
+      res.json({ permitIssuedAt, storedOn });
     } catch (err) {
       console.error("Failed to save permit date:", err);
       res.status(500).json({ message: "Failed to save permit date" });
@@ -3716,6 +3712,12 @@ export async function registerRoutes(
         roadTest,
         journeys,
         permitIssuedAt: membership?.permitIssuedAt ?? studentEnrollments.find((e) => e.permitIssuedAt)?.permitIssuedAt ?? null,
+        // PERMIT-1: the newest permit photo the family sent, if any.
+        permitSubmission: await (async () => {
+          const all = Array.from((await latestPermitSubmissions(tenantId, studentEnrollments.map((e) => e.id))).values())
+            .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt) || b.id - a.id);
+          return all[0] ? officePermit(all[0]) : null;
+        })(),
         attendance,
         balance: moneyHidden ? null : { chargedCents, paidCents, owedCents: Math.max(0, chargedCents - paidCents), feesOwedCents },
         charges,

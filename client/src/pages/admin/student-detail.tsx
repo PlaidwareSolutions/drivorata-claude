@@ -79,6 +79,7 @@ interface StudentDetailData {
   guardians?: Array<{ id: number; name: string; email: string | null; phone: string | null; relationship: string; hasAccount: boolean }>;
   licence?: { permitNumber: string | null; permitExpiry: string | null; permitIssuedAt?: string | null; licenseNumber: string | null; licenseExpiry: string | null } | null;
   permitIssuedAt?: string | null;
+  permitSubmission?: { id: number; enrollmentId: number; sentByEmail: string; issuedAt: string; status: string; reviewNote: string | null; reviewedAt: string | null; createdAt: string } | null;
   roadTest?: Record<number, RoadTestEligibility | null>;
   journeys?: Record<number, JourneyView>;
   attendance?: { upcoming: number; attended: number; noShow: number; cancelled: number };
@@ -488,6 +489,14 @@ export default function StudentDetailPage() {
             <p className="text-sm text-muted-foreground italic" data-testid="text-student-licence-none">
               Not on file. The student adds these to their profile after creating a login.
             </p>
+          )}
+          {data.permitSubmission?.status === "PENDING" && (
+            <PermitPhotoReview
+              tenantId={tenantId!}
+              sub={data.permitSubmission}
+              canReview={canEditContact}
+              detailKey={["/api/tenants", tenantId, "students", userId, "detail"]}
+            />
           )}
           <PermitIssuedRow
             tenantId={tenantId!}
@@ -953,6 +962,51 @@ function PrintFormsSection({ tenantId, studentKey, enrollments }: {
         </div>
       )}
     </section>
+  );
+}
+
+/** PERMIT-1: a permit photo the family sent; the date counts once the office confirms it. */
+function PermitPhotoReview({ tenantId, sub, canReview, detailKey }: {
+  tenantId: number; sub: NonNullable<StudentDetailData["permitSubmission"]>; canReview: boolean; detailKey: unknown[];
+}) {
+  const { toast } = useToast();
+  const [date, setDate] = useState(sub.issuedAt);
+  const [note, setNote] = useState("");
+  const [rejecting, setRejecting] = useState(false);
+  const photo = `/api/tenants/${tenantId}/permit-submissions/${sub.id}/photo`;
+  const review = useMutation({
+    mutationFn: async (decision: "confirm" | "reject") =>
+      apiRequest("POST", `/api/tenants/${tenantId}/permit-submissions/${sub.id}/review`, decision === "confirm" ? { decision, issuedAt: date } : { decision, note }),
+    onSuccess: (_r, decision) => {
+      queryClient.invalidateQueries({ queryKey: detailKey });
+      queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "today"] });
+      toast({ title: decision === "confirm" ? "Permit confirmed" : "Sent back to the family" });
+    },
+    onError: (e: any) => toast({ title: "Not saved", description: apiErrorMessage(e), variant: "destructive" }),
+  });
+  return (
+    <div className="mt-3 rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 space-y-3" data-testid="card-permit-review">
+      <p className="text-sm font-medium">Permit photo to check</p>
+      <p className="text-xs text-muted-foreground">Sent by {sub.sentByEmail} on {formatDob(sub.createdAt.slice(0, 10))}. The issue date counts for the road test only after you confirm it.</p>
+      <a href={photo} target="_blank" rel="noreferrer" className="block">
+        <img src={photo} alt="Learner permit photo" className="max-h-64 rounded border bg-white object-contain" data-testid="img-permit-photo" />
+      </a>
+      {canReview && (
+        <div className="flex items-center gap-2 flex-wrap text-sm">
+          <span className="text-muted-foreground">Issued</span>
+          <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="h-8 w-[160px]" data-testid="input-permit-review-date" />
+          <Button size="sm" onClick={() => review.mutate("confirm")} disabled={review.isPending || !date} data-testid="button-permit-confirm">Confirm permit</Button>
+          {rejecting ? (
+            <>
+              <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why (the family sees this)" maxLength={300} className="h-8 w-[240px]" data-testid="input-permit-reject-note" />
+              <Button size="sm" variant="outline" onClick={() => review.mutate("reject")} disabled={review.isPending} data-testid="button-permit-reject-send">Send back</Button>
+            </>
+          ) : (
+            <Button size="sm" variant="ghost" onClick={() => setRejecting(true)} data-testid="button-permit-reject">Can't use it</Button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 

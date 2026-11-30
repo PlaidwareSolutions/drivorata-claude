@@ -1002,12 +1002,15 @@ GET /api/public/tenant/:slug/student/family
                       "steps": [ { "key": "ENROLL_PAY", "label": "Enroll and pay", "status": "done", "detail": null, "action": null },
                                  { "key": "DRIVING", "label": "Driving and observation hours", "status": "now", "detail": "2h of 7h attended", "action": "Book your next driving lesson" } ],
                       "roadTest": null | { "eligible": false, "eligibleFrom": "2027-01-04" | null,
-                                           "completed": [ { "code", "label", "detail" } ], "outstanding": [ … ], "amountOwedCents": 5000 } } ] } ] }
+                                           "completed": [ { "code", "label", "detail" } ], "outstanding": [ … ], "amountOwedCents": 5000 },
+                      "permit": null | { "status": "PENDING" | "CONFIRMED" | "REJECTED", "issuedAt": "2026-05-01", "sentAt": "…Z", "note": null } } ] } ] }
 ```
 
 `steps` is the whole journey in order (`done`, one `now`, then `next`), for a
 step tracker. `roadTest` is set only for programs with a road test; offer to
 book it only when `eligible` is true.
+`permit` is the newest permit photo sent for that child (§5.7); while it is
+`PENDING` the PERMIT step says the office is checking it.
 
 `isYou` marks the signed-in student's own record (students first). Show one
 family balance and the `needsYou` list at the top; "pay" items come first.
@@ -1132,3 +1135,23 @@ POST /api/public/tenant/:slug/student/balance/checkout
 Only for enrollments already running (confirmed, active, in progress,
 awaiting approval, completed); an unpaid enrollment pays through its own
 checkout.
+
+### 5.7 Send the learner permit (PERMIT-1)
+
+A family sends a photo of the learner permit and its issue date. The date
+counts toward road test eligibility only after the office confirms the photo
+(it can correct the date); until then the PERMIT step stays open.
+
+```
+POST /api/public/tenant/:slug/student/permit?enrollmentId=812&issuedAt=2026-05-01
+     Content-Type: image/jpeg | image/png | image/webp     (the body is the photo, at most 6 MB)
+→ 201 { "permit": { "status": "PENDING", "issuedAt": "2026-05-01", "sentAt": "…Z", "note": null } }
+→ 400 { "code": "INVALID_DATE" | "PHOTO_REQUIRED" }   413 PHOTO_TOO_LARGE   415 PHOTO_TYPE
+→ 404 (not this family's enrollment)   429 RATE_LIMITED   503 UPLOADS_NOT_CONFIGURED
+```
+
+The type is read from the file's bytes, not the header. Shrink phone photos
+before sending (about 1600 px is plenty). A new photo replaces one still
+waiting. If the office can't use it, `permit.status` is `REJECTED` with the
+office's `note`; ask for a new photo. Photos are private: only office staff
+can open them.

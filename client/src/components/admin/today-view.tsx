@@ -22,6 +22,7 @@ interface TodayQueue {
   cash: Array<{ paymentId: number; name: string; amountCents: number; since: string }>;
   unconfirmedCards: number;
   noShowFees: Array<StudentRef & { chargeId: number; amountCents: number; since: string }>;
+  permitsToCheck?: Array<StudentRef & { submissionId: number; issuedAt: string; since: string }>;
   roadTestReady: StudentRef[];
   needsLesson: Array<StudentRef & { hoursLeft: number }>;
   sessions: Array<{ id: number; type: string; startAt: string; endAt: string; locationId: number | null; instructorName: string | null; students: string[]; bookedCount: number; capacity: number }>;
@@ -80,7 +81,7 @@ export function TodayView({ tenantId, children }: { tenantId: number; children?:
 
   const missing = data.setup.filter((s) => !s.done);
   const queueEmpty = !data.approvals.length && !data.cash.length && !data.unconfirmedCards && !data.noShowFees.length
-    && !data.roadTestReady.length && !data.needsLesson.length;
+    && !data.permitsToCheck?.length && !data.roadTestReady.length && !data.needsLesson.length;
 
   return (
     <div className="space-y-4" data-testid="today-view">
@@ -138,6 +139,14 @@ export function TodayView({ tenantId, children }: { tenantId: number; children?:
               <Row key={f.chargeId} who={f} sub={`${money(f.amountCents)} · ${ago(f.since)}`} testId={`no-show-${f.chargeId}`}>
                 <Button size="sm" asChild data-testid={`button-charge-${f.chargeId}`}><Link href={profileHref(f.studentKey)}>Charge fee</Link></Button>
                 <WaiveButton tenantId={tenantId} chargeId={f.chargeId} onDone={refresh} />
+              </Row>
+            ))}
+          </Section>
+
+          <Section title="Permits to check" hint="Photos families sent from their account" count={data.permitsToCheck?.length ?? 0} testId="permits">
+            {(data.permitsToCheck ?? []).map((p) => (
+              <Row key={p.submissionId} who={p} sub={`Issued ${p.issuedAt} · sent ${ago(p.since)}`} testId={`permit-${p.submissionId}`}>
+                <Button size="sm" asChild data-testid={`button-check-permit-${p.submissionId}`}><Link href={profileHref(p.studentKey)}>Check permit</Link></Button>
               </Row>
             ))}
           </Section>

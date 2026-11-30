@@ -8,7 +8,7 @@ import { storage } from "./storage";
 import { eligibilityFor } from "./lib/road-test";
 import {
   bookings, enrollments, instructorAvailability, locations, packages, scheduleOfferings,
-  scheduleSessions, studentCharges, tenantPaymentSettings, users, vehicles, type Enrollment,
+  permitSubmissions, scheduleSessions, studentCharges, tenantPaymentSettings, users, vehicles, type Enrollment,
 } from "@shared/schema";
 
 /** How many active enrollments are checked for road test and lesson needs. */
@@ -34,6 +34,8 @@ export interface TodayQueue {
   cash: Array<{ paymentId: number; name: string; amountCents: number; since: string }>;
   unconfirmedCards: number;
   noShowFees: Array<TodayStudentRef & { chargeId: number; amountCents: number; since: string }>;
+  /** PERMIT-1: permit photos families sent, waiting for the office. */
+  permitsToCheck: Array<TodayStudentRef & { submissionId: number; issuedAt: string; since: string }>;
   roadTestReady: TodayStudentRef[];
   needsLesson: Array<TodayStudentRef & { hoursLeft: number }>;
   sessions: Array<{
@@ -94,6 +96,15 @@ export async function buildToday(tenantId: number, allowed: Set<number> | null, 
     .filter((c) => byId.has(c.enrollmentId))
     .slice(0, LIST_LIMIT)
     .map((c) => ({ ...ref(byId.get(c.enrollmentId)!), chargeId: c.id, amountCents: c.amountCents, since: iso(c.createdAt) }));
+
+  // Permit photos sent from the storefront account.
+  const permits = await db.select().from(permitSubmissions)
+    .where(and(eq(permitSubmissions.tenantId, tenantId), eq(permitSubmissions.status, "PENDING")))
+    .orderBy(asc(permitSubmissions.createdAt));
+  const permitsToCheck = permits
+    .filter((p) => byId.has(p.enrollmentId))
+    .slice(0, LIST_LIMIT)
+    .map((p) => ({ ...ref(byId.get(p.enrollmentId)!), submissionId: p.id, issuedAt: p.issuedAt, since: iso(p.createdAt) }));
 
   // Active students: ready for a road test, or with hours left and nothing booked.
   const active = all
@@ -164,7 +175,7 @@ export async function buildToday(tenantId: number, allowed: Set<number> | null, 
   }));
 
   return {
-    approvals, cash, unconfirmedCards, noShowFees,
+    approvals, cash, unconfirmedCards, noShowFees, permitsToCheck,
     roadTestReady: roadTestReady.slice(0, LIST_LIMIT),
     needsLesson: needsLesson.slice(0, LIST_LIMIT),
     sessions,

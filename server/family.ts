@@ -11,6 +11,7 @@ import { storage } from "./storage";
 import { journeyFor } from "./lib/journey";
 import { eligibilityFor, type Eligibility } from "./lib/road-test";
 import { normalizeStudentEmail } from "./lib/students";
+import { latestPermitSubmissions, publicPermit } from "./permits";
 import { bookings, guardians, payments, scheduleSessions, studentCharges, studentGuardians, type Enrollment } from "@shared/schema";
 
 const CLOSED = new Set(["cancelled", "refunded"]);
@@ -48,6 +49,8 @@ export interface FamilyChild {
     steps: Array<{ key: string; label: string; status: "done" | "now" | "next"; detail: string | null; action: string | null }>;
     /** DFW-6: road test eligibility, for programs that include a road test. */
     roadTest: Eligibility | null;
+    /** PERMIT-1: the newest permit photo sent for this child, if any. */
+    permit: ReturnType<typeof publicPermit>;
   }>;
   owedCents: number;
   /** Program prices not yet paid (owedCents less fees). */
@@ -104,6 +107,7 @@ export async function familyFor(tenantId: number, email: string, now = new Date(
     groups.set(key, [...(groups.get(key) ?? []), e]);
   }
 
+  const permitRows = await latestPermitSubmissions(tenantId, ids);
   const children: FamilyChild[] = [];
   const needsYou: Family["needsYou"] = [];
   let isGuardian = false;
@@ -121,8 +125,18 @@ export async function familyFor(tenantId: number, email: string, now = new Date(
     const owedCents = Math.max(0, charged - paidCents) + feeCents;
 
     const rows: FamilyChild["enrollments"] = [];
+    // A permit is the child's, whichever program it was sent from.
+    const sent = es.map((e) => permitRows.get(e.id)).filter((x) => !!x)
+      .sort((a, b) => +new Date(b!.createdAt) - +new Date(a!.createdAt) || b!.id - a!.id)[0] ?? null;
     for (const e of es) {
       const j = await journeyFor(tenantId, e.id);
+      const permitStep = j?.steps.find((st) => st.key === "PERMIT" && st.status !== "done");
+      if (permitStep) {
+        // PERMIT-1: a photo the office hasn't checked yet, or one it sent back.
+        const now = permitStep.status === "now";
+        if (sent?.status === "PENDING") { permitStep.detail = "Photo sent; the office is checking it"; permitStep.action = null; }
+        else if (sent?.status === "REJECTED") { permitStep.detail = "The office couldn't use the photo"; if (now) permitStep.action = "Send a new photo of your learner permit"; }
+      }
       const nowStep = j?.steps.find((st) => st.status === "now") ?? null;
       const mine = seats.filter((r) => r.b.enrollmentId === e.id);
       const next = mine.filter((r) => new Date(r.s.startAt) >= now && r.b.status === "BOOKED")
@@ -139,6 +153,7 @@ export async function familyFor(tenantId: number, email: string, now = new Date(
         roadTest: (await storage.getOutstandingComponents(e.id, tenantId)).components.some((c) => c.type === "ROAD_TEST")
           ? await eligibilityFor(tenantId, e.id)
           : null,
+        permit: publicPermit(sent),
       });
       if (nowStep?.action && !j?.complete) needsYou.push({ childKey: key, enrollmentId: e.id, text: `${es[0].firstName}: ${nowStep.action}`, kind: "step" });
     }

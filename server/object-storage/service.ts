@@ -39,6 +39,8 @@ export class StorageNotConfiguredError extends Error {
 
 const OBJECT_PATH_PREFIX = "/objects/";
 const UPLOAD_KEY_PREFIX = "uploads/";
+const PRIVATE_KEY_PREFIX = "private/";
+export const PRIVATE_KEY_RE = /^private\/[a-z-]+\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Content types safe to serve inline from our own origin (see routes.ts). */
@@ -190,6 +192,42 @@ export class ObjectStorageService {
     if (out.ETag) res.set("ETag", out.ETag);
     if (out.LastModified) res.set("Last-Modified", out.LastModified.toUTCString());
 
+    const body = out.Body as Readable;
+    body.on("error", (err) => {
+      console.error("[object-storage] stream error:", err);
+      if (!res.headersSent) res.status(500).json({ error: "Error streaming file" });
+      else res.destroy(err);
+    });
+    body.pipe(res);
+  }
+
+  /**
+   * PERMIT-1: private objects (ID photos). Keys live under `private/`, which
+   * keyForObjectPath never resolves, so GET /objects/uploads can't reach them.
+   */
+  async putPrivate(folder: string, body: Buffer, contentType: string): Promise<string> {
+    const { client, bucket } = requireR2();
+    if (!/^[a-z-]+$/.test(folder)) throw new Error("Bad folder");
+    const key = `${PRIVATE_KEY_PREFIX}${folder}/${randomUUID()}`;
+    await client.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType }));
+    return key;
+  }
+
+  /** Stream a private object to a signed-in staff member; never cached. */
+  async streamPrivate(key: string, res: Response): Promise<void> {
+    const { client, bucket } = requireR2();
+    if (!PRIVATE_KEY_RE.test(key)) throw new ObjectNotFoundError();
+    let out;
+    try {
+      out = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    } catch (err) {
+      if (isNotFound(err)) throw new ObjectNotFoundError();
+      throw err;
+    }
+    const storedType = (out.ContentType || "").toLowerCase().split(";")[0].trim();
+    const safeType = SERVABLE_CONTENT_TYPES.has(storedType) ? storedType : "application/octet-stream";
+    res.set({ "Content-Type": safeType, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
+    if (typeof out.ContentLength === "number") res.set("Content-Length", String(out.ContentLength));
     const body = out.Body as Readable;
     body.on("error", (err) => {
       console.error("[object-storage] stream error:", err);

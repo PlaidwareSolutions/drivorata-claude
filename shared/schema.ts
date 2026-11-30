@@ -2210,6 +2210,31 @@ export const studentCharges = pgTable(
 );
 export type StudentCharge = typeof studentCharges.$inferSelect;
 
+// PERMIT-1: a learner permit photo and issue date sent from the storefront
+// account. The date counts (permitIssuedAt) only once the office confirms it.
+export const permitSubmissions = pgTable(
+  "permit_submissions",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: integer("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+    enrollmentId: integer("enrollment_id").notNull().references(() => enrollments.id, { onDelete: "cascade" }),
+    // Who sent it (the student's or a parent's email).
+    sentByEmail: varchar("sent_by_email").notNull(),
+    issuedAt: varchar("issued_at", { length: 10 }).notNull(),
+    // Private bucket key (never served from /objects/uploads).
+    fileKey: varchar("file_key", { length: 200 }).notNull(),
+    contentType: varchar("content_type", { length: 40 }).notNull(),
+    // PENDING | CONFIRMED | REJECTED | REPLACED
+    status: varchar("status", { length: 12 }).notNull().default("PENDING"),
+    reviewNote: varchar("review_note", { length: 300 }),
+    reviewedBy: varchar("reviewed_by"),
+    reviewedAt: timestamp("reviewed_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [index("permit_submissions_enrollment").on(table.tenantId, table.enrollmentId, table.status)],
+);
+export type PermitSubmission = typeof permitSubmissions.$inferSelect;
+
 // DOC-1: the school's own PDF forms, filled from student data.
 export interface FormFieldMapping {
   /** AcroForm field name; when absent the value is drawn at page/x/y. */

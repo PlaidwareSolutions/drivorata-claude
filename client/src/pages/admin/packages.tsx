@@ -307,7 +307,7 @@ export function PackageFormFields({
               <Input {...field} type="number" step="0.01" data-testid="input-package-price" />
             </FormControl>
             <FormDescription>
-              Enter in dollars (e.g. 599.00). Stored as cents internally.
+              Enter in dollars, for example 599.00.
               {(locations?.length ?? 0) > 1 && (
                 <> To charge a different price at each location, scroll down to <strong>Location Availability</strong>, choose <strong>Specific Locations</strong>, then enter a price next to each checked location.</>
               )}
@@ -321,7 +321,7 @@ export function PackageFormFields({
         name="imageUrl"
         render={({ field }) => (
           <FormItem>
-            <FormLabel>Image URL</FormLabel>
+            <FormLabel>Listing image</FormLabel>
             <div className="flex items-center gap-2">
               <FormControl>
                 <Input
@@ -398,7 +398,7 @@ export function PackageFormFields({
               </RadioGroup>
             </FormControl>
             <FormDescription>
-              Primary packages appear at the top of the storefront list; Auxiliary packages are sorted to the bottom.
+              Primary programs show first on your website; Auxiliary ones are listed last.
             </FormDescription>
             <FormMessage />
           </FormItem>
@@ -734,14 +734,14 @@ export function PackageFormFields({
 
       </Section>
 
-      <Section title="Hours" description="Required instructional hours and hours granted upon enrollment." testId="section-package-hours-credits">
+      <Section title="Hours" description="The hours the student must complete. They are given to the student when they pay." testId="section-package-hours-credits">
       <div className="grid grid-cols-2 gap-4">
         <FormField
           control={form.control}
           name="classroomHoursRequired"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Classroom Hours Required</FormLabel>
+              <FormLabel>Classroom hours required</FormLabel>
               <FormControl>
                 <Input {...field} type="number" data-testid="input-classroom-hours-required" />
               </FormControl>
@@ -754,7 +754,7 @@ export function PackageFormFields({
           name="driveHoursRequired"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Drive Hours Required</FormLabel>
+              <FormLabel>Driving hours required</FormLabel>
               <FormControl>
                 <Input {...field} type="number" data-testid="input-drive-hours-required" />
               </FormControl>
@@ -786,37 +786,6 @@ export function PackageFormFields({
           </FormItem>
         )}
       />
-
-      <div className="grid grid-cols-2 gap-4">
-        <FormField
-          control={form.control}
-          name="creditClassroom"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Classroom Hours</FormLabel>
-              <FormControl>
-                <Input {...field} type="number" data-testid="input-credit-classroom" />
-              </FormControl>
-              <FormDescription>Hours included in program</FormDescription>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="creditDrive"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Drive Hours</FormLabel>
-              <FormControl>
-                <Input {...field} type="number" data-testid="input-credit-drive" />
-              </FormControl>
-              <FormDescription>Hours included in program</FormDescription>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-      </div>
 
       </Section>
     </div>
@@ -1091,45 +1060,34 @@ export default function PackagesPage() {
     return s.cohorts === 0 || s.emptyCohorts > 0;
   }
 
+  // P2: only show a badge when it differs from the default (Primary,
+  // English, all ages), so the one that matters stands out.
   function renderKindAndAudienceBadges(pkg: PackageType) {
     const audience = pkg.audience ?? "BOTH";
-    const audienceLabel = audience === "TEENS" ? "Teens" : audience === "ADULTS" ? "Adults" : "All Ages";
     const kindLabel = pkg.kind === "SIMPLE" ? "Single item" : "Class group";
     const language = pkg.language ?? "ENGLISH";
-    const languageLabel = language === "SPANISH" ? "Spanish" : "English";
     const tier = pkg.tier ?? "PRIMARY";
-    const tierLabel = tier === "AUXILIARY" ? "Auxiliary" : "Primary";
     return (
       <>
-        <Badge
-          variant={tier === "PRIMARY" ? "default" : "secondary"}
-          className="text-xs"
-          data-testid={`badge-tier-${pkg.id}`}
-        >
-          {tierLabel}
-        </Badge>
-        <Badge
-          variant="outline"
-          className="text-xs"
-          data-testid={`badge-kind-${pkg.id}`}
-        >
+        <Badge variant="outline" className="text-xs" data-testid={`badge-kind-${pkg.id}`}>
           {kindLabel}
         </Badge>
-        <Badge
-          variant="outline"
-          className="text-xs"
-          data-testid={`badge-audience-${pkg.id}`}
-        >
-          <Users className="h-3 w-3 mr-1" />
-          {audienceLabel}
-        </Badge>
-        <Badge
-          variant="outline"
-          className="text-xs"
-          data-testid={`badge-language-${pkg.id}`}
-        >
-          {languageLabel}
-        </Badge>
+        {tier === "AUXILIARY" && (
+          <Badge variant="secondary" className="text-xs" data-testid={`badge-tier-${pkg.id}`}>
+            Listed last
+          </Badge>
+        )}
+        {audience !== "BOTH" && (
+          <Badge variant="outline" className="text-xs" data-testid={`badge-audience-${pkg.id}`}>
+            <Users className="h-3 w-3 mr-1" />
+            {audience === "TEENS" ? "Teens" : "Adults"}
+          </Badge>
+        )}
+        {language !== "ENGLISH" && (
+          <Badge variant="outline" className="text-xs" data-testid={`badge-language-${pkg.id}`}>
+            {language === "SPANISH" ? "Spanish" : language}
+          </Badge>
+        )}
       </>
     );
   }
@@ -1644,7 +1602,6 @@ export default function PackagesPage() {
                 <TableHead className="text-right">Classroom</TableHead>
                 <TableHead className="text-right">Driving</TableHead>
                 <TableHead>Ages</TableHead>
-                <TableHead>Hours (cls/drv)</TableHead>
                 <TableHead>Permit</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
@@ -1667,19 +1624,19 @@ export default function PackagesPage() {
                           {pkg.name}
                         </Link>
                       </div>
-                      <span className="ml-2 inline-flex items-center gap-1 align-middle">
+                      <div className="mt-1 flex flex-wrap items-center gap-1">
                         {renderKindAndAudienceBadges(pkg)}
-                      </span>
-                      {pkg.availableAsUpsell && <Badge variant="outline" className="ml-2 text-xs">Upsell</Badge>}
+                      {pkg.availableAsUpsell && <Badge variant="outline" className="text-xs">Upsell</Badge>}
                       {hasNoPublishedCohorts(pkg) && (
                         <Badge
                           variant="outline"
-                          className="ml-2 text-xs border-amber-500 text-amber-700 dark:text-amber-400"
+                          className="text-xs border-amber-500 text-amber-700 dark:text-amber-400"
                           data-testid={`badge-no-published-cohorts-${pkg.id}`}
                         >
                           No published class groups
                         </Badge>
                       )}
+                      </div>
                     </TableCell>
                     <TableCell data-label="Status">
                       <Badge variant={pkg.active ? "default" : "secondary"}>
@@ -1712,11 +1669,6 @@ export default function PackagesPage() {
                     <TableCell data-label="Ages" className="whitespace-nowrap">
                       {(pkg.ageMin || pkg.ageMax)
                         ? `${pkg.ageMin ?? "any"}-${pkg.ageMax ?? "any"}`
-                        : <span className="text-muted-foreground">—</span>}
-                    </TableCell>
-                    <TableCell data-label="Hours given" className="whitespace-nowrap">
-                      {((pkg.creditClassroom ?? 0) > 0 || (pkg.creditDrive ?? 0) > 0)
-                        ? `${pkg.creditClassroom ?? 0} / ${pkg.creditDrive ?? 0}`
                         : <span className="text-muted-foreground">—</span>}
                     </TableCell>
                     <TableCell data-label="Permit">
@@ -1929,9 +1881,6 @@ export default function PackagesPage() {
                     }
                     if (pkg.ageMin || pkg.ageMax) {
                       meta.push(<span key="age" className="inline-flex items-center gap-1"><Users className="h-3 w-3" />Ages {pkg.ageMin ?? "any"}-{pkg.ageMax ?? "any"}</span>);
-                    }
-                    if ((pkg.creditClassroom ?? 0) > 0 || (pkg.creditDrive ?? 0) > 0) {
-                      meta.push(<span key="cred">{pkg.creditClassroom ?? 0}/{pkg.creditDrive ?? 0} credits</span>);
                     }
                     if (meta.length === 0) return null;
                     return (

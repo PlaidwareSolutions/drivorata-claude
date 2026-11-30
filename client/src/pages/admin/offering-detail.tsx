@@ -539,7 +539,7 @@ export default function OfferingDetailPage() {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Roster</CardTitle>
-              <CardDescription>Students enrolled in this class group.</CardDescription>
+              <CardDescription>Students enrolled in this class group or booked into its classes.</CardDescription>
             </CardHeader>
             <CardContent className="p-0">
               {rosterQuery.isLoading ? (
@@ -566,6 +566,7 @@ export default function OfferingDetailPage() {
                         <TableCell className="font-medium">
                           {e.firstName} {e.lastName}
                           {e.isWaitlisted && <Badge variant="outline" className="ml-2">Waitlist</Badge>}
+                          {(e as any).bookedIntoClasses && <Badge variant="outline" className="ml-2" title="Booked into this group's classes one at a time">Booked into classes</Badge>}
                         </TableCell>
                         <TableCell className="text-muted-foreground text-xs">{e.email}</TableCell>
                         <TableCell><Badge variant={enrollmentStatusVariant[e.status] || "outline"}>{e.status}</Badge></TableCell>

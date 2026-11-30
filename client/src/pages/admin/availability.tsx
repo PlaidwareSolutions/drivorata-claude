@@ -1,4 +1,5 @@
 import { useTenant } from "@/lib/tenant-context";
+import { InstructorTabBar } from "@/components/instructor-tab-bar";
 import { useAuth } from "@/hooks/use-auth";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -51,6 +52,18 @@ import PublishedSlotsPage from "@/pages/admin/published-slots";
 import type { InstructorAvailability, InstructorTimeOff, Location } from "@shared/schema";
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+// Monday first, the way schools plan a week.
+const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
+const TYPE_LABELS: Record<string, string> = { CLASSROOM: "Classes only", DRIVE: "Lessons only", BOTH: "Lessons and classes" };
+
+// "8a", "5:30p": compact enough for a week grid on a phone.
+function shortTime(time: string): string {
+  const [h, m] = time.split(":").map((x) => parseInt(x, 10));
+  const suffix = h >= 12 ? "p" : "a";
+  const hour = h % 12 === 0 ? 12 : h % 12;
+  return m ? `${hour}:${String(m).padStart(2, "0")}${suffix}` : `${hour}${suffix}`;
+}
 
 function formatTime(time: string): string {
   const [hourStr, minute] = time.split(":");
@@ -204,7 +217,7 @@ function AvailabilityFormFields({
         name="type"
         render={({ field }) => (
           <FormItem>
-            <FormLabel>Type</FormLabel>
+            <FormLabel>Can teach</FormLabel>
             <Select onValueChange={field.onChange} value={field.value}>
               <FormControl>
                 <SelectTrigger data-testid="select-availability-type">
@@ -212,9 +225,9 @@ function AvailabilityFormFields({
                 </SelectTrigger>
               </FormControl>
               <SelectContent>
-                <SelectItem value="CLASSROOM">Classroom</SelectItem>
-                <SelectItem value="DRIVE">Drive</SelectItem>
-                <SelectItem value="BOTH">Both</SelectItem>
+                <SelectItem value="BOTH">Lessons and classes</SelectItem>
+                <SelectItem value="DRIVE">Driving lessons only</SelectItem>
+                <SelectItem value="CLASSROOM">Classes only</SelectItem>
               </SelectContent>
             </Select>
             <FormMessage />
@@ -307,6 +320,11 @@ export default function AvailabilityPage() {
   useEffect(() => {
     if (instructorOnly && selfId && createDialogOpen) createForm.setValue("instructorId", selfId);
   }, [instructorOnly, selfId, createDialogOpen, createForm]);
+
+  const openCreateFor = (instructorId: string, dayOfWeek: number) => {
+    createForm.reset({ ...defaultFormValues, instructorId, dayOfWeek: String(dayOfWeek), startTime: "08:00", endTime: "18:00" });
+    setCreateDialogOpen(true);
+  };
 
   const editForm = useForm<AvailabilityFormValues>({
     resolver: zodResolver(availabilitySchema),
@@ -506,7 +524,8 @@ export default function AvailabilityPage() {
   }
 
   return (
-    <div className="p-6">
+    <div className={instructorOnly ? "p-4 pb-24 sm:p-6 md:pb-6" : "p-6"}>
+      {instructorOnly && <InstructorTabBar active="availability" />}
       {canManageAll && <h1 className="text-2xl font-bold mb-4">Availability</h1>}
       {tabBar}
       <div className="flex items-center justify-between gap-4 flex-wrap mb-6">
@@ -524,12 +543,12 @@ export default function AvailabilityPage() {
         <Dialog open={createDialogOpen} onOpenChange={(open) => { setCreateDialogOpen(open); if (!open) createForm.reset(defaultFormValues); }}>
           <DialogTrigger asChild>
             <Button data-testid="button-add-availability">
-              <Plus className="h-4 w-4 mr-1" /> Add Time Block
+              <Plus className="h-4 w-4 mr-1" /> Add hours
             </Button>
           </DialogTrigger>
           <DialogContent className="max-h-[90vh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle>Add Time Block</DialogTitle>
+              <DialogTitle>Add hours</DialogTitle>
             </DialogHeader>
             <Form {...createForm}>
               <form
@@ -538,7 +557,7 @@ export default function AvailabilityPage() {
               >
                 <AvailabilityFormFields form={createForm} instructors={instructors} locations={locations} />
                 <Button type="submit" disabled={createMutation.isPending} data-testid="button-submit-availability">
-                  {createMutation.isPending ? "Adding..." : "Add Time Block"}
+                  {createMutation.isPending ? "Adding..." : "Add hours"}
                 </Button>
               </form>
             </Form>
@@ -546,33 +565,8 @@ export default function AvailabilityPage() {
         </Dialog>
       </div>
 
-      <div className="flex items-center gap-2 mb-3 flex-wrap" data-testid="filter-avail-type-chips">
-        <Button
-          variant={filterType === "all" ? "default" : "outline"}
-          size="sm"
-          onClick={() => setFilterType("all")}
-          data-testid="chip-avail-type-all"
-        >
-          All Types ({blocks.length})
-        </Button>
-        {[
-          { key: "CLASSROOM", label: "Classroom" },
-          { key: "DRIVE", label: "Drive" },
-          { key: "BOTH", label: "Both" },
-        ].filter(t => (availTypeCounts[t.key] || 0) > 0).map(t => (
-          <Button
-            key={t.key}
-            variant={filterType === t.key ? "default" : "outline"}
-            size="sm"
-            onClick={() => setFilterType(t.key)}
-            data-testid={`chip-avail-type-${t.key.toLowerCase()}`}
-          >
-            {t.label} ({availTypeCounts[t.key] || 0})
-          </Button>
-        ))}
-      </div>
-
       <div className="flex items-center gap-3 mb-6 flex-wrap">
+        {canManageAll && (
         <Select value={filterInstructorId} onValueChange={setFilterInstructorId}>
           <SelectTrigger className="w-[200px]" data-testid="select-filter-instructor">
             <SelectValue placeholder="All Instructors" />
@@ -586,6 +580,7 @@ export default function AvailabilityPage() {
             ))}
           </SelectContent>
         </Select>
+        )}
         <Select value={filterLocationId} onValueChange={setFilterLocationId}>
           <SelectTrigger className="w-[200px]" data-testid="select-filter-location">
             <SelectValue placeholder="All Locations" />
@@ -610,7 +605,7 @@ export default function AvailabilityPage() {
       <Dialog open={!!editingBlock} onOpenChange={(open) => { if (!open) setEditingBlock(null); }}>
         <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Edit Time Block</DialogTitle>
+            <DialogTitle>Change hours</DialogTitle>
           </DialogHeader>
           <Form {...editForm}>
             <form
@@ -618,9 +613,47 @@ export default function AvailabilityPage() {
               className="space-y-4"
             >
               <AvailabilityFormFields form={editForm} instructors={instructors} locations={locations} />
-              <Button type="submit" disabled={editMutation.isPending} data-testid="button-save-availability">
-                {editMutation.isPending ? "Saving..." : "Save Changes"}
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="submit" disabled={editMutation.isPending} data-testid="button-save-availability">
+                  {editMutation.isPending ? "Saving..." : "Save Changes"}
+                </Button>
+                {editingBlock?.status === "PENDING" && canManageAll && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => { approveBlockMutation.mutate(editingBlock.id); setEditingBlock(null); }}
+                    data-testid={`button-approve-availability-${editingBlock.id}`}
+                  >
+                    <Check className="h-4 w-4 mr-1" /> Approve
+                  </Button>
+                )}
+                {editingBlock && (
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <Button type="button" variant="ghost" className="ml-auto text-destructive" data-testid={`button-delete-availability-${editingBlock.id}`}>
+                        <Trash2 className="h-4 w-4 mr-1" /> Delete
+                      </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>Delete these hours?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          {DAY_NAMES[editingBlock.dayOfWeek]} {formatTime(editingBlock.startTime)} to {formatTime(editingBlock.endTime)} will no longer be bookable.
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel data-testid="button-cancel-delete">Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                          onClick={() => { deleteMutation.mutate(editingBlock.id); setEditingBlock(null); }}
+                          data-testid="button-confirm-delete"
+                        >
+                          Delete
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+                )}
+              </div>
             </form>
           </Form>
         </DialogContent>
@@ -640,98 +673,82 @@ export default function AvailabilityPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-6">
-          {Object.entries(grouped).map(([instructorId, instrBlocks]) => (
-            <div key={instructorId}>
-              <h2 className="text-lg font-semibold mb-3 flex items-center gap-2">
-                <User className="h-4 w-4" />
-                {getInstructorName(instructorId)}
-              </h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {instrBlocks.map((block) => {
-                  const locationName = getLocationName(block.locationId);
-                  return (
-                    <Card key={block.id} data-testid={`card-availability-${block.id}`}>
-                      <CardHeader className="flex flex-row items-start justify-between gap-2 space-y-0 pb-2">
-                        <CardTitle className="text-base">
-                          {DAY_NAMES[block.dayOfWeek]}
-                        </CardTitle>
-                        <div className="flex items-center gap-1 flex-wrap">
-                          <Badge variant={getTypeBadgeVariant(block.type)}>
-                            {block.type}
-                          </Badge>
-                          {block.status === "PENDING" && (
-                            <Badge variant="outline" data-testid={`badge-pending-${block.id}`}>Pending approval</Badge>
-                          )}
-                          {block.status === "PENDING" && canManageAll && (
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              title="Approve"
-                              onClick={() => approveBlockMutation.mutate(block.id)}
-                              data-testid={`button-approve-availability-${block.id}`}
-                            >
-                              <Check className="h-4 w-4" />
-                            </Button>
-                          )}
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            onClick={() => setEditingBlock(block)}
-                            data-testid={`button-edit-availability-${block.id}`}
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </Button>
-                          <AlertDialog>
-                            <AlertDialogTrigger asChild>
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                data-testid={`button-delete-availability-${block.id}`}
+        // A1: one card per instructor with the week across (Mon to Sun).
+        // Tap a time to change it, or + to add hours on that day.
+        <div className="space-y-4">
+          {Object.entries(grouped).map(([instructorId, instrBlocks]) => {
+            const myTimeOff = timeOff.filter((t) => t.instructorId === instructorId);
+            return (
+            <Card key={instructorId} data-testid={`card-instructor-week-${instructorId}`}>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <User className="h-4 w-4" />
+                  {getInstructorName(instructorId)}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="grid grid-cols-1 gap-1 sm:grid-cols-7 sm:gap-2">
+                  {WEEK_ORDER.map((d) => {
+                    const dayBlocks = instrBlocks
+                      .filter((b) => b.dayOfWeek === d)
+                      .sort((a, b) => a.startTime.localeCompare(b.startTime));
+                    return (
+                      <div
+                        key={d}
+                        className="flex items-center gap-2 border-b py-1.5 last:border-b-0 sm:flex-col sm:items-stretch sm:rounded-md sm:border sm:p-2"
+                        data-testid={`cell-week-${instructorId}-${d}`}
+                      >
+                        <div className="w-10 shrink-0 text-xs font-medium text-muted-foreground sm:w-auto">{DAY_NAMES[d].slice(0, 3)}</div>
+                        <div className="flex flex-1 flex-wrap gap-1 sm:flex-col">
+                          {dayBlocks.map((block) => {
+                            const locationName = getLocationName(block.locationId);
+                            return (
+                              <button
+                                key={block.id}
+                                type="button"
+                                onClick={() => setEditingBlock(block)}
+                                className={`rounded-md border px-2 py-1 text-left text-xs leading-tight hover-elevate ${block.status === "PENDING" ? "border-dashed border-amber-500" : "bg-primary/10 border-primary/30"}`}
+                                title={[TYPE_LABELS[block.type], locationName, block.status === "PENDING" ? "Pending approval" : ""].filter(Boolean).join(" · ")}
+                                data-testid={`card-availability-${block.id}`}
                               >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </AlertDialogTrigger>
-                            <AlertDialogContent>
-                              <AlertDialogHeader>
-                                <AlertDialogTitle>Delete Time Block</AlertDialogTitle>
-                                <AlertDialogDescription>
-                                  Are you sure you want to delete this time block? This action cannot be undone.
-                                </AlertDialogDescription>
-                              </AlertDialogHeader>
-                              <AlertDialogFooter>
-                                <AlertDialogCancel data-testid="button-cancel-delete">Cancel</AlertDialogCancel>
-                                <AlertDialogAction
-                                  onClick={() => deleteMutation.mutate(block.id)}
-                                  data-testid="button-confirm-delete"
-                                >
-                                  Delete
-                                </AlertDialogAction>
-                              </AlertDialogFooter>
-                            </AlertDialogContent>
-                          </AlertDialog>
+                                <span className="font-medium">{shortTime(block.startTime)}–{shortTime(block.endTime)}</span>
+                                {block.type !== "BOTH" && <span className="block text-muted-foreground">{block.type === "DRIVE" ? "Lessons" : "Classes"}</span>}
+                                {locationName && locations.length > 1 && <span className="block text-muted-foreground truncate">{locationName}</span>}
+                                {block.status === "PENDING" && <span className="block text-amber-700 dark:text-amber-400" data-testid={`badge-pending-${block.id}`}>Pending</span>}
+                              </button>
+                            );
+                          })}
+                          <button
+                            type="button"
+                            onClick={() => openCreateFor(instructorId, d)}
+                            className="rounded-md border border-dashed px-2 py-1 text-xs text-muted-foreground hover-elevate"
+                            aria-label={`Add hours on ${DAY_NAMES[d]}`}
+                            data-testid={`button-add-hours-${instructorId}-${d}`}
+                          >
+                            <Plus className="inline h-3 w-3" />{dayBlocks.length === 0 ? " Add" : ""}
+                          </button>
                         </div>
-                      </CardHeader>
-                      <CardContent className="space-y-1">
-                        <p className="text-sm text-muted-foreground flex items-center gap-1">
-                          <Clock className="h-3 w-3 shrink-0" />
-                          <span>{formatTime(block.startTime)} - {formatTime(block.endTime)}</span>
-                        </p>
-                        {locationName && (
-                          <p className="text-sm text-muted-foreground flex items-center gap-1">
-                            <MapPin className="h-3 w-3 shrink-0" /> {locationName}
-                          </p>
-                        )}
-                        <p className="text-sm text-muted-foreground flex items-center gap-1">
-                          <User className="h-3 w-3 shrink-0" /> {getInstructorName(block.instructorId)}
-                        </p>
-                      </CardContent>
-                    </Card>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
+                      </div>
+                    );
+                  })}
+                </div>
+                {myTimeOff.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 text-xs" data-testid={`list-time-off-${instructorId}`}>
+                    <CalendarOff className="h-3.5 w-3.5 text-muted-foreground" />
+                    <span className="text-muted-foreground">Time off:</span>
+                    {myTimeOff.map((t) => (
+                      <Badge key={t.id} variant="outline" className="font-normal">
+                        {new Date(t.startAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                        {new Date(t.endAt).toDateString() !== new Date(t.startAt).toDateString() && ` – ${new Date(t.endAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`}
+                        {t.status === "PENDING" && " (pending)"}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+            );
+          })}
         </div>
       )}
 

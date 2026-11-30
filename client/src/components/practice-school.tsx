@@ -71,7 +71,9 @@ function ResetDialog({ open, onOpenChange, tenantId }: { open: boolean; onOpenCh
 
 /** A strip under the header while working in a practice school. */
 export function PracticeBanner() {
-  const { currentTenant } = useTenant();
+  const { currentTenant, hasAnyRole } = useTenant();
+  // I2: only school admins may start the practice school over (the server checks too).
+  const canReset = hasAnyRole("platform_admin", "tenant_admin", "office_manager");
   const tenantId = currentTenant?.tenant.id;
   const isPractice = !!currentTenant?.tenant.practiceOfTenantId;
   const { data } = usePracticeInfo(isPractice ? tenantId : undefined);
@@ -79,16 +81,21 @@ export function PracticeBanner() {
   const [open, setOpen] = useState(false);
   if (!isPractice || !tenantId) return null;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-sky-50 dark:bg-sky-950/40 border-b border-sky-200 dark:border-sky-800" data-testid="banner-practice">
+    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-4 py-1.5 sm:py-2 bg-sky-50 dark:bg-sky-950/40 border-b border-sky-200 dark:border-sky-800" data-testid="banner-practice">
       <p className="text-sm text-sky-900 dark:text-sky-200 flex items-center gap-2 min-w-0">
         <GraduationCap className="h-4 w-4 shrink-0" />
-        <span><span className="font-semibold">Practice school.</span> Students here are made up; no real money moves and they get no emails.</span>
+        {/* G4: one line on phones; the full sentence from tablet width up. */}
+        <span><span className="font-semibold">Practice school.</span><span className="hidden sm:inline"> Students here are made up; no real money moves and they get no emails.</span><span className="sm:hidden"> Made-up data.</span></span>
       </p>
       <div className="flex gap-2 shrink-0">
         {data?.source && (
-          <Button size="sm" variant="outline" onClick={() => switchTo(data.source!.id)} data-testid="button-practice-back">Back to {data.source.name}</Button>
+          <Button size="sm" variant="outline" className="h-8" onClick={() => switchTo(data.source!.id)} data-testid="button-practice-back">
+            <span className="sm:hidden">Leave</span><span className="hidden sm:inline">Back to {data.source.name}</span>
+          </Button>
         )}
-        <Button size="sm" variant="outline" onClick={() => setOpen(true)} data-testid="button-practice-reset"><RotateCcw className="h-3.5 w-3.5 mr-1.5" />Start over</Button>
+        {canReset && (
+          <Button size="sm" variant="outline" className="h-8" onClick={() => setOpen(true)} data-testid="button-practice-reset"><RotateCcw className="h-3.5 w-3.5 mr-1.5" />Start over</Button>
+        )}
       </div>
       <ResetDialog open={open} onOpenChange={setOpen} tenantId={tenantId} />
     </div>

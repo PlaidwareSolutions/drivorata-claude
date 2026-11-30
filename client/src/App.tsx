@@ -263,14 +263,16 @@ function AdminLayout() {
         <div className="flex h-screen w-full">
           <AppSidebar />
           <div className="flex flex-col flex-1 min-w-0">
-            <header className="flex items-center justify-between gap-4 px-3 py-2 border-b sticky top-0 z-50 bg-background">
+            {/* G3: on phones the search drops to its own full-width row instead of being squeezed. */}
+            <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2 border-b sticky top-0 z-50 bg-background">
               <div className="flex items-center gap-3 min-w-0 flex-1">
                 <SidebarTrigger data-testid="button-sidebar-toggle" />
                 {!isPortalMode && <SchoolSelector />}
                 {currentTenant && <AdminHeaderControls />}
-                {currentTenant && <HeaderStudentSearch />}
+                {currentTenant && <div className="hidden sm:block flex-1 min-w-0"><HeaderStudentSearch /></div>}
               </div>
               <HeaderRightControls />
+              {currentTenant && <div className="basis-full sm:hidden"><HeaderStudentSearch /></div>}
             </header>
             {currentTenant?.tenant?.previewMode && !currentTenant.tenant.practiceOfTenantId && <PreviewModeBanner />}
             {schoolLocked && <SchoolSuspendedBanner />}

@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useTenant } from "@/lib/tenant-context";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -36,7 +37,7 @@ import {
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { GraduationCap, Search, Pencil, Filter, BookOpen, Car, ArrowUp, ArrowDown, CheckCircle, X, ExternalLink, PenLine, Clock, ShoppingCart, AlertCircle, Mail, Settings as SettingsIcon, Eye, Phone, Calendar, User as UserIcon, Users as UsersIcon, MapPin, FileText, Package as PackageIcon, CreditCard, Download, RefreshCcw } from "lucide-react";
+import { GraduationCap, Search, Pencil, Filter, BookOpen, Car, ArrowUp, ArrowDown, CheckCircle, X, ExternalLink, PenLine, Clock, ShoppingCart, AlertCircle, Mail, Settings as SettingsIcon, Eye, Phone, Calendar, User as UserIcon, Users as UsersIcon, MapPin, FileText, Package as PackageIcon, CreditCard, Download, RefreshCcw, MoreHorizontal } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -98,7 +99,18 @@ type Package = {
   price: number;
   creditClassroom: number | null;
   creditDrive: number | null;
+  classroomHoursRequired?: number | null;
+  driveHoursRequired?: number | null;
 };
+
+// Hours a paid enrollment is granted: required hours first, the legacy
+// credit fields only as a fallback (same order as activation-service.ts).
+function grantedHours(pkg: Package | undefined): { classroom: number; drive: number } {
+  return {
+    classroom: pkg?.classroomHoursRequired || pkg?.creditClassroom || 0,
+    drive: pkg?.driveHoursRequired || pkg?.creditDrive || 0,
+  };
+}
 
 type Location = {
   id: number;
@@ -107,11 +119,11 @@ type Location = {
 
 const statusLabels: Record<string, string> = {
   pending: "Pending",
-  pending_payment: "Awaiting Payment",
-  awaiting_approval: "Awaiting Approval",
+  pending_payment: "Awaiting payment",
+  awaiting_approval: "Paid, needs approval",
   confirmed: "Confirmed",
   active: "Confirmed",
-  in_progress: "In Progress",
+  in_progress: "In progress",
   completed: "Completed",
   cancelled: "Cancelled",
   expired: "Expired",
@@ -381,7 +393,7 @@ function CartReminderSettingsCard({
 // MOD-3: the Enrollments list groups by stage, with payment as its own filter.
 type StageGroup = "waiting" | "active" | "completed" | "cancelled";
 const STAGE_GROUPS: { key: StageGroup; label: string }[] = [
-  { key: "waiting", label: "Waiting for approval" },
+  { key: "waiting", label: "Not approved yet" },
   { key: "active", label: "Active" },
   { key: "completed", label: "Completed" },
   { key: "cancelled", label: "Cancelled" },
@@ -406,6 +418,7 @@ export default function EnrollmentsPage() {
   // NAV-3: location comes from the header filter only.
   const locationFilter = selectedLocationId !== null ? String(selectedLocationId) : "all";
   const [creditFilter, setCreditFilter] = useState("all");
+  const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
   const [dateFilter, setDateFilter] = useState("all");
 
   // Sorting state for Confirmed tab
@@ -785,9 +798,12 @@ export default function EnrollmentsPage() {
   });
 
   function getCreditStatus(e: Enrollment): string {
+    // No hours are granted until the enrollment is paid, so unpaid or ended
+    // enrollments are not "all hours used".
+    if (["pending", "pending_payment", "cancelled", "refunded", "expired"].includes(e.status)) return "none";
     const pkg = packages.find(p => p.id === e.packageId);
-    const totalClassroom = pkg?.creditClassroom ?? 0;
-    const totalDrive = pkg?.creditDrive ?? 0;
+    const totalClassroom = grantedHours(pkg).classroom;
+    const totalDrive = grantedHours(pkg).drive;
     const hasClassroom = totalClassroom > 0;
     const hasDrive = totalDrive > 0;
     const classroomRemaining = e.creditClassroom;
@@ -854,6 +870,8 @@ export default function EnrollmentsPage() {
     }
   });
 
+  const moreFilterCount = (paymentFilter !== "all" ? 1 : 0) + (packageFilter !== "all" ? 1 : 0) + (creditFilter !== "all" ? 1 : 0) + (dateFilter !== "all" ? 1 : 0);
+  const showMoreFilters = moreFiltersOpen || moreFilterCount > 0;
   const activeFilterCount = (statusFilter !== "all" ? 1 : 0) + (paymentFilter !== "all" ? 1 : 0) + (packageFilter !== "all" ? 1 : 0) + (creditFilter !== "all" ? 1 : 0) + (dateFilter !== "all" ? 1 : 0) + (searchQuery ? 1 : 0);
 
   const statusCounts = baseEnrollments.reduce((acc, e) => {
@@ -940,7 +958,7 @@ export default function EnrollmentsPage() {
           </TabsTrigger>
           {awaitingApproval.length > 0 && (
             <TabsTrigger value="awaiting_approval" data-testid="tab-awaiting-approval">
-              Awaiting approval ({awaitingApproval.length})
+              Paid, needs approval ({awaitingApproval.length})
             </TabsTrigger>
           )}
           <TabsTrigger value="pending_cash" data-testid="tab-pending-cash">
@@ -1121,6 +1139,7 @@ export default function EnrollmentsPage() {
                                 onClick={() => setDetailsEnrollment(p.enrollment!)}
                                 data-testid={`button-view-details-pc-${p.id}`}
                                 title="View purchase details"
+                              aria-label="Purchase details"
                               >
                                 <Eye className="h-4 w-4 mr-1" /> Details
                               </Button>
@@ -1347,6 +1366,7 @@ export default function EnrollmentsPage() {
                                 onClick={() => setDetailsEnrollment(e)}
                                 data-testid={`button-view-details-expired-${e.id}`}
                                 title="View purchase details"
+                              aria-label="Purchase details"
                               >
                                 <Eye className="h-4 w-4" />
                               </Button>
@@ -1500,6 +1520,35 @@ export default function EnrollmentsPage() {
 
         <TabsContent value="confirmed" className="mt-4" data-testid="panel-confirmed">
 
+      <div className="flex items-center gap-3 mb-4 flex-wrap">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Input
+            placeholder="Search by name, email or reference..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="pl-9"
+            data-testid="input-search-enrollments"
+          />
+        </div>
+        <Button
+          variant={showMoreFilters ? "secondary" : "outline"}
+          size="sm"
+          className="h-9"
+          onClick={() => setMoreFiltersOpen((o) => !o)}
+          aria-expanded={showMoreFilters}
+          data-testid="button-more-filters"
+        >
+          <Filter className="h-4 w-4 mr-1" />
+          More filters{moreFilterCount > 0 ? ` (${moreFilterCount})` : ""}
+        </Button>
+        {activeFilterCount > 0 && (
+          <Button variant="ghost" size="sm" onClick={clearAllFilters} data-testid="button-clear-filters">
+            <X className="h-4 w-4 mr-1" />
+            Clear filters ({activeFilterCount})
+          </Button>
+        )}
+      </div>
       <div className="flex items-center gap-2 mb-3 flex-wrap" data-testid="filter-status-chips">
         <Button
           variant={statusFilter === "all" ? "default" : "outline"}
@@ -1522,6 +1571,9 @@ export default function EnrollmentsPage() {
         ))}
       </div>
 
+      {/* G5: payment, hours, program and date filters fold away until needed. */}
+      {showMoreFilters && (
+        <div className="mb-4 rounded-md border p-3 pb-0" data-testid="panel-more-filters">
       <div className="flex items-center gap-2 mb-3 flex-wrap" data-testid="filter-payment-chips">
         <span className="text-sm text-muted-foreground mr-1">Payment:</span>
         <Button
@@ -1556,9 +1608,9 @@ export default function EnrollmentsPage() {
           All ({enrollments.length})
         </Button>
         {[
-          { key: "unused", label: "Unused" },
-          { key: "partially_used", label: "Partially Used" },
-          { key: "used_all", label: "Fully Used" },
+          { key: "unused", label: "Not started" },
+          { key: "partially_used", label: "Some hours used" },
+          { key: "used_all", label: "All hours used" },
           { key: "none", label: "No hours" },
         ].filter(c => (creditStatusCounts[c.key] || 0) > 0).map(c => (
           <Button
@@ -1573,17 +1625,7 @@ export default function EnrollmentsPage() {
         ))}
       </div>
 
-      <div className="flex items-center gap-3 mb-4 flex-wrap">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Search by name, email or reference..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-9"
-            data-testid="input-search-enrollments"
-          />
-        </div>
+          <div className="flex items-center gap-3 mb-3 flex-wrap">
         <Select value={packageFilter} onValueChange={setPackageFilter}>
           <SelectTrigger className="w-[200px]" data-testid="select-filter-package">
             <SelectValue placeholder="All Programs" />
@@ -1617,13 +1659,9 @@ export default function EnrollmentsPage() {
             )}
           </SelectContent>
         </Select>
-        {activeFilterCount > 0 && (
-          <Button variant="ghost" size="sm" onClick={clearAllFilters} data-testid="button-clear-filters">
-            <X className="h-4 w-4 mr-1" />
-            Clear filters ({activeFilterCount})
-          </Button>
-        )}
-      </div>
+          </div>
+        </div>
+      )}
 
       {isLoading ? (
         <div className="space-y-3">
@@ -1662,7 +1700,7 @@ export default function EnrollmentsPage() {
                         Program {confirmedSort.key === "package" && (confirmedSort.dir === "asc" ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />)}
                       </button>
                     </th>
-                    <th className="px-4 py-3 font-medium hidden md:table-cell">Location</th>
+                    <th className="px-4 py-3 font-medium hidden 2xl:table-cell">Location</th>
                     <th className="px-4 py-3 font-medium">
                       <button onClick={() => toggleConfirmedSort("status")} className="inline-flex items-center gap-1 hover:text-foreground" data-testid="sort-status">
                         Status {confirmedSort.key === "status" && (confirmedSort.dir === "asc" ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />)}
@@ -1707,7 +1745,7 @@ export default function EnrollmentsPage() {
                                   {enrollment.firstName} {enrollment.lastName}
                                 </span>
                               )}
-                              <p className="text-xs text-muted-foreground truncate max-w-[60vw] sm:max-w-none" data-testid={`text-student-email-${enrollment.id}`}>
+                              <p className="text-xs text-muted-foreground truncate max-w-[60vw] sm:max-w-[12rem]" title={enrollment.email} data-testid={`text-student-email-${enrollment.id}`}>
                                 {enrollment.email}
                               </p>
                             </div>
@@ -1778,7 +1816,7 @@ export default function EnrollmentsPage() {
                             )}
                           </div>
                         </td>
-                        <td data-label="Location" className="px-4 py-3 hidden md:table-cell">
+                        <td data-label="Location" className="px-4 py-3 hidden 2xl:table-cell">
                           <span className="text-sm text-muted-foreground" data-testid={`text-location-name-${enrollment.id}`}>
                             {getLocationName(enrollment.locationId)}
                           </span>
@@ -1793,10 +1831,12 @@ export default function EnrollmentsPage() {
                           </Badge>
                         </td>
                         <td data-label="Hours" className="px-4 py-3 hidden lg:table-cell">
-                          {(() => {
+                          {getCreditStatus(enrollment) === "none" && ["pending", "pending_payment"].includes(enrollment.status) ? (
+                            <span className="text-xs text-muted-foreground" data-testid={`text-hours-unpaid-${enrollment.id}`}>Given when paid</span>
+                          ) : (() => {
                             const pkg = packages.find((p) => p.id === enrollment.packageId);
-                            const totalClassroom = pkg?.creditClassroom ?? 0;
-                            const totalDrive = pkg?.creditDrive ?? 0;
+                            const totalClassroom = grantedHours(pkg).classroom;
+                            const totalDrive = grantedHours(pkg).drive;
                             const remainClassroom = enrollment.creditClassroom ?? 0;
                             const remainDrive = enrollment.creditDrive ?? 0;
                             const usedClassroom = Math.max(0, totalClassroom - Math.min(remainClassroom, totalClassroom));
@@ -1821,7 +1861,7 @@ export default function EnrollmentsPage() {
                                           <span className="text-xs text-muted-foreground">Classroom</span>
                                         </div>
                                         <span className="text-xs font-medium">
-                                          {totalClassroom > 0 ? `${usedClassroom}/${totalClassroom}` : `${remainClassroom} left`}
+                                          {totalClassroom > 0 ? `${remainClassroom} of ${totalClassroom} h left` : `${remainClassroom} h left`}
                                         </span>
                                       </div>
                                       {totalClassroom > 0 && (
@@ -1839,10 +1879,10 @@ export default function EnrollmentsPage() {
                                       <div className="flex items-center justify-between gap-2 mb-0.5">
                                         <div className="flex items-center gap-1">
                                           <Car className="h-3 w-3 text-muted-foreground" />
-                                          <span className="text-xs text-muted-foreground">Drive</span>
+                                          <span className="text-xs text-muted-foreground">Driving</span>
                                         </div>
                                         <span className="text-xs font-medium">
-                                          {totalDrive > 0 ? `${usedDrive}/${totalDrive}` : `${remainDrive} left`}
+                                          {totalDrive > 0 ? `${remainDrive} of ${totalDrive} h left` : `${remainDrive} h left`}
                                         </span>
                                       </div>
                                       {totalDrive > 0 && (
@@ -1872,57 +1912,52 @@ export default function EnrollmentsPage() {
                           <div className="flex items-center justify-end gap-1">
                             {enrollment.status === "awaiting_approval" && (
                               <Button
-                                size="icon"
-                                variant="ghost"
+                                size="sm"
+                                variant="outline"
+                                className="gap-1"
                                 onClick={() => approveMutation.mutate(enrollment.id)}
                                 disabled={approveMutation.isPending}
                                 data-testid={`button-approve-row-${enrollment.id}`}
                                 title="Approve enrollment"
                               >
                                 <CheckCircle className="h-4 w-4 text-green-600" />
+                                Approve
                               </Button>
                             )}
                             {["pending", "pending_payment"].includes(enrollment.status) && (
                               <Button
-                                size="icon"
-                                variant="ghost"
+                                size="sm"
+                                variant="outline"
+                                className="gap-1"
                                 onClick={() => confirmMutation.mutate(enrollment.id)}
                                 disabled={confirmMutation.isPending}
                                 data-testid={`button-confirm-enrollment-${enrollment.id}`}
                                 title="Confirm enrollment"
                               >
                                 <CheckCircle className="h-4 w-4" />
+                                Confirm
                               </Button>
                             )}
-                            {["pending_payment", "awaiting_approval", "confirmed", "active", "in_progress", "completed"].includes(enrollment.status) && (
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                onClick={() => setSigViewEnrollment(enrollment)}
-                                data-testid={`button-view-signatures-${enrollment.id}`}
-                                title="View payment signatures"
-                              >
-                                <PenLine className="h-4 w-4" />
-                              </Button>
-                            )}
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              onClick={() => setDetailsEnrollment(enrollment)}
-                              data-testid={`button-view-details-${enrollment.id}`}
-                              title="View purchase details"
-                            >
-                              <Eye className="h-4 w-4" />
-                            </Button>
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              onClick={() => openEditDialog(enrollment)}
-                              data-testid={`button-edit-enrollment-${enrollment.id}`}
-                              title="Edit enrollment"
-                            >
-                              <Pencil className="h-4 w-4" />
-                            </Button>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button size="icon" variant="ghost" aria-label="More actions" data-testid={`button-more-enrollment-${enrollment.id}`}>
+                                  <MoreHorizontal className="h-4 w-4" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem onClick={() => setDetailsEnrollment(enrollment)} data-testid={`button-view-details-${enrollment.id}`}>
+                                  <Eye className="h-4 w-4 mr-2" /> Purchase details
+                                </DropdownMenuItem>
+                                {["pending_payment", "awaiting_approval", "confirmed", "active", "in_progress", "completed"].includes(enrollment.status) && (
+                                  <DropdownMenuItem onClick={() => setSigViewEnrollment(enrollment)} data-testid={`button-view-signatures-${enrollment.id}`}>
+                                    <PenLine className="h-4 w-4 mr-2" /> Payment signatures
+                                  </DropdownMenuItem>
+                                )}
+                                <DropdownMenuItem onClick={() => openEditDialog(enrollment)} data-testid={`button-edit-enrollment-${enrollment.id}`}>
+                                  <Pencil className="h-4 w-4 mr-2" /> Edit enrollment
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
                           </div>
                         </td>
                       </tr>
@@ -2041,8 +2076,8 @@ export default function EnrollmentsPage() {
           </DialogHeader>
           {creditLedgerEnrollment && (() => {
             const pkg = packages.find((p) => p.id === creditLedgerEnrollment.packageId);
-            const totalClassroom = pkg?.creditClassroom ?? 0;
-            const totalDrive = pkg?.creditDrive ?? 0;
+            const totalClassroom = grantedHours(pkg).classroom;
+            const totalDrive = grantedHours(pkg).drive;
             const remainClassroom = creditLedgerEnrollment.creditClassroom ?? 0;
             const remainDrive = creditLedgerEnrollment.creditDrive ?? 0;
             const usedClassroom = Math.max(0, totalClassroom - remainClassroom);

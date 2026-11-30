@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { usePlatform } from "@/lib/platform-context";
 import type { Tenant, TenantMember } from "@shared/schema";
+import { setSchoolTimeZone } from "@/lib/school-time";
 
 type TenantMemberWithRoles = TenantMember & { tenant: Tenant; roles: string[] };
 
@@ -110,6 +111,10 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       roles: ["tenant_admin"],
     } as TenantMemberWithRoles;
   }
+
+  // G2: format school times in the school's zone while a school is open.
+  const schoolZone = (currentTenant?.tenant as any)?.timezone as string | undefined;
+  setSchoolTimeZone(currentTenant ? schoolZone ?? "America/Chicago" : null);
 
   const isPlatformAdminInSchool = isPlatformMember && platformRole === "admin" && !!enteredTenantId;
 

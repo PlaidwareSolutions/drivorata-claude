@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Building2, Users, GraduationCap, DollarSign, TrendingUp, UserPlus, MessageSquare, CheckCircle, FileText, Handshake, UserCheck, Banknote, CreditCard, AlertTriangle, Receipt } from "lucide-react";
+import { Building2, Users, GraduationCap, DollarSign, TrendingUp, UserPlus, MessageSquare, CheckCircle, FileText, Handshake, UserCheck, Banknote, CreditCard, AlertTriangle, Receipt, ChevronRight } from "lucide-react";
 
 interface PlatformStats {
   totalTenants: number;
@@ -84,9 +85,63 @@ function MonthlyChart({ title, data, color }: { title: string; data: { month: st
   );
 }
 
+interface TenantRow {
+  id: number;
+  name: string;
+  active: boolean;
+  previewMode?: boolean;
+  practiceOfTenantId?: number | null;
+  subscriptionStatus: string | null;
+  trialEndsAt: string | null;
+  hasPaymentProvider?: boolean;
+}
+
+interface AttentionItem { key: string; text: string; href: string; tone: "red" | "amber" }
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// PL2: what needs the platform team now, before any totals.
+function attentionItems(stats: PlatformStats, tenants: TenantRow[]): AttentionItem[] {
+  const items: AttentionItem[] = [];
+  const now = Date.now();
+  const real = tenants.filter((t) => t.active && !t.practiceOfTenantId && !t.previewMode);
+  for (const t of real) {
+    const href = `/platform/tenants/${t.id}`;
+    if (t.subscriptionStatus === "past_due" || t.subscriptionStatus === "unpaid") {
+      items.push({ key: `due-${t.id}`, text: `${t.name}: subscription payment failed`, href, tone: "red" });
+    }
+    if ((t.subscriptionStatus ?? "trialing") === "trialing" && t.trialEndsAt) {
+      const days = Math.ceil((new Date(t.trialEndsAt).getTime() - now) / 86400000);
+      if (days <= 14) {
+        items.push({
+          key: `trial-${t.id}`,
+          text: days < 0 ? `${t.name}: trial ended ${plural(-days, "day")} ago` : `${t.name}: trial ends in ${plural(days, "day")}`,
+          href,
+          tone: days < 0 ? "red" : "amber",
+        });
+      }
+    }
+    if (t.hasPaymentProvider === false) {
+      items.push({ key: `pay-${t.id}`, text: `${t.name}: no card payment provider switched on`, href, tone: "amber" });
+    }
+  }
+  if (stats.overdueInvoiceCount > 0) {
+    items.push({ key: "invoices", text: plural(stats.overdueInvoiceCount, "overdue invoice"), href: "/platform/billing", tone: "red" });
+  }
+  if (stats.openTickets > 0) {
+    items.push({ key: "tickets", text: `${plural(stats.openTickets, "support ticket")} waiting for a reply`, href: "/platform/tickets", tone: "amber" });
+  }
+  return items;
+}
+
+const dollars = (cents: number) => "$" + (cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2 });
+
 export default function PlatformOverview() {
   const { data: stats, isLoading } = useQuery<PlatformStats>({
     queryKey: ["/api/platform/stats"],
+  });
+  const { data: tenantRows = [] } = useQuery<TenantRow[]>({
+    queryKey: ["/api/platform/tenants"],
   });
 
   if (isLoading) {
@@ -105,11 +160,60 @@ export default function PlatformOverview() {
   if (!stats) return null;
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-4 sm:p-6 space-y-6">
       <div>
         <h1 className="text-2xl font-bold" data-testid="text-platform-overview-title">Platform Overview</h1>
         <p className="text-muted-foreground">Monitor your driving school platform at a glance</p>
       </div>
+
+      {(() => {
+        const items = attentionItems(stats, tenantRows);
+        return (
+          <Card data-testid="card-needs-attention">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 text-amber-500" /> Needs attention
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {items.length === 0 ? (
+                <p className="text-sm text-muted-foreground" data-testid="text-nothing-needs-attention">Nothing needs you right now.</p>
+              ) : (
+                <ul className="divide-y">
+                  {items.map((it) => (
+                    <li key={it.key}>
+                      <Link href={it.href} className="flex items-center gap-2 py-2 text-sm hover:underline" data-testid={`attention-${it.key}`}>
+                        <span className={`h-2 w-2 shrink-0 rounded-full ${it.tone === "red" ? "bg-red-500" : "bg-amber-500"}`} />
+                        <span className="flex-1">{it.text}</span>
+                        <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        );
+      })()}
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" data-testid="row-key-totals">
+        {[
+          { label: "Schools", value: String(stats.totalTenants), sub: `${stats.activeSubscriptions} paying` },
+          { label: "Enrollments", value: String(stats.recentEnrollments), sub: "last 30 days" },
+          { label: "MRR", value: dollars(stats.mrr), sub: "monthly recurring" },
+          { label: "Processed", value: dollars(stats.totalRevenue), sub: "all time" },
+        ].map((k) => (
+          <div key={k.label} className="rounded-md border p-3">
+            <div className="text-xs text-muted-foreground">{k.label}</div>
+            <div className="text-xl font-bold">{k.value}</div>
+            <div className="text-xs text-muted-foreground">{k.sub}</div>
+          </div>
+        ))}
+      </div>
+
+      <details className="group" data-testid="details-all-numbers">
+        <summary className="cursor-pointer text-sm font-medium text-muted-foreground hover:text-foreground">All numbers and charts</summary>
+        <div className="mt-4 space-y-6">
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
@@ -259,6 +363,8 @@ export default function PlatformOverview() {
           color="hsl(var(--chart-3, 221 83% 53%))"
         />
       </div>
+        </div>
+      </details>
     </div>
   );
 }

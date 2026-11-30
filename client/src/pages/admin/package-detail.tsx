@@ -536,10 +536,14 @@ export default function PackageDetailPage() {
               </Card>
             )}
 
+            {/* P3: Save stays in reach while scrolling the long form. */}
             <div
-              className="mt-4 flex items-center justify-end gap-2"
+              className="sticky bottom-0 z-10 -mx-4 mt-4 flex items-center justify-end gap-2 border-t bg-background/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6"
               data-testid="bar-package-detail-save-bottom"
             >
+              {editForm.formState.isDirty && (
+                <span className="mr-auto text-sm text-muted-foreground" data-testid="text-unsaved-changes">Unsaved changes</span>
+              )}
               <Button
                 type="button"
                 variant="outline"

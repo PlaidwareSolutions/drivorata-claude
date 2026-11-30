@@ -111,10 +111,16 @@ export function TodayView({ tenantId, children }: { tenantId: number; children?:
           <Section title="Waiting for approval" hint="Paid, waiting for the office" count={data.approvals.length} testId="approvals">
             {data.approvals.map((a) => (
               <Row key={a.enrollmentId} who={a} sub={`${a.programName ?? "Program"} · paid ${ago(a.since)}`} testId={`approval-${a.enrollmentId}`}>
-                <Button size="sm" onClick={() => approve.mutate(a)} disabled={approve.isPending} data-testid={`button-approve-${a.enrollmentId}`}>
-                  {approve.isPending && approve.variables?.enrollmentId === a.enrollmentId && <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />}
-                  Approve and schedule
-                </Button>
+                <ConfirmButton
+                  label="Approve and schedule"
+                  question={`Approve ${a.name} for ${a.programName ?? "this program"}?`}
+                  detail="The family is emailed their next step. Then pick a time for the first lesson."
+                  yes="Approve"
+                  busy={approve.isPending && approve.variables?.enrollmentId === a.enrollmentId}
+                  disabled={approve.isPending}
+                  onConfirm={() => approve.mutate(a)}
+                  testId={`button-approve-${a.enrollmentId}`}
+                />
               </Row>
             ))}
           </Section>
@@ -123,7 +129,16 @@ export function TodayView({ tenantId, children }: { tenantId: number; children?:
             {data.cash.map((c) => (
               <div key={c.paymentId} className="flex items-center justify-between gap-3 py-2" data-testid={`cash-${c.paymentId}`}>
                 <div className="min-w-0"><p className="text-sm font-medium truncate">{c.name}</p><p className="text-xs text-muted-foreground">Cash {money(c.amountCents)} · {ago(c.since)}</p></div>
-                <Button size="sm" onClick={() => confirmCash.mutate(c.paymentId)} disabled={confirmCash.isPending} data-testid={`button-confirm-cash-${c.paymentId}`}>Confirm cash</Button>
+                <ConfirmButton
+                  label="Confirm cash"
+                  question={`Took ${money(c.amountCents)} cash from ${c.name}?`}
+                  detail="This marks the payment as received and can't be undone here."
+                  yes={`Yes, ${money(c.amountCents)} received`}
+                  busy={confirmCash.isPending && confirmCash.variables === c.paymentId}
+                  disabled={confirmCash.isPending}
+                  onConfirm={() => confirmCash.mutate(c.paymentId)}
+                  testId={`button-confirm-cash-${c.paymentId}`}
+                />
               </div>
             ))}
             {data.unconfirmedCards > 0 && (
@@ -242,6 +257,31 @@ function WaiveButton({ tenantId, chargeId, onDone }: { tenantId: number; chargeI
         <p className="text-sm font-medium">Why waive this fee?</p>
         <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="For example: car broke down" className="min-h-[70px]" data-testid={`input-waive-note-${chargeId}`} />
         <Button size="sm" className="w-full" disabled={!note.trim() || waive.isPending} onClick={() => waive.mutate()} data-testid={`button-waive-confirm-${chargeId}`}>Waive fee</Button>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** G6: one-tap actions that move money or email a family ask once, showing what will happen. */
+function ConfirmButton({ label, question, detail, yes, busy, disabled, onConfirm, testId }: {
+  label: string; question: string; detail: string; yes: string; busy?: boolean; disabled?: boolean; onConfirm: () => void; testId: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button size="sm" disabled={disabled} data-testid={testId}>
+          {busy && <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />}
+          {label}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-72 space-y-2" data-testid={`${testId}-confirm`}>
+        <p className="text-sm font-medium">{question}</p>
+        <p className="text-xs text-muted-foreground">{detail}</p>
+        <div className="flex justify-end gap-2 pt-1">
+          <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+          <Button size="sm" onClick={() => { setOpen(false); onConfirm(); }} data-testid={`${testId}-yes`}>{yes}</Button>
+        </div>
       </PopoverContent>
     </Popover>
   );

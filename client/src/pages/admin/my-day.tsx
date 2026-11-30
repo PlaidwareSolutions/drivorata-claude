@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { InstructorTabBar } from "@/components/instructor-tab-bar";
 
 interface Hours { classroom: number; drive: number }
 interface DayStudent { bookingId: number; enrollmentId: number; studentKey: string; name: string; phone: string | null; status: string; hoursLeft: Hours; note: string | null }
@@ -46,8 +47,8 @@ export default function MyDayPage() {
   const { data, isLoading } = useQuery<MyDay>({ queryKey: key, enabled: !!tenantId });
 
   return (
-    <div className="p-4 sm:p-6 max-w-2xl mx-auto space-y-4">
-      <div className="inline-flex rounded-md border p-0.5" role="tablist" data-testid="tabs-my-day">
+    <div className="p-4 pb-24 sm:p-6 md:pb-6 max-w-2xl mx-auto space-y-4">
+      <div className="hidden md:inline-flex rounded-md border p-0.5" role="tablist" data-testid="tabs-my-day">
         <Button size="sm" variant={tab === "day" ? "secondary" : "ghost"} role="tab" aria-selected={tab === "day"} onClick={() => setTab("day")} data-testid="tab-my-day">My day</Button>
         <Link href="/admin/instructor-availability"><Button size="sm" variant="ghost" data-testid="tab-my-availability">My availability</Button></Link>
         <Button size="sm" variant={tab === "students" ? "secondary" : "ghost"} role="tab" aria-selected={tab === "students"} onClick={() => setTab("students")} data-testid="tab-my-students">My students</Button>
@@ -59,6 +60,15 @@ export default function MyDayPage() {
       ) : (
         <StudentList data={data} />
       )}
+      <InstructorTabBar
+        active={tab}
+        onSelect={(t) => {
+          if (t === "availability") return false;
+          setTab(t);
+          window.scrollTo({ top: 0 });
+          return true;
+        }}
+      />
     </div>
   );
 }
@@ -160,18 +170,24 @@ function StudentRow({ st, type, canMark, tenantId, queryKey }: { st: DayStudent;
       </div>
       {canMark && (
         <div className="grid grid-cols-2 gap-2">
-          <Button size="sm" variant={st.status === "ATTENDED" ? "default" : "outline"} disabled={mark.isPending || st.status === "ATTENDED"}
+          <Button className="h-11" variant={st.status === "ATTENDED" ? "default" : "outline"} disabled={mark.isPending || st.status === "ATTENDED"}
             onClick={() => mark.mutate("ATTENDED")} data-testid={`button-attended-${st.bookingId}`}><Check className="h-4 w-4 mr-1" />Attended</Button>
-          <Button size="sm" variant={st.status === "NO_SHOW" ? "destructive" : "outline"} disabled={mark.isPending || st.status === "NO_SHOW"}
+          <Button className="h-11" variant={st.status === "NO_SHOW" ? "destructive" : "outline"} disabled={mark.isPending || st.status === "NO_SHOW"}
             onClick={() => mark.mutate("NO_SHOW")} data-testid={`button-no-show-${st.bookingId}`}><UserX className="h-4 w-4 mr-1" />No-show</Button>
         </div>
       )}
       <div className="space-y-1">
         <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Lesson note: what went well, what to work on next"
           className="min-h-[60px] text-sm" maxLength={2000} data-testid={`input-note-${st.bookingId}`} />
-        {note !== (st.note ?? "") && (
-          <Button size="sm" variant="secondary" disabled={save.isPending} onClick={() => save.mutate()} data-testid={`button-save-note-${st.bookingId}`}>Save note</Button>
-        )}
+        {note !== (st.note ?? "") ? (
+          <Button size="sm" variant="secondary" disabled={save.isPending} onClick={() => save.mutate()} data-testid={`button-save-note-${st.bookingId}`}>
+            {save.isPending ? "Saving…" : "Save note"}
+          </Button>
+        ) : st.note ? (
+          <p className="flex items-center gap-1 text-xs text-muted-foreground" data-testid={`text-note-saved-${st.bookingId}`}>
+            <Check className="h-3 w-3" /> Note saved
+          </p>
+        ) : null}
       </div>
     </div>
   );

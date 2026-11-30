@@ -200,7 +200,10 @@ export default function SchedulePage() {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [editSessionId, setEditSessionId] = useState<number | null>(null);
   const [viewBookingsSessionId, setViewBookingsSessionId] = useState<number | null>(null);
-  const [filterType, setFilterType] = useState("ALL");
+  // C1: this tab is for classroom sessions; driving lessons live on Lessons.
+  const [filterType, setFilterType] = useState("CLASSROOM");
+  // C1: upcoming first (soonest at the top); past sessions behind a toggle.
+  const [when, setWhen] = useState<"upcoming" | "past" | "all">("upcoming");
   const [filterLocation, setFilterLocation] = useState("ALL");
 
   useEffect(() => {
@@ -734,9 +737,18 @@ export default function SchedulePage() {
   }
 
   const filteredSessions = useMemo(
-    () => sessions.filter((s) => passesSession(s)),
+    () => {
+      const now = Date.now();
+      const list = sessions.filter((s) => passesSession(s)).filter((s) => {
+        if (when === "all") return true;
+        const ended = new Date(s.endAt ?? s.startAt).getTime() < now;
+        return when === "past" ? ended : !ended;
+      });
+      const t = (x: { startAt: string | Date }) => new Date(x.startAt).getTime();
+      return list.sort((a, b) => (when === "past" ? t(b) - t(a) : t(a) - t(b)));
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sessions, sessionMatchers, offeringIdFilter],
+    [sessions, sessionMatchers, offeringIdFilter, when],
   );
 
   // Cascading: each filter's available options reflect all OTHER active filters.
@@ -815,8 +827,9 @@ export default function SchedulePage() {
     if (filterInstructor !== "ALL" && !availableInstructorIds.has(filterInstructor)) setFilterInstructor("ALL");
   }, [availableInstructorIds, filterInstructor]);
   useEffect(() => {
+    if (sessionsLoading) return;
     if (filterType !== "ALL" && !availableTypes.has(filterType)) setFilterType("ALL");
-  }, [availableTypes, filterType]);
+  }, [availableTypes, filterType, sessionsLoading]);
   useEffect(() => {
     if (filterStatus !== "ALL" && !availableStatuses.has(filterStatus)) setFilterStatus("ALL");
   }, [availableStatuses, filterStatus]);
@@ -1447,9 +1460,18 @@ export default function SchedulePage() {
                 </button>
               </Badge>
             ))}
-            <span className="ml-auto text-xs text-muted-foreground" data-testid="text-session-filter-count">
-              Showing {filteredSessions.length} of {sessions.length} sessions
-            </span>
+            <div className="ml-auto flex items-center gap-2">
+              <div className="inline-flex rounded-md border p-0.5" role="group" aria-label="Which sessions" data-testid="toggle-session-when">
+                {(["upcoming", "past", "all"] as const).map((w) => (
+                  <Button key={w} type="button" size="sm" variant={when === w ? "secondary" : "ghost"} className="h-8" onClick={() => setWhen(w)} aria-pressed={when === w} data-testid={`button-when-${w}`}>
+                    {w === "upcoming" ? "Upcoming" : w === "past" ? "Past" : "All"}
+                  </Button>
+                ))}
+              </div>
+              <span className="text-xs text-muted-foreground" data-testid="text-session-filter-count">
+                Showing {filteredSessions.length} of {sessions.length} sessions
+              </span>
+            </div>
           </div>
 
           {sessionsLoading ? (

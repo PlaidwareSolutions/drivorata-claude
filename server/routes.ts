@@ -4958,7 +4958,20 @@ export async function registerRoutes(
       const offering = await storage.getScheduleOffering(oid, tenantId);
       if (!offering) return res.status(404).json({ message: "Not found" });
       const rows = await storage.getEnrollmentsForOffering(tenantId, oid);
-      res.json(rows);
+      // C2: students booked into this group's classes belong on its roster
+      // even when their enrollment wasn't made for the group (booked one class
+      // at a time from the class page).
+      const seen = new Set(rows.map((e) => e.id));
+      const booked = await db.selectDistinct({ enrollmentId: bookings.enrollmentId })
+        .from(bookings)
+        .innerJoin(scheduleSessions, eq(bookings.sessionId, scheduleSessions.id))
+        .where(and(eq(scheduleSessions.tenantId, tenantId), eq(scheduleSessions.offeringId, oid), sql`${bookings.status} <> 'CANCELLED'`));
+      const extraIds = booked.map((b) => b.enrollmentId).filter((id): id is number => id != null && !seen.has(id));
+      const extra = extraIds.length
+        ? (await db.select().from(enrollments).where(and(eq(enrollments.tenantId, tenantId), inArray(enrollments.id, extraIds))))
+          .map((e) => ({ ...e, bookedIntoClasses: true }))
+        : [];
+      res.json([...rows, ...extra]);
     } catch (error) {
       console.error("Failed to fetch offering enrollments:", error);
       res.status(500).json({ message: "Failed to fetch roster" });

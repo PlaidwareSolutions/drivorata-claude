@@ -11,7 +11,10 @@ import { Loader2, Building2, AlertCircle } from "lucide-react";
 import { Link, useLocation } from "wouter";
 
 export default function AuthPage() {
-  const [mode, setMode] = useState<"login" | "register">("login");
+  // PU1: staff sign-in is invite only; ?mode=register keeps the old form reachable.
+  const [mode, setMode] = useState<"login" | "register">(() =>
+    new URLSearchParams(window.location.search).get("mode") === "register" ? "register" : "login",
+  );
   const { toast } = useToast();
   const { isAuthenticated, isLoading: authLoading } = useAuth();
   const [, setLocation] = useLocation();
@@ -310,16 +313,8 @@ export default function AuthPage() {
 
             <div className="mt-4 text-center text-sm text-muted-foreground">
               {mode === "login" ? (
-                <p>
-                  Don't have an account?{" "}
-                  <button
-                    type="button"
-                    className="text-primary hover:underline font-medium"
-                    onClick={switchToRegister}
-                    data-testid="button-switch-to-register"
-                  >
-                    Sign up
-                  </button>
+                <p data-testid="text-invite-only">
+                  Staff accounts are invite only. Use the link in your invite email to set your password.
                 </p>
               ) : (
                 <p>

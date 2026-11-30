@@ -12,7 +12,8 @@ import { Link } from "wouter";
 import {
   DndContext,
   DragOverlay,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   pointerWithin,
   useDraggable,
   useDroppable,
@@ -138,7 +139,7 @@ const COMPONENT_LABEL: Record<string, string> = {
 
 // ------------------------------------------------------------------ dnd bits
 
-function StudentCard({ s, onlyOverlay }: { s: QueueStudent; onlyOverlay?: boolean }) {
+function StudentCard({ s, onlyOverlay, picked, onPick }: { s: QueueStudent; onlyOverlay?: boolean; picked?: boolean; onPick?: (s: QueueStudent) => void }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `student:${s.enrollmentId}`,
     data: { type: "student", student: s },
@@ -149,10 +150,12 @@ function StudentCard({ s, onlyOverlay }: { s: QueueStudent; onlyOverlay?: boolea
       ref={onlyOverlay ? undefined : setNodeRef}
       {...(onlyOverlay ? {} : listeners)}
       {...(onlyOverlay ? {} : attributes)}
+      onClick={onPick && !s.inClassGate ? () => onPick(s) : undefined}
+      aria-pressed={onPick ? !!picked : undefined}
       className={`rounded-md border bg-card px-2 py-1.5 text-sm flex items-start gap-1.5 select-none ${
         s.inClassGate ? "opacity-50 cursor-not-allowed" : "cursor-grab active:cursor-grabbing"
-      } ${isDragging ? "opacity-40" : ""}`}
-      title={s.inClassGate ? "Finish classroom hours first" : "Drag onto a time slot"}
+      } ${isDragging ? "opacity-40" : ""} ${picked ? "ring-2 ring-primary border-primary" : ""}`}
+      title={s.inClassGate ? "Finish classroom hours first" : "Tap, then tap a free time (or drag onto a time slot)"}
       data-testid={`queue-student-${s.enrollmentId}`}
     >
       <GripVertical className="h-4 w-4 mt-0.5 text-muted-foreground shrink-0" />
@@ -169,9 +172,17 @@ function StudentCard({ s, onlyOverlay }: { s: QueueStudent; onlyOverlay?: boolea
   );
 }
 
-function Cell({ id, top }: { id: string; top: number }) {
+function Cell({ id, top, onTap }: { id: string; top: number; onTap?: () => void }) {
   const { setNodeRef } = useDroppable({ id });
-  return <div ref={setNodeRef} className="absolute left-0 right-0" style={{ top, height: SLOT_PX }} />;
+  return (
+    <div
+      ref={setNodeRef}
+      onClick={onTap}
+      className={`absolute left-0 right-0 ${onTap ? "cursor-pointer hover:bg-primary/10" : ""}`}
+      style={{ top, height: SLOT_PX }}
+      data-testid={onTap ? `cell-${id}` : undefined}
+    />
+  );
 }
 
 function LessonBlock({
@@ -181,6 +192,8 @@ function LessonBlock({
   tz,
   onResizeStart,
   onMakeSolo,
+  picked,
+  onTap,
 }: {
   lesson: BoardLesson;
   top: number;
@@ -188,6 +201,8 @@ function LessonBlock({
   tz: string;
   onResizeStart: (lesson: BoardLesson, e: React.PointerEvent) => void;
   onMakeSolo: (lesson: BoardLesson) => void;
+  picked?: boolean;
+  onTap?: (lesson: BoardLesson, movable: boolean, seatFree: boolean) => void;
 }) {
   const movable = lesson.atThisLocation && lesson.students.every((s) => s.status === "BOOKED");
   const isPair = lesson.type === "BTW_PAIR";
@@ -206,7 +221,8 @@ function LessonBlock({
       ref={(el) => { setNodeRef(el); setDropRef(el); }}
       {...listeners}
       {...attributes}
-      className={`absolute left-1 right-1 rounded-md border text-xs px-1.5 py-1 overflow-hidden select-none ${
+      onClick={onTap ? () => onTap(lesson, movable, seatFree) : undefined}
+      className={`absolute left-1 right-1 rounded-md border text-xs px-1.5 py-1 overflow-hidden select-none ${picked ? "ring-2 ring-primary z-20 " : ""}${
         lesson.atThisLocation
           ? "bg-primary/15 border-primary/40 text-foreground"
           : "bg-muted border-dashed text-muted-foreground"
@@ -391,7 +407,59 @@ export default function DrivingCalendarPage() {
 
   // ---------------------------------------------------------------- drag
 
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  // L1: a mouse drags after 4px; a finger drags only after a press-and-hold,
+  // so a tap picks and a swipe scrolls the page.
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 300, tolerance: 8 } }),
+  );
+
+  // L1: tap to book or move, for phones (and anyone who'd rather not drag).
+  // Tap a student or a lesson, then tap a free time.
+  const [picked, setPicked] = useState<{ type: "student"; student: QueueStudent } | { type: "lesson"; lesson: BoardLesson } | null>(null);
+  useEffect(() => {
+    if (focused && !picked) setPicked({ type: "student", student: focused });
+  }, [focused?.enrollmentId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setPicked(null), [day, locationId]);
+  const pickStudent = (st: QueueStudent) => {
+    setPending(null);
+    setPicked((p) => (p?.type === "student" && p.student.enrollmentId === st.enrollmentId ? null : { type: "student", student: st }));
+  };
+  const tapLesson = (l: BoardLesson, movable: boolean, seatFree: boolean) => {
+    if (picked?.type === "student" && seatFree) {
+      const st = picked.student;
+      setPicked(null);
+      void propose({
+        kind: "join", enrollmentId: st.enrollmentId, studentName: st.name, sessionId: l.id, instructorId: l.instructorId,
+        startAt: new Date(l.startAt), endAt: new Date(l.endAt), vehicleId: l.vehicleId, componentType: "BTW_PAIR",
+      });
+      return;
+    }
+    if (!movable) return;
+    setPending(null);
+    setPicked((p) => (p?.type === "lesson" && p.lesson.id === l.id ? null : { type: "lesson", lesson: l }));
+  };
+  const tapCell = (instructorId: string, minute: number) => {
+    if (!picked) return;
+    const startAt = at(day, minute, tz);
+    if (picked.type === "student") {
+      const st = picked.student;
+      void propose({
+        kind: "create", enrollmentId: st.enrollmentId, studentName: st.name, sessionId: null, instructorId,
+        startAt, endAt: new Date(startAt.getTime() + st.defaultDurationMin * 60000), vehicleId: null,
+        componentType: st.defaultComponentType,
+      });
+    } else {
+      const l = picked.lesson;
+      const len = new Date(l.endAt).getTime() - new Date(l.startAt).getTime();
+      void propose({
+        kind: "move", enrollmentId: l.students[0]?.enrollmentId ?? null, studentName: l.students.map((s) => s.name).join(", "),
+        sessionId: l.id, instructorId, startAt, endAt: new Date(startAt.getTime() + len), vehicleId: l.vehicleId,
+        componentType: lessonComponent(l),
+      });
+    }
+    setPicked(null);
+  };
   // Where in a lesson block the user grabbed it, in slots, so the lesson
   // keeps that offset under the pointer.
   const grabSlots = useRef(0);
@@ -438,6 +506,7 @@ export default function DrivingCalendarPage() {
 
   const onDragStart = (e: DragStartEvent) => {
     setPending(null);
+    setPicked(null);
     const lessonId = (e.active.data.current as any)?.lesson?.id;
     const el = lessonId ? document.querySelector(`[data-testid="lesson-${lessonId}"]`) : null;
     const top = el?.getBoundingClientRect().top;
@@ -608,8 +677,9 @@ export default function DrivingCalendarPage() {
         <Input type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} className="w-[160px] h-9" data-testid="input-driving-day" />
       </div>
       <p className="text-sm text-muted-foreground">
-        {formatInTimeZone(at(day, 12 * 60, tz), tz, "EEEE, MMMM d")} · times in {tz.replace("_", " ")}.
-        Drag a student onto a free slot to book, drag a lesson to move it, or drag its bottom edge to change its length.
+        {formatInTimeZone(at(day, 12 * 60, tz), tz, "EEEE, MMMM d")} · times in {tz.replace("_", " ")}.{" "}
+        <span className="hidden md:inline">Drag a student onto a free slot to book, drag a lesson to move it, or drag its bottom edge to change its length. You can also click a student or lesson, then click a time.</span>
+        <span className="md:hidden">Tap a student, then tap a free time to book. Tap a lesson, then tap a new time to move it.</span>
       </p>
 
       {pending && (
@@ -681,19 +751,50 @@ export default function DrivingCalendarPage() {
         </Card>
       )}
 
+      {picked && !pending && (
+        <div className="sticky top-0 z-30 flex items-center gap-2 rounded-md border border-primary bg-primary/10 px-3 py-2 text-sm" data-testid="bar-picked">
+          <span className="min-w-0">
+            {picked.type === "student"
+              ? <>Booking <b>{picked.student.name}</b>: tap a free time.</>
+              : <>Moving <b>{picked.lesson.students.map((s) => s.name).join(", ") || "lesson"}</b>: tap a new time.</>}
+          </span>
+          <Button size="sm" variant="ghost" className="ml-auto shrink-0" onClick={() => setPicked(null)} data-testid="button-picked-cancel">Cancel</Button>
+        </div>
+      )}
+
       <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => { setDragging(null); setHover(null); }}>
+        {/* L1: on phones the student list sits above the board as a row to tap. */}
+        <div className="md:hidden space-y-2" data-testid="panel-driving-queue-phone">
+          <div className="flex items-center gap-2">
+            <p className="text-sm font-medium shrink-0">Needs lessons ({queue?.students.length ?? 0})</p>
+            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a student" className="h-9" data-testid="input-queue-search-phone" />
+          </div>
+          {focusEnrollmentId && !focused && (
+            <p className="text-xs text-muted-foreground">This student has no driving hours left here. <button className="underline" onClick={() => setFocusEnrollmentId(null)}>Show all</button></p>
+          )}
+          <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 snap-x">
+            {students.map((st) => (
+              <div key={st.enrollmentId} className="w-48 shrink-0 snap-start">
+                <StudentCard s={st} picked={picked?.type === "student" && picked.student.enrollmentId === st.enrollmentId} onPick={pickStudent} />
+              </div>
+            ))}
+            {queue && students.length === 0 && <p className="text-sm text-muted-foreground">Nobody needs lessons here.</p>}
+          </div>
+        </div>
         <div className="flex gap-4 items-start">
           <aside className="w-64 shrink-0 space-y-2 hidden md:block" data-testid="panel-driving-queue">
             <p className="text-sm font-medium">Students needing lessons ({queue?.students.length ?? 0})</p>
             {focusEnrollmentId && (
               <div className="flex items-center justify-between gap-2 rounded-md bg-muted px-2 py-1 text-xs" data-testid="chip-queue-focus">
-                <span className="truncate">{focused ? `Booking ${focused.name}: drag onto a free time` : "This student has no driving hours left here"}</span>
+                <span className="truncate">{focused ? `Booking ${focused.name}: drag or click a free time` : "This student has no driving hours left here"}</span>
                 <button className="underline shrink-0" onClick={() => setFocusEnrollmentId(null)} data-testid="button-queue-show-all">Show all</button>
               </div>
             )}
             <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a student" className="h-8" data-testid="input-queue-search" />
             <div className="space-y-1.5 max-h-[70vh] overflow-y-auto pr-1">
-              {students.map((st) => <StudentCard key={st.enrollmentId} s={st} />)}
+              {students.map((st) => (
+                <StudentCard key={st.enrollmentId} s={st} picked={picked?.type === "student" && picked.student.enrollmentId === st.enrollmentId} onPick={pickStudent} />
+              ))}
               {queue && students.length === 0 && <p className="text-sm text-muted-foreground">Nobody needs lessons here.</p>}
             </div>
           </aside>
@@ -706,8 +807,8 @@ export default function DrivingCalendarPage() {
                 No instructors teach driving here on this day. Set availability on the <Link href="/admin/instructor-availability" className="underline">Instructors</Link> page.
               </div>
             ) : (
-              <div className="flex min-w-max">
-                <div className="w-16 shrink-0 border-r">
+              <div className="flex w-max min-w-full">
+                <div className="w-14 sm:w-16 shrink-0 border-r">
                   <div className="h-10 border-b" />
                   <div className="relative" style={{ height: slots.length * SLOT_PX }}>
                     {slots.filter((m) => m % 60 === 0).map((m) => (
@@ -720,7 +821,7 @@ export default function DrivingCalendarPage() {
                 {board.instructors.map((inst) => {
                   const hl = highlight && highlight.proposal.instructorId === inst.id ? highlight : null;
                   return (
-                    <div key={inst.id} className="w-44 shrink-0 border-r last:border-r-0" data-testid={`column-instructor-${inst.id}`}>
+                    <div key={inst.id} className="flex-1 min-w-[9rem] border-r last:border-r-0" data-testid={`column-instructor-${inst.id}`}>
                       <div className="h-10 border-b px-2 flex items-center text-sm font-medium truncate">{inst.name}</div>
                       <div className="relative" style={{ height: slots.length * SLOT_PX }}>
                         {slots.map((m) => (
@@ -737,11 +838,17 @@ export default function DrivingCalendarPage() {
                             title="Time off"
                           />
                         ))}
-                        {slots.map((m) => <Cell key={m} id={`cell:|${inst.id}|${m}`} top={y(m)} />)}
+                        {slots.map((m) => <Cell key={m} id={`cell:|${inst.id}|${m}`} top={y(m)} onTap={picked ? () => tapCell(inst.id, m) : undefined} />)}
                         {board.lessons.filter((l) => l.instructorId === inst.id).map((l) => {
                           const s0 = minuteOf(l.startAt, day, tz);
                           const e0 = resizePreview?.id === l.id ? resizePreview.endMinute : minuteOf(l.endAt, day, tz);
-                          return <LessonBlock key={l.id} lesson={l} top={y(s0)} height={y(e0) - y(s0)} tz={tz} onResizeStart={onResizeStart} onMakeSolo={(l) => makeSolo.mutate(l)} />;
+                          return (
+                            <LessonBlock
+                              key={l.id} lesson={l} top={y(s0)} height={y(e0) - y(s0)} tz={tz}
+                              onResizeStart={onResizeStart} onMakeSolo={(l) => makeSolo.mutate(l)}
+                              picked={picked?.type === "lesson" && picked.lesson.id === l.id} onTap={tapLesson}
+                            />
+                          );
                         })}
                         {hl && (
                           <div

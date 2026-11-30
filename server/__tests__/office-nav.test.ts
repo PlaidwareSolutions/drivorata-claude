@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { OFFICE_HUBS, findHubPage, visibleHubs } from "../../client/src/lib/office-nav";
 
 const OLD_MENU = [
-  "/admin", "/admin/packages", "/admin/calendar", "/admin/driving", "/admin/slots", "/admin/online-courses",
+  "/admin", "/admin/packages", "/admin/calendar", "/admin/driving", "/admin/online-courses",
   "/admin/enrollments", "/admin/payments", "/admin/forms", "/admin/instructor-availability", "/admin/vehicles",
   "/admin/members", "/admin/promotions", "/admin/announcement", "/admin/locations", "/admin/testimonials",
   "/admin/faqs", "/admin/settings",
@@ -23,6 +23,11 @@ test("every old menu page is a tab of exactly one hub", () => {
   }
   const all = OFFICE_HUBS.flatMap((h) => h.pages.map((p) => p.url));
   assert.equal(new Set(all).size, all.length, "no page in two hubs");
+});
+
+test("SCH-6: open slots live under Availability", () => {
+  assert.equal(findHubPage("/admin/slots")?.page.url, "/admin/instructor-availability");
+  assert.deepEqual(OFFICE_HUBS.find((h) => h.key === "schedule")?.pages.map((p) => p.title), ["Lessons", "Classes", "Availability"]);
 });
 
 test("detail pages light up their hub", () => {

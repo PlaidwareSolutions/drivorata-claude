@@ -971,21 +971,16 @@ export default function SchedulePage() {
       <Tabs defaultValue="sessions">
         <div className="flex items-center justify-between gap-4 flex-wrap mb-6">
           <div className="flex items-center gap-3 flex-wrap">
-            <h1 className="text-2xl font-bold">Schedule</h1>
+            <h1 className="text-2xl font-bold">Classes</h1>
             <LocationFilterIndicator appliesHere />
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <TabsList>
               <TabsTrigger value="sessions" data-testid="tab-sessions">Classes</TabsTrigger>
               <TabsTrigger value="calendar" data-testid="tab-calendar">Calendar</TabsTrigger>
+              {/* SCH-6: class groups sit next to their classes. */}
+              <TabsTrigger value="groups" data-testid="tab-class-groups">Class groups</TabsTrigger>
             </TabsList>
-            <Button
-              variant="outline"
-              onClick={() => { setOfferingsCreateOnOpen(false); setManageOfferingsOpen(true); }}
-              data-testid="button-manage-offerings"
-            >
-              <Calendar className="h-4 w-4 mr-1" /> Manage Cohorts
-            </Button>
             <Button
               variant="outline"
               onClick={() => setBulkAssignOpen(true)}
@@ -996,7 +991,7 @@ export default function SchedulePage() {
             <Dialog open={createDialogOpen} onOpenChange={(open) => { setCreateDialogOpen(open); if (!open) createForm.reset(defaultFormValues); }}>
               <DialogTrigger asChild>
                 <Button data-testid="button-create-session">
-                  <Plus className="h-4 w-4 mr-1" /> Create Session
+                  <Plus className="h-4 w-4 mr-1" /> Create class
                 </Button>
               </DialogTrigger>
               <DialogContent className="max-h-[90vh] overflow-y-auto">
@@ -2107,6 +2102,9 @@ export default function SchedulePage() {
               </div>
             );
           })()}
+        </TabsContent>
+        <TabsContent value="groups">
+          <ScheduleOfferingsPage embedded hidePageHeader />
         </TabsContent>
       </Tabs>
 

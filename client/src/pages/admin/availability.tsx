@@ -47,6 +47,7 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Clock, Plus, Pencil, Trash2, MapPin, User, XCircle, Check, CalendarOff } from "lucide-react";
 import { useState, useEffect } from "react";
+import PublishedSlotsPage from "@/pages/admin/published-slots";
 import type { InstructorAvailability, InstructorTimeOff, Location } from "@shared/schema";
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -233,6 +234,15 @@ export default function AvailabilityPage() {
   const canManageAll = hasAnyRole("platform_admin", "tenant_admin", "office_manager");
   const instructorOnly = !canManageAll && hasAnyRole("instructor");
   const selfId = (user as any)?.id as string | undefined;
+  // SCH-6: "Students can book" (open slots) is a tab of this page for the office.
+  const [tab, setTabState] = useState<"hours" | "book">(() =>
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "book" ? "book" : "hours");
+  const setTab = (t: "hours" | "book") => {
+    setTabState(t);
+    const url = new URL(window.location.href);
+    if (t === "book") url.searchParams.set("tab", "book"); else url.searchParams.delete("tab");
+    window.history.replaceState(null, "", url.pathname + url.search);
+  };
   const [timeOffOpen, setTimeOffOpen] = useState(false);
   const [timeOffDraft, setTimeOffDraft] = useState({ instructorId: "", startAt: "", endAt: "", reason: "" });
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
@@ -476,10 +486,31 @@ export default function AvailabilityPage() {
     return acc;
   }, {});
 
+  const tabBar = canManageAll ? (
+    <div className="inline-flex rounded-md border p-0.5 mb-6" role="tablist" data-testid="tabs-availability">
+      {([["hours", "Weekly hours and time off"], ["book", "Students can book"]] as const).map(([k, label]) => (
+        <Button key={k} size="sm" variant={tab === k ? "secondary" : "ghost"} role="tab" aria-selected={tab === k}
+          onClick={() => setTab(k)} data-testid={`tab-availability-${k}`}>{label}</Button>
+      ))}
+    </div>
+  ) : null;
+
+  if (canManageAll && tab === "book") {
+    return (
+      <div className="p-6">
+        <h1 className="text-2xl font-bold mb-4">Availability</h1>
+        {tabBar}
+        <PublishedSlotsPage embedded />
+      </div>
+    );
+  }
+
   return (
     <div className="p-6">
+      {canManageAll && <h1 className="text-2xl font-bold mb-4">Availability</h1>}
+      {tabBar}
       <div className="flex items-center justify-between gap-4 flex-wrap mb-6">
-        <h1 className="text-2xl font-bold">Instructor Availability</h1>
+        <h1 className={canManageAll ? "text-lg font-semibold" : "text-2xl font-bold"}>{canManageAll ? "Instructor hours" : "My availability"}</h1>
         {isSchoolAdmin && (
           <label className="flex items-center gap-2 text-sm" data-testid="toggle-instructor-approval">
             <Switch

@@ -30,7 +30,7 @@ interface Slot {
   startAt: string; endAt: string; status: "OPEN" | "BOOKED" | "WITHDRAWN"; sessionId: number | null;
 }
 
-export default function PublishedSlotsPage() {
+export default function PublishedSlotsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { currentTenant } = useTenant();
   const tenantId = currentTenant?.tenant.id;
   const { toast } = useToast();
@@ -103,8 +103,8 @@ export default function PublishedSlotsPage() {
 
   if (!tenantId) return null;
   return (
-    <div className="p-4 sm:p-6 max-w-5xl mx-auto space-y-4">
-      <h1 className="text-2xl font-bold">Open slots</h1>
+    <div className={embedded ? "max-w-5xl space-y-4" : "p-4 sm:p-6 max-w-5xl mx-auto space-y-4"}>
+      {!embedded && <h1 className="text-2xl font-bold">Students can book</h1>}
       <p className="text-sm text-muted-foreground">
         Publish driving time for students to book themselves, online or in their account. Time you don't publish stays for the office to book.
       </p>

@@ -348,8 +348,9 @@ export default function SchedulePage() {
     lastName: string;
     email: string;
     status: string;
-    classroomHoursCompleted?: number;
-    drivingHoursCompleted?: number;
+    /** MOD-4: hours left from the ledger. */
+    creditClassroom?: number;
+    creditDrive?: number;
     packageId?: number;
     packageSnapshotJson?: { name?: string; classroomHoursRequired?: number; driveHoursRequired?: number } | null;
     package?: { name: string; classroomHours?: number; driveHours?: number } | null;
@@ -385,11 +386,8 @@ export default function SchedulePage() {
       .map((e) => {
         let blockReason: string | null = null;
         let blockType: "credits" | null = null;
-        const snapshot = e.packageSnapshotJson;
-        const classroomRequired = snapshot?.classroomHoursRequired ?? 0;
-        const driveRequired = snapshot?.driveHoursRequired ?? 0;
-        const classroomRemaining = Math.max(0, classroomRequired - (e.classroomHoursCompleted ?? 0));
-        const driveRemaining = Math.max(0, driveRequired - (e.drivingHoursCompleted ?? 0));
+        const classroomRemaining = Math.max(0, e.creditClassroom ?? 0);
+        const driveRemaining = Math.max(0, e.creditDrive ?? 0);
 
         const isDriveType2 = sessionType === "DRIVE" || sessionType === "BTW_OBSERVATION" || sessionType === "BTW_PRACTICE" || sessionType === "ROAD_TEST";
         if (sessionType === "CLASSROOM" && classroomRemaining <= 0) {
@@ -2437,8 +2435,8 @@ export default function SchedulePage() {
                           const pkgName = snapshot?.name || enrollment.package?.name;
                           const classroomReq = snapshot?.classroomHoursRequired ?? 0;
                           const driveReq = snapshot?.driveHoursRequired ?? 0;
-                          const classroomRem = Math.max(0, classroomReq - (enrollment.classroomHoursCompleted ?? 0));
-                          const driveRem = Math.max(0, driveReq - (enrollment.drivingHoursCompleted ?? 0));
+                          const classroomRem = Math.max(0, enrollment.creditClassroom ?? 0);
+                          const driveRem = Math.max(0, enrollment.creditDrive ?? 0);
                           return (
                             <div
                               key={enrollment.id}

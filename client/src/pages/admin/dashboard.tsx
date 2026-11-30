@@ -931,7 +931,7 @@ function StudentView({ stats, isLoading }: { stats: any; isLoading: boolean }) {
                     <div>
                       <p className="text-sm font-medium">Enrollment #{e.id}</p>
                       <p className="text-xs text-muted-foreground">
-                        Classroom: {e.classroomHoursCompleted ?? 0}h | Drive: {e.drivingHoursCompleted ?? 0}h
+                        Hours left: classroom {e.hoursLeft?.classroom ?? 0}h, driving {e.hoursLeft?.drive ?? 0}h
                       </p>
                     </div>
                   </div>

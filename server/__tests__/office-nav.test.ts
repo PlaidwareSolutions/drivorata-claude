@@ -1,0 +1,40 @@
+// NAV-1: every page of the old 17-item office menu has a home in one of the
+// seven hubs, reachable in two clicks (hub, then tab).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { OFFICE_HUBS, findHubPage, visibleHubs } from "../../client/src/lib/office-nav";
+
+const OLD_MENU = [
+  "/admin", "/admin/packages", "/admin/calendar", "/admin/driving", "/admin/slots", "/admin/online-courses",
+  "/admin/enrollments", "/admin/payments", "/admin/forms", "/admin/instructor-availability", "/admin/vehicles",
+  "/admin/members", "/admin/promotions", "/admin/announcement", "/admin/locations", "/admin/testimonials",
+  "/admin/faqs", "/admin/settings",
+];
+
+test("seven hubs in the agreed order", () => {
+  assert.deepEqual(OFFICE_HUBS.map((h) => h.title), ["Today", "Schedule", "Students", "Programs", "Money", "Website", "Settings"]);
+});
+
+test("every old menu page is a tab of exactly one hub", () => {
+  for (const url of OLD_MENU) {
+    const homes = OFFICE_HUBS.filter((h) => h.pages.some((p) => p.url === url));
+    assert.equal(homes.length, 1, url);
+    assert.equal(findHubPage(url)?.page.url, url);
+  }
+  const all = OFFICE_HUBS.flatMap((h) => h.pages.map((p) => p.url));
+  assert.equal(new Set(all).size, all.length, "no page in two hubs");
+});
+
+test("detail pages light up their hub", () => {
+  assert.equal(findHubPage("/admin/students/student:12")?.hub.key, "students");
+  assert.equal(findHubPage("/admin/packages/4/cohorts/9")?.hub.key, "programs");
+  assert.equal(findHubPage("/admin/enrollments?tab=x")?.hub.key, "students");
+  assert.equal(findHubPage("/admin/")?.hub.key, "today");
+  assert.equal(findHubPage("/admin/messages"), null);
+});
+
+test("Website only for schools with a storefront", () => {
+  assert.ok(visibleHubs(true).some((h) => h.key === "website"));
+  assert.ok(!visibleHubs(false).some((h) => h.key === "website"));
+  assert.equal(visibleHubs(false).length, 6);
+});

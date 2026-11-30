@@ -44,8 +44,9 @@ import {
   Monitor,
   UserCircle,
   CreditCard,
-  FileText, CalendarCheck } from "lucide-react";
+  FileText, CalendarCheck, Sun, Wallet } from "lucide-react";
 import { Link, useLocation } from "wouter";
+import { findHubPage, visibleHubs, type HubKey } from "@/lib/office-nav";
 import { useTenant } from "@/lib/tenant-context";
 import { usePlatform } from "@/lib/platform-context";
 import { useAffiliate } from "@/lib/affiliate-context";
@@ -146,7 +147,18 @@ export function AppSidebar() {
     });
   };
 
-  const managementItems = [
+  // NAV-1: office staff see the seven hubs; each page shows its hub's tabs.
+  const hubIcons: Record<HubKey, typeof LayoutDashboard> = {
+    today: Sun, schedule: Calendar, students: GraduationCap, programs: Package,
+    money: Wallet, website: Globe, settings: Settings,
+  };
+  const activeHub = findHubPage(location)?.hub.key;
+  const officeItems = visibleHubs(currentTenant?.tenant.websiteEnabled !== false).map((h) => ({
+    key: h.key, title: h.title, url: h.pages[0].url, icon: hubIcons[h.key],
+  }));
+
+  // Instructors and students keep their own short menu until Wave 3.
+  const managementItems = isAdmin ? [] : [
     { title: "Dashboard", url: "/admin", icon: LayoutDashboard, show: true },
     { title: "Packages", url: "/admin/packages", icon: Package, show: isAdmin },
     { title: "Calendar", url: "/admin/calendar", icon: Calendar, show: isAdmin || isInstructor },
@@ -235,6 +247,29 @@ export function AppSidebar() {
             <SidebarGroup>
               <SidebarGroupContent>
                 <SidebarMenu>
+                  {officeItems.map((item) => {
+                    const total = item.key === "students"
+                      ? (pendingCashCount?.count || 0) + (attentionCounts?.awaitingApproval || 0)
+                      : 0;
+                    return (
+                      <SidebarMenuItem key={item.key}>
+                        <SidebarMenuButton asChild data-active={activeHub === item.key}>
+                          <Link href={item.url} onClick={() => setOpenMobile(false)} data-testid={`link-hub-${item.key}`}>
+                            <item.icon className="h-4 w-4" />
+                            <span className="flex-1">{item.title}</span>
+                            {total > 0 && (
+                              <span
+                                className="ml-auto inline-flex items-center justify-center rounded-full bg-amber-500 text-white text-[10px] font-semibold min-w-[18px] h-[18px] px-1"
+                                data-testid="pill-enrollment-attention"
+                              >
+                                {total}
+                              </span>
+                            )}
+                          </Link>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    );
+                  })}
                   {managementItems.map((item) => {
                     const total = item.url === "/admin/enrollments"
                       ? (pendingCashCount?.count || 0) + (attentionCounts?.awaitingApproval || 0)
@@ -275,20 +310,6 @@ export function AppSidebar() {
               <div className="flex items-center gap-1">
                 <SidebarMenuButton
                   asChild
-                  data-active={location === "/admin/settings"}
-                  className="flex-1"
-                >
-                  <Link
-                    href="/admin/settings"
-                    onClick={() => setOpenMobile(false)}
-                    data-testid="link-school-settings"
-                  >
-                    <Settings className="h-4 w-4" />
-                    <span>Settings</span>
-                  </Link>
-                </SidebarMenuButton>
-                <SidebarMenuButton
-                  asChild
                   data-active={location === "/admin/guide"}
                   className="flex-1"
                 >
@@ -298,7 +319,7 @@ export function AppSidebar() {
                     data-testid="link-reference-guide"
                   >
                     <HelpCircle className="h-4 w-4" />
-                    <span>Guide</span>
+                    <span>Help</span>
                   </Link>
                 </SidebarMenuButton>
               </div>

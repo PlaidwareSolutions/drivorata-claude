@@ -18,6 +18,7 @@ import { PlatformSidebar } from "@/components/platform-sidebar";
 import { AffiliateSidebar } from "@/components/affiliate-sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AdminHeaderControls } from "@/components/admin-header-controls";
+import { OfficeHubTabs } from "@/components/office-hub-tabs";
 import { HeaderStudentSearch } from "@/components/admin/student-search";
 import { HeaderRightControls } from "@/components/header-right-controls";
 import { SchoolSelector } from "@/components/school-selector";
@@ -205,8 +206,10 @@ function SchoolPickerEmptyState() {
 }
 
 function AdminLayout() {
-  const { isLoading: tenantsLoading, tenants, currentTenant } = useTenant();
+  const { isLoading: tenantsLoading, tenants, currentTenant, hasAnyRole } = useTenant();
   const { isPlatformMember } = usePlatform();
+  // NAV-1: office staff get the hub menu and its tabs.
+  const isOfficeUser = hasAnyRole("platform_admin", "tenant_admin", "office_manager");
   const [location, setLocation] = useLocation();
 
   const tenantId = currentTenant?.tenant.id;
@@ -260,6 +263,7 @@ function AdminLayout() {
             </header>
             {currentTenant?.tenant?.previewMode && <PreviewModeBanner />}
             <main className="flex-1 overflow-auto">
+              {currentTenant && isOfficeUser && <OfficeHubTabs websiteEnabled={currentTenant.tenant.websiteEnabled !== false} />}
               {!currentTenant ? (
               <Switch>
                 <Route path="/admin/guide" component={ReferenceGuidePage} />

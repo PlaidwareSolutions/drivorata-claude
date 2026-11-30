@@ -114,6 +114,7 @@ import { registerPlatformRoutes } from "./platform-routes";
 import { registerFormRoutes } from "./forms/routes";
 import { registerSlotRoutes } from "./slots/routes";
 import { offersFor, registerShopRoutes } from "./shop/add-ons";
+import { ChargeError, registerStorefrontChargeRoutes, startChargesCheckout } from "./shop/charges";
 import { releaseSlotForSession } from "./slots/service";
 import {
   generateEnrollmentPurchasePDF,
@@ -231,6 +232,7 @@ export async function registerRoutes(
   registerFormRoutes(app, isAuthenticated);
   registerSlotRoutes(app, isAuthenticated, requireApiKey);
   registerShopRoutes(app, isAuthenticated, requireApiKey);
+  registerStorefrontChargeRoutes(app, requireApiKey);
 
   async function requireAffiliate(req: any, res: Response, next: NextFunction) {
     const userId = req.user?.claims?.sub;
@@ -3485,30 +3487,11 @@ export async function registerRoutes(
       if (!access) return;
       const enrollment = await storage.getEnrollmentById(Number(req.body?.enrollmentId), tenantId);
       if (!enrollment || !canActOnEnrollment(access, enrollment)) return res.status(404).json({ message: "Enrollment not found" });
-      const owed = await storage.listCharges(tenantId, { enrollmentIds: [enrollment.id], status: "OWED" });
-      if (owed.length === 0) return res.status(400).json({ message: "Nothing owed" });
-      const settings = await storage.getTenantPaymentSettings(tenantId);
-      const provider = preferredCardProvider(settings);
-      if (!settings || !provider) return res.status(400).json({ message: "Card payments aren't set up. Please pay at the office." });
-      const amountCents = owed.reduce((n, c) => n + c.amountCents, 0);
-      const payment = await storage.createPayment({
-        tenantId, enrollmentId: null, provider, status: "CREATED", amountCents, currency: "USD",
-        idempotencyKey: crypto.randomUUID(),
-        metadataJson: { kind: "charges", chargeIds: owed.map((c) => c.id), enrollmentId: enrollment.id },
-      } as any);
       const back = `${getRequestBaseUrl(req)}/admin/my-bookings`;
-      const result = await startCardCheckout(provider, settings, payment, {
-        amountCents, currency: "USD",
-        description: `Fees${payment.reference ? ` (${payment.reference})` : ""}`,
-        reference: payment.reference,
-        customerEmail: enrollment.email,
-        successUrl: `${back}?feesPaid=1`,
-        cancelUrl: `${back}?feesCancelled=1`,
-        metadata: { tenantId: String(tenantId), paymentId: String(payment.id), reference: payment.reference ?? "", kind: "charges" },
-      });
-      await storage.updatePayment(payment.id, { providerOrderId: result.providerOrderId, status: "PENDING" } as any);
-      res.json({ redirectUrl: result.redirectUrl, paymentId: payment.id, amountCents });
+      const out = await startChargesCheckout(tenantId, enrollment, { success: `${back}?feesPaid=1`, cancel: `${back}?feesCancelled=1` });
+      res.json(out);
     } catch (err: any) {
+      if (err instanceof ChargeError) return res.status(err.status).json({ message: err.message, code: err.code });
       console.error("Failed to start fee checkout:", err);
       res.status(500).json({ message: "Could not start the payment" });
     }

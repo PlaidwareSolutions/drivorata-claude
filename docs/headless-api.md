@@ -978,7 +978,7 @@ GET /api/public/tenant/:slug/student/family
 → { "email": "pat@example.com", "isGuardian": true, "balanceCents": 2500,
     "needsYou": [ { "childKey": "student:41", "enrollmentId": null, "kind": "pay", "text": "Ann: $25.00 to pay" },
                   { "childKey": "student:42", "enrollmentId": 815, "kind": "step", "text": "Bob: Upload your learner permit" } ],
-    "children": [ { "key": "student:41", "firstName": "Ann", "lastName": "Lee", "isYou": false, "owedCents": 2500,
+    "children": [ { "key": "student:41", "firstName": "Ann", "lastName": "Lee", "isYou": false, "owedCents": 2500, "tuitionCents": 0,
                     "enrollments": [ { "id": 812, "packageName": "Teen Complete",
                       "step": { "label": "Driving lessons", "current": 4, "total": 8, "complete": false, "action": "Book your next lesson" },
                       "hoursLeft": { "classroom": 0, "drive": 5 },
@@ -1103,3 +1103,17 @@ The student comes back to `successUrl` with `ref=<reference>` added. Don't
 trust the redirect: ask `GET /checkout/:reference/status` until `state` is
 `paid` (it checks the card processor live while pending), then refetch
 `/student/charges`. Paying lifts the `FEES_OWED` booking block.
+
+What's left of a program's price (a child's `tuitionCents` on the family
+view, which is `owedCents` less fees) is paid the same way:
+
+```
+POST /api/public/tenant/:slug/student/balance/checkout
+     { "enrollmentId": 812, "successUrl"?: "https://…", "cancelUrl"?: "https://…" }
+→ 200 { "redirectUrl", "paymentId", "reference", "amountCents" }   // amountCents = that child's tuitionCents
+→ 400 { "code": "NOTHING_OWED" | "PAYMENT_PROVIDER_NOT_CONFIGURED" | "INVALID_DATA" }
+```
+
+Only for enrollments already running (confirmed, active, in progress,
+awaiting approval, completed); an unpaid enrollment pays through its own
+checkout.

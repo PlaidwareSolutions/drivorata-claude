@@ -50,6 +50,8 @@ export interface FamilyChild {
     roadTest: Eligibility | null;
   }>;
   owedCents: number;
+  /** Program prices not yet paid (owedCents less fees). */
+  tuitionCents: number;
 }
 
 export interface Family {
@@ -141,7 +143,7 @@ export async function familyFor(tenantId: number, email: string, now = new Date(
       if (nowStep?.action && !j?.complete) needsYou.push({ childKey: key, enrollmentId: e.id, text: `${es[0].firstName}: ${nowStep.action}`, kind: "step" });
     }
     if (owedCents > 0) needsYou.unshift({ childKey: key, enrollmentId: null, text: `${es[0].firstName}: $${(owedCents / 100).toFixed(2)} to pay`, kind: "pay" });
-    children.push({ key, firstName: es[0].firstName, lastName: es[0].lastName, isYou, enrollments: rows, owedCents });
+    children.push({ key, firstName: es[0].firstName, lastName: es[0].lastName, isYou, enrollments: rows, owedCents, tuitionCents: Math.max(0, charged - paidCents) });
   }
   children.sort((a, b) => Number(b.isYou) - Number(a.isYou) || a.firstName.localeCompare(b.firstName));
   return { email: me, isGuardian, children, balanceCents: children.reduce((n, c) => n + c.owedCents, 0), needsYou };

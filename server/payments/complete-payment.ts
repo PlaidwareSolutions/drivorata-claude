@@ -3,6 +3,7 @@ import { db } from "../db";
 import { payments } from "@shared/schema";
 import { storage } from "../storage";
 import { activateCart, activateEnrollment, type ActivationOptions } from "./activation-service";
+import { syncJourneySoon } from "../lib/journey";
 
 // The one way a provider payment becomes COMPLETED: the Stripe webhook, the
 // reconciliation job and admin recovery all come through here. The status
@@ -68,6 +69,13 @@ export async function completeProviderPayment(
     if (!applied) console.error(`[Payments] payment ${won.id} is for add-on ${addOnId}, which was already applied or not found`);
     const enrollmentId = Number((meta as any).enrollmentId);
     return { completed: true, enrollmentIds: Number.isInteger(enrollmentId) ? [enrollmentId] : [] };
+  }
+
+  // FEE-2: what's left of a program price, for an enrollment that is already
+  // running. The payment row is the record; there is nothing to activate.
+  if ((won.metadataJson as { kind?: unknown } | null)?.kind === "balance") {
+    if (won.enrollmentId) syncJourneySoon(won.tenantId, won.enrollmentId);
+    return { completed: true, enrollmentIds: won.enrollmentId ? [won.enrollmentId] : [] };
   }
 
   // A Stripe Checkout page stays payable for 24h, but the expiry job gives up

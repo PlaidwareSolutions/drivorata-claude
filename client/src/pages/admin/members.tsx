@@ -74,7 +74,9 @@ const roleLabels: Record<string, string> = {
   parent: "Parent",
 };
 
-const allRoles = ["tenant_admin", "office_manager", "instructor", "student", "parent"];
+// MOD-5: Team is staff only. Students and parents live under Students.
+const allRoles = ["tenant_admin", "office_manager", "instructor"];
+const STAFF_ROLES = new Set(allRoles);
 
 const roleVariants: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
   platform_admin: "default",
@@ -501,6 +503,7 @@ export default function MembersPage() {
 
   const filteredMembers = useMemo(() => {
     return members.filter((m) => {
+      if (!STAFF_ROLES.has(m.role)) return false;
       if (selectedLocationId !== null) {
         const scope = m.locationScope as any;
         if (scope === "ALL" || scope === null || scope === undefined) {
@@ -873,10 +876,13 @@ export default function MembersPage() {
   return (
     <div className="p-6">
       <div className="flex items-center justify-between gap-4 flex-wrap mb-6">
-        <h1 className="text-2xl font-bold" data-testid="text-members-heading">Members</h1>
+        <div>
+          <h1 className="text-2xl font-bold" data-testid="text-members-heading">Team</h1>
+          <p className="text-sm text-muted-foreground">Staff, with their roles and locations. Students and parents are under Students.</p>
+        </div>
         <Button onClick={openInviteDialog} data-testid="button-invite-member">
           <UserPlus className="h-4 w-4 mr-2" />
-          Invite Member
+          Invite staff
         </Button>
       </div>
 
@@ -1189,8 +1195,6 @@ export default function MembersPage() {
                         <SelectItem value="tenant_admin">School Admin</SelectItem>
                         <SelectItem value="office_manager">Office Manager</SelectItem>
                         <SelectItem value="instructor">Instructor</SelectItem>
-                        <SelectItem value="student">Student</SelectItem>
-                        <SelectItem value="parent">Parent</SelectItem>
                       </SelectContent>
                     </Select>
                     <FormMessage />

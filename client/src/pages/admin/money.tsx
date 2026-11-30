@@ -14,6 +14,7 @@ import { LocationFilterIndicator } from "@/components/admin/location-filter-indi
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 interface Row { key: string; name: string; cents: number; payments: number }
@@ -110,15 +111,15 @@ export function MoneyRevenuePage() {
             <CardHeader className="pb-2"><CardTitle className="text-base">Refunds</CardTitle></CardHeader>
             <CardContent>
               {data.refunds.length === 0 ? <p className="text-sm text-muted-foreground">No refunds in these dates.</p> : (
-                <Table>
+                <Table className="table-stack">
                   <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Student</TableHead><TableHead>Reference</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
                   <TableBody>
                     {data.refunds.map((r, i) => (
                       <TableRow key={`${r.paymentId}-${i}`}>
                         <TableCell>{format(new Date(r.at), "MMM d, yyyy")}</TableCell>
-                        <TableCell>{r.studentName ?? "Unknown"}</TableCell>
-                        <TableCell className="font-mono text-xs">{r.reference ?? `#${r.paymentId}`}</TableCell>
-                        <TableCell className="text-right tabular-nums">{money(r.amountCents)}</TableCell>
+                        <TableCell data-label="Student">{r.studentName ?? "Unknown"}</TableCell>
+                        <TableCell className="font-mono text-xs" data-label="Reference">{r.reference ?? `#${r.paymentId}`}</TableCell>
+                        <TableCell className="text-right tabular-nums" data-label="Amount">{money(r.amountCents)}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -150,14 +151,19 @@ export function MoneyBalancesPage() {
           </p>
           {rows.length > 0 && (
             <Card><CardContent className="p-0">
-              <Table>
-                <TableHeader><TableRow><TableHead>Student</TableHead><TableHead>Contact</TableHead><TableHead className="text-right">Owed</TableHead></TableRow></TableHeader>
+              <Table className="table-stack">
+                <TableHeader><TableRow><TableHead>Student</TableHead><TableHead>Contact</TableHead><TableHead className="text-right">Owed</TableHead><TableHead className="w-0"><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
                 <TableBody>
                   {rows.map((b) => (
                     <TableRow key={b.key} data-testid={`row-balance-${b.key}`}>
                       <TableCell><Link href={`/admin/students/${encodeURIComponent(b.key)}`} className="font-medium hover:underline">{b.name}</Link></TableCell>
-                      <TableCell className="text-sm text-muted-foreground">{[b.email, b.phone].filter(Boolean).join(" · ")}</TableCell>
-                      <TableCell className="text-right tabular-nums font-medium">{money(b.balanceCents)}</TableCell>
+                      <TableCell className="text-sm text-muted-foreground [overflow-wrap:anywhere]" data-label="Contact">{[b.email, b.phone].filter(Boolean).join(" · ")}</TableCell>
+                      <TableCell className="text-right tabular-nums font-medium" data-label="Owed">{money(b.balanceCents)}</TableCell>
+                      <TableCell className="text-right stack-full">
+                        <Button asChild size="sm" variant="outline" className="w-full sm:w-auto" data-testid={`button-balance-pay-${b.key}`}>
+                          <Link href={`/admin/students/${encodeURIComponent(b.key)}?tab=payments`}>Take payment</Link>
+                        </Button>
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

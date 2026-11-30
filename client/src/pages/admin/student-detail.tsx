@@ -1357,7 +1357,7 @@ function BookingsTable({
         <Card>
           <CardContent className="p-0">
             <div className="overflow-x-auto">
-              <table className="w-full" data-testid={testId}>
+              <table className="w-full table-stack" data-testid={testId}>
                 <thead>
                   <tr className="border-b text-left text-sm text-muted-foreground">
                     <th className="px-4 py-3 font-medium">Lesson</th>
@@ -1392,12 +1392,12 @@ function BookingsTable({
                             <span className="text-sm text-muted-foreground">Lesson #{booking.sessionId}</span>
                           )}
                         </td>
-                        <td className="px-4 py-3">
+                        <td data-label="Type" className="px-4 py-3">
                           <Badge variant="outline" className="text-xs">
                             {COMPONENT_LABELS[booking.componentType] || session?.type || "N/A"}
                           </Badge>
                         </td>
-                        <td className="px-4 py-3">
+                        <td data-label="When" className="px-4 py-3">
                           {session ? (
                             <div>
                               <p className="text-sm">{formatDate(session.startAt)}</p>
@@ -1409,16 +1409,16 @@ function BookingsTable({
                             <span className="text-sm text-muted-foreground">--</span>
                           )}
                         </td>
-                        <td className="px-4 py-3 hidden md:table-cell text-sm" data-testid={`text-booking-instructor-${booking.id}`}>
+                        <td data-label="Instructor" className="px-4 py-3 hidden md:table-cell text-sm" data-testid={`text-booking-instructor-${booking.id}`}>
                           {booking.instructorName || <span className="text-muted-foreground">--</span>}
                         </td>
-                        <td className="px-4 py-3 hidden md:table-cell text-sm" data-testid={`text-booking-vehicle-${booking.id}`}>
+                        <td data-label="Vehicle" className="px-4 py-3 hidden md:table-cell text-sm" data-testid={`text-booking-vehicle-${booking.id}`}>
                           {booking.vehicleName || <span className="text-muted-foreground">--</span>}
                         </td>
-                        <td className="px-4 py-3 hidden lg:table-cell">
+                        <td data-label="Location" className="px-4 py-3 hidden lg:table-cell">
                           <span className="text-sm text-muted-foreground">{loc?.name || "--"}</span>
                         </td>
-                        <td className="px-4 py-3">
+                        <td data-label="Status" className="px-4 py-3">
                           <Badge variant={getBookingBadgeVariant(booking.status)}>
                             {bookingStatusLabels[booking.status] || booking.status}
                           </Badge>

@@ -293,3 +293,20 @@
     inset: -1px;
   }
 }
+
+/* G1: on phones, a table marked .table-stack shows each row as a card.
+   The first cell is the card's title; every other cell shows its
+   data-label on the left and its value on the right. */
+@media (max-width: 639px) {
+  table.table-stack thead { display: none; }
+  table.table-stack, table.table-stack tbody { display: block; width: 100%; }
+  table.table-stack tr { display: flex; flex-direction: column; padding: 10px 0; }
+  table.table-stack td { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 3px 14px; text-align: right; border: 0; min-width: 0; }
+  table.table-stack td > * { min-width: 0; }
+  table.table-stack tr:not(:has(> td.stack-title)) > td:first-child, table.table-stack td.stack-title { display: block; text-align: left; padding-bottom: 6px; }
+  table.table-stack td.stack-title { order: -1; }
+  table.table-stack td[data-label]::before { content: attr(data-label); flex: none; font-size: 0.8125rem; color: hsl(var(--muted-foreground)); text-align: left; }
+  table.table-stack td[data-label=""]::before, table.table-stack td.stack-hide { display: none; }
+  table.table-stack td.stack-full { display: block; text-align: left; }
+  table.table-stack td[colspan] { display: block; text-align: center; }
+}

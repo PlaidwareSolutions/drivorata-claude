@@ -966,7 +966,7 @@ export default function MembersPage() {
         <Card>
           <CardContent className="p-0">
             <div className="overflow-x-auto">
-              <table className="w-full" data-testid="table-members">
+              <table className="w-full table-stack" data-testid="table-members">
                 <thead>
                   <tr className="border-b text-left text-sm text-muted-foreground">
                     <th className="px-4 py-3 font-medium">Member</th>
@@ -1015,7 +1015,7 @@ export default function MembersPage() {
                             </div>
                           </div>
                         </td>
-                        <td className="px-4 py-3">
+                        <td data-label="Role" className="px-4 py-3">
                           <div className="space-y-1.5">
                             {group.roles.map((r) => (
                               <div key={r.id} className="flex items-start gap-1.5 flex-wrap" data-testid={`role-row-${group.key}-${r.role}`}>
@@ -1033,7 +1033,7 @@ export default function MembersPage() {
                             ))}
                           </div>
                         </td>
-                        <td className="px-4 py-3">
+                        <td data-label="Status" className="px-4 py-3">
                           <Badge
                             variant={group.status === "ACTIVE" ? "secondary" : group.status === "DISABLED" ? "destructive" : "outline"}
                             data-testid={`badge-member-status-${group.key}`}

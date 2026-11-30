@@ -24,6 +24,7 @@ import { HeaderRightControls } from "@/components/header-right-controls";
 import { SchoolSelector } from "@/components/school-selector";
 import { PreviewModeBanner } from "@/components/preview-mode-banner";
 import { PracticeBanner } from "@/components/practice-school";
+import { SchoolSuspendedScreen, SchoolSuspendedBanner, useSchoolLocked } from "@/components/school-suspended";
 import { PlatformBackground } from "@/components/platform-background";
 import NotFound from "@/pages/not-found";
 import Landing from "@/pages/landing";
@@ -214,6 +215,9 @@ function AdminLayout() {
   // NAV-1: office staff get the hub menu and its tabs.
   const isOfficeUser = hasAnyRole("platform_admin", "tenant_admin", "office_manager");
   const [location, setLocation] = useLocation();
+  // LOCK-1: a suspended school's staff see one screen; platform staff get a banner.
+  const schoolLocked = useSchoolLocked();
+  const lockedOut = schoolLocked && !isPlatformMember && !hasAnyRole("platform_admin");
 
   const tenantId = currentTenant?.tenant.id;
   const { data: profileData } = useQuery<{ needsCompletion: boolean }>({
@@ -223,7 +227,7 @@ function AdminLayout() {
       if (!res.ok) return { needsCompletion: false };
       return res.json();
     },
-    enabled: !!tenantId,
+    enabled: !!tenantId && !lockedOut,
   });
 
   useEffect(() => {
@@ -242,6 +246,10 @@ function AdminLayout() {
 
   if (tenants.length === 0 && !isPlatformMember) {
     return <CreateTenant />;
+  }
+
+  if (lockedOut) {
+    return <SchoolSuspendedScreen />;
   }
 
   const style = {
@@ -265,6 +273,7 @@ function AdminLayout() {
               <HeaderRightControls />
             </header>
             {currentTenant?.tenant?.previewMode && !currentTenant.tenant.practiceOfTenantId && <PreviewModeBanner />}
+            {schoolLocked && <SchoolSuspendedBanner />}
             <PracticeBanner />
             <main className="flex-1 overflow-auto">
               {currentTenant && isOfficeUser && <OfficeHubTabs websiteEnabled={currentTenant.tenant.websiteEnabled !== false} />}

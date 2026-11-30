@@ -15,6 +15,7 @@ import { expandAvailabilityWindows, formatSessionTime } from "./lib/availability
 import { suggestSlots } from "./lib/slot-suggestions";
 import { purposeProblem } from "@shared/vehicles";
 import { checkDrivingDrop, checkPairJoin, loadDrivingResources, studentBusy, vehiclesFor } from "./scheduling/driving";
+import { schoolLockGuard, publicSchoolLockGuard, getSchoolLock, getSchoolLocks, STOREFRONT_LOCK_MESSAGE, sendStorefrontLocked } from "./auth/school-lock";
 import { locationScopeGuard, scopeFor, filterToScope, inScope, allowedLocationIds } from "./auth/location-scope";
 import { getClientIp, getRequestBaseUrl, platformBaseUrl } from "./lib/request";
 import { syncPortalHostname } from "./cloudflare/portal-hostnames";
@@ -231,6 +232,10 @@ export async function registerRoutes(
 ): Promise<Server> {
   await setupAuth(app);
   registerAuthRoutes(app);
+  // LOCK-1: suspended schools (and their practice schools) are locked out.
+  // Mounted before every module that registers school or storefront routes.
+  app.use("/api/tenants/:tenantId", schoolLockGuard);
+  app.use("/api/public/tenant/:slug", publicSchoolLockGuard);
   registerObjectStorageRoutes(app, { requireAuth: isAuthenticated });
   registerPlatformRoutes(app);
   registerFormRoutes(app, isAuthenticated);
@@ -406,7 +411,10 @@ export async function registerRoutes(
           grouped.set(m.tenant.id, { ...m, roles: [m.role] });
         }
       }
-      res.json(Array.from(grouped.values()));
+      // LOCK-1: tell the office which schools are suspended.
+      const rows = Array.from(grouped.values());
+      const locks = await getSchoolLocks(rows.map((r) => r.tenant.id));
+      res.json(rows.map((r) => ({ ...r, schoolLocked: locks.get(r.tenant.id) === true })));
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch tenants" });
     }
@@ -466,7 +474,7 @@ export async function registerRoutes(
       }
       const tenant = await storage.getTenant(id);
       if (!tenant) return res.status(404).json({ message: "Tenant not found" });
-      res.json(tenant);
+      res.json({ ...tenant, schoolLocked: (await getSchoolLock(id)).locked });
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch tenant" });
     }
@@ -5855,6 +5863,11 @@ export async function registerRoutes(
         }
       }
 
+      // LOCK-1: a suspended school's storefront key stops working.
+      if ((await getSchoolLock(keyRecord.tenantId)).locked) {
+        return sendStorefrontLocked(res);
+      }
+
       req.apiKeyTenantId = keyRecord.tenantId;
       storage.updateApiKeyLastUsed(keyRecord.id).catch(() => {});
       next();
@@ -6379,6 +6392,7 @@ export async function registerRoutes(
       if (!tenant || !tenant.active) {
         return res.status(404).json({ message: "School not found" });
       }
+      if ((await getSchoolLock(tenant.id)).locked) return sendStorefrontLocked(res);
       res.json({ slug: tenant.slug, tenantId: tenant.id, name: tenant.name });
     } catch (error) {
       res.status(500).json({ message: "Failed to resolve tenant" });
@@ -7190,6 +7204,9 @@ export async function registerRoutes(
     if (!cart) return { ok: false, status: 404, message: "Cart not found" };
     if (req.apiKeyTenantId && cart.tenantId !== req.apiKeyTenantId) {
       return { ok: false, status: 403, message: "Cart does not belong to this school" };
+    }
+    if ((await getSchoolLock(cart.tenantId)).locked) {
+      return { ok: false, status: 403, message: STOREFRONT_LOCK_MESSAGE };
     }
     return { ok: true, cart };
   }

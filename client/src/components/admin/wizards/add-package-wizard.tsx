@@ -86,13 +86,13 @@ type CreatePackagePayload = Omit<PackageFormValues, "price" | "locationPriceOver
 };
 
 const FULL_STEPS: WizardStep[] = [
-  { key: "package", title: "Package" },
-  { key: "cohorts", title: "Cohorts" },
-  { key: "sessions", title: "Sessions" },
+  { key: "package", title: "Program" },
+  { key: "cohorts", title: "Class groups" },
+  { key: "sessions", title: "Classes" },
   { key: "review", title: "Review" },
 ];
 const SIMPLE_STEPS: WizardStep[] = [
-  { key: "package", title: "Package" },
+  { key: "package", title: "Program" },
   { key: "review", title: "Review" },
 ];
 
@@ -272,7 +272,7 @@ export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackage
       const raw = localStorage.getItem(draftKey);
       if (raw) {
         const parsed = JSON.parse(raw) as { pkg?: PackageFormValues; cohorts?: CohortDraft[]; stepIdx?: number };
-        if (window.confirm("Resume your in-progress package draft?")) {
+        if (window.confirm("Resume your in-progress program draft?")) {
           if (parsed.pkg) form.reset(parsed.pkg);
           if (Array.isArray(parsed.cohorts)) setCohorts(parsed.cohorts);
           setStepIdx(typeof parsed.stepIdx === "number" ? parsed.stepIdx : 0);
@@ -379,10 +379,10 @@ export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackage
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "package-locations"] });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "schedule-offerings"] });
       if (result.kind === "local") {
-        toast({ title: "Draft saved", description: "Reopen Add Package to resume." });
+        toast({ title: "Draft saved", description: "Reopen Add Program to resume." });
       } else {
         clearDraft();
-        toast({ title: "Saved", description: "Resume setup from the package row anytime." });
+        toast({ title: "Saved", description: "Resume setup from the program row anytime." });
       }
       onOpenChange(false);
     },
@@ -424,7 +424,7 @@ export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackage
       },
     }));
     setCohorts((prev) => [...prev, ...drafts]);
-    toast({ title: `Imported ${drafts.length} cohort${drafts.length === 1 ? "" : "s"}` });
+    toast({ title: `Imported ${drafts.length} class group${drafts.length === 1 ? "" : "s"}` });
   }
   function removeCohort(idx: number) {
     setCohorts((prev) => prev.filter((_, i) => i !== idx));
@@ -594,7 +594,7 @@ export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackage
             await addCohortToExistingPackage(existingPackageId, c, i);
           } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
-            throw new Error(`Cohort #${i + 1} "${c.name}": ${msg}`);
+            throw new Error(`Class group #${i + 1} "${c.name}": ${msg}`);
           }
         }
         return;
@@ -606,7 +606,7 @@ export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackage
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "packages"] });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "package-locations"] });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "schedule-offerings"] });
-      toast({ title: existingPackageId ? "Package updated" : "Package created" });
+      toast({ title: existingPackageId ? "Program updated" : "Program created" });
       clearDraft();
       form.reset(defaultFormValues);
       setCohorts([]);
@@ -615,9 +615,9 @@ export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackage
     },
     onError: (err) => {
       const description = err instanceof Error ? err.message : String(err);
-      console.error("[add-package-wizard] save failed:", err);
+      console.error("[add-program-wizard] save failed:", err);
       toast({
-        title: "Failed to save package",
+        title: "Failed to save program",
         description,
         variant: "destructive",
       });
@@ -645,10 +645,10 @@ export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackage
     <WizardShell
       open={open}
       onOpenChange={onOpenChange}
-      title={existingPackageId ? "Resume Package Setup" : "Add Package"}
+      title={existingPackageId ? "Resume Program Setup" : "Add Program"}
       description={isSimple
         ? "Create a non-cohort package (no cohorts/sessions)."
-        : "Create a package and (optionally) add cohorts and sessions in one flow."}
+        : "Create a program and (optionally) add class groups and classes in one flow."}
       steps={STEPS}
       currentStepIndex={stepIdx}
       onBack={() => setStepIdx((i) => Math.max(0, i - 1))}
@@ -659,8 +659,8 @@ export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackage
       isSubmitting={submitMut.isPending}
       submitLabel={
         existingPackageId
-          ? (isSimple ? "Save Package" : "Save Cohorts")
-          : "Create Package"
+          ? (isSimple ? "Save Program" : "Save Class groups")
+          : "Create Program"
       }
       testIdPrefix="add-package-wizard"
       isDirty={isDirty}
@@ -683,14 +683,14 @@ export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackage
           <div className="space-y-3">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <p className="text-sm text-muted-foreground">
-                Add 0 or more cohorts (classroom offerings) for this package.
+                Add 0 or more class groups (classroom class groups) for this program.
               </p>
               <div className="flex items-center gap-2">
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
-                  onClick={() => downloadCohortTemplate(form.getValues("name") || "Package")}
+                  onClick={() => downloadCohortTemplate(form.getValues("name") || "Program")}
                   data-testid="button-download-cohort-template"
                   title="Download an Excel template with one sample row"
                 >
@@ -703,7 +703,7 @@ export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackage
                   onClick={() => setImportOpen(true)}
                   disabled={!form.getValues("name")}
                   data-testid="button-import-cohorts"
-                  title={form.getValues("name") ? "Import cohorts from an Excel file" : "Set the package name on Step 1 first"}
+                  title={form.getValues("name") ? "Import class groups from an Excel file" : "Set the program name on Step 1 first"}
                 >
                   <Upload className="h-3.5 w-3.5 mr-1" /> Import from Excel
                 </Button>
@@ -713,7 +713,7 @@ export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackage
               </div>
             </div>
             {cohorts.length === 0 && (
-              <p className="text-xs text-muted-foreground italic">No cohorts yet. You can also add them later from Cohorts.</p>
+              <p className="text-xs text-muted-foreground italic">No class groups yet. You can also add them later from Class groups.</p>
             )}
             {cohorts.map((c, idx) => (
               <Card key={idx} data-testid={`card-cohort-${idx}`}>
@@ -734,7 +734,7 @@ export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackage
                     <Input
                       value={c.name}
                       onChange={(e) => patchCohort(idx, { name: e.target.value })}
-                      placeholder="e.g. Summer Teen Session A"
+                      placeholder="e.g. Summer Teen Class A"
                       data-testid={`input-cohort-name-${idx}`}
                       disabled={!!c.offeringId}
                     />
@@ -801,7 +801,7 @@ export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackage
                     <div className="rounded border p-2 space-y-2">
                       {c.offeringId && (
                         <p className="text-[11px] text-muted-foreground italic">
-                          Saved cohort with no sessions yet — configure recurrence to add sessions.
+                          Saved class group with no classes yet — configure recurrence to add classes.
                         </p>
                       )}
                       <label className="flex items-center gap-2 cursor-pointer text-sm">
@@ -810,7 +810,7 @@ export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackage
                           onCheckedChange={(v) => patchRecurrence(idx, { enabled: v === true })}
                           data-testid={`checkbox-recurrence-${idx}`}
                         />
-                        <span>Generate recurring sessions</span>
+                        <span>Generate recurring classes</span>
                       </label>
                       {c.recurrence.enabled && (
                         <div className="space-y-2">
@@ -860,11 +860,11 @@ export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackage
                               <Input type="date" value={c.recurrence.endDate} onChange={(e) => patchRecurrence(idx, { endDate: e.target.value })} />
                             </div>
                             <div className="space-y-1">
-                              <Label className="text-xs">Session start time</Label>
+                              <Label className="text-xs">Class start time</Label>
                               <Input type="time" value={c.recurrence.startTime} onChange={(e) => patchRecurrence(idx, { startTime: e.target.value })} />
                             </div>
                             <div className="space-y-1">
-                              <Label className="text-xs">Session end time</Label>
+                              <Label className="text-xs">Class end time</Label>
                               <Input type="time" value={c.recurrence.endTime} onChange={(e) => patchRecurrence(idx, { endTime: e.target.value })} />
                             </div>
                           </div>
@@ -911,7 +911,7 @@ export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackage
         {!isSimple && stepIdx === 2 && (
           <div className="space-y-3">
             {cohorts.length === 0 && (
-              <p className="text-sm text-muted-foreground italic">No cohorts to preview.</p>
+              <p className="text-sm text-muted-foreground italic">No class groups to preview.</p>
             )}
             {cohorts.map((c, idx) => {
               const occs = occurrencesPerCohort[idx];
@@ -919,13 +919,13 @@ export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackage
               return (
                 <Card key={idx} data-testid={`card-session-preview-${idx}`}>
                   <CardContent className="p-3 space-y-2 text-sm">
-                    <div className="font-medium">{c.name || `Cohort ${idx + 1}`}</div>
+                    <div className="font-medium">{c.name || `Class group ${idx + 1}`}</div>
                     {c.offeringId && (c.existingSessionCount ?? 0) > 0 ? (
                       <p className="text-muted-foreground text-xs">
                         Already has {c.existingSessionCount} saved session{c.existingSessionCount === 1 ? "" : "s"}.
                       </p>
                     ) : !c.recurrence.enabled ? (
-                      <p className="text-muted-foreground text-xs">No recurring sessions configured.</p>
+                      <p className="text-muted-foreground text-xs">No recurring classes configured.</p>
                     ) : tooMany ? (
                       <p className="text-destructive text-xs inline-flex items-center gap-1">
                         <AlertTriangle className="h-3.5 w-3.5" /> {occs.length} sessions exceeds the 200-session limit. Narrow the date range.
@@ -958,11 +958,11 @@ export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackage
           <div className="space-y-3 text-sm">
             <Card>
               <CardContent className="p-3 space-y-1">
-                <div className="font-medium">Package</div>
+                <div className="font-medium">Program</div>
                 <div className="text-muted-foreground text-xs">
                   {form.getValues().name || "(unnamed)"} — ${form.getValues().price}
                   {" · "}
-                  {isSimple ? "Non-cohort" : "Cohort"}
+                  {isSimple ? "Single item" : "Class group"}
                 </div>
                 <div className="text-muted-foreground text-xs">
                   Sellable on its own: {form.getValues().sellableStandalone ? "Yes" : "No"} ·
@@ -973,16 +973,16 @@ export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackage
             {!isSimple && (
               <Card>
                 <CardContent className="p-3 space-y-1">
-                  <div className="font-medium">Cohorts ({cohorts.length})</div>
+                  <div className="font-medium">Class groups ({cohorts.length})</div>
                   {cohorts.length === 0 ? (
-                    <p className="text-muted-foreground text-xs">No cohorts.</p>
+                    <p className="text-muted-foreground text-xs">No class groups.</p>
                   ) : (
                     <ul className="text-xs text-muted-foreground space-y-1">
                       {cohorts.map((c, i) => (
                         <li key={i} data-testid={`text-review-cohort-${i}`}>
                           {c.name} — {c.startsDate} → {c.endsDate}, capacity {c.capacity}
-                          {c.recurrence.enabled && ` · ${occurrencesPerCohort[i].length} sessions`}
-                          {c.offeringId && ` · saved (${c.existingSessionCount ?? 0} sessions)`}
+                          {c.recurrence.enabled && ` · ${occurrencesPerCohort[i].length} classes`}
+                          {c.offeringId && ` · saved (${c.existingSessionCount ?? 0} classes)`}
                         </li>
                       ))}
                     </ul>

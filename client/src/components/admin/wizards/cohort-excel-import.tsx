@@ -137,9 +137,9 @@ export async function parseCohortWorkbook(
   const foundPackageName = packageNameCell != null ? String(packageNameCell).trim() : "";
   const norm = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
   if (!foundPackageName) {
-    errors.push("Row 1 is empty — it must contain the package name.");
+    errors.push("Row 1 is empty — it must contain the program name.");
   } else if (norm(foundPackageName) !== norm(expectedPackageName)) {
-    errors.push(`Row 1 package name mismatch. Expected "${expectedPackageName}" but found "${foundPackageName}".`);
+    errors.push(`Row 1 program name mismatch. Expected "${expectedPackageName}" but found "${foundPackageName}".`);
   }
 
   // Row 2: headers — must match REQUIRED_HEADERS exactly (in order, case-insensitive)
@@ -206,7 +206,7 @@ export async function parseCohortWorkbook(
     if (instrName) {
       const id = instrByName.get(instrName.toLowerCase());
       if (id == null) {
-        warnings.push(`Row ${rowNum}: INSTRUCTOR "${instrName}" not found — cohort will be created without an instructor.`);
+        warnings.push(`Row ${rowNum}: INSTRUCTOR "${instrName}" not found — class group will be created without an instructor.`);
       } else {
         instructorId = id;
       }
@@ -278,13 +278,13 @@ export function downloadCohortTemplate(packageName: string) {
       "7:00 PM",             // START TIME
       "9:00 PM",             // END TIME
       "X", "X", "X", "X", "", "", "",  // MON-SUN
-      "Sample evening cohort",          // COMMENTS
+      "Sample evening class group",          // COMMENTS
     ],
   ];
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   // Merge row 1 across all 15 columns for readability
   ws["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: REQUIRED_HEADERS.length - 1 } }];
-  XLSX.utils.book_append_sheet(wb, ws, "Cohorts");
+  XLSX.utils.book_append_sheet(wb, ws, "Class groups");
   const safe = packageName.replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "") || "cohorts";
   XLSX.writeFile(wb, `${safe}_cohorts_template.xlsx`);
 }
@@ -336,7 +336,7 @@ export function CohortImportDialog({ open, onOpenChange, packageName, locations,
     >
       <DialogContent className="max-w-2xl" data-testid="dialog-cohort-import">
         <DialogHeader>
-          <DialogTitle>Import cohorts from Excel</DialogTitle>
+          <DialogTitle>Import class groups from Excel</DialogTitle>
           <DialogDescription>
             Row 1 must be the package name <strong>"{packageName}"</strong>. Row 2 must contain these headers in order:
             {" "}{REQUIRED_HEADERS.join(", ")}. Each subsequent row creates one cohort with recurring sessions on the days marked with X.
@@ -394,7 +394,7 @@ export function CohortImportDialog({ open, onOpenChange, packageName, locations,
             <Alert data-testid="alert-import-ready">
               <CheckCircle2 className="h-4 w-4" />
               <AlertDescription>
-                Ready to import <strong>{result.cohorts.length}</strong> cohort{result.cohorts.length === 1 ? "" : "s"}.
+                Ready to import <strong>{result.cohorts.length}</strong> class group{result.cohorts.length === 1 ? "" : "s"}.
                 {result.warnings.length > 0 && (
                   <ScrollArea className="max-h-32 mt-2">
                     <div className="text-xs space-y-0.5">
@@ -436,7 +436,7 @@ export function CohortImportDialog({ open, onOpenChange, packageName, locations,
             disabled={!result || result.errors.length > 0 || result.cohorts.length === 0}
             data-testid="button-confirm-import"
           >
-            Import {result?.cohorts.length ? `${result.cohorts.length} cohort${result.cohorts.length === 1 ? "" : "s"}` : ""}
+            Import {result?.cohorts.length ? `${result.cohorts.length} class group${result.cohorts.length === 1 ? "" : "s"}` : ""}
           </Button>
         </DialogFooter>
       </DialogContent>

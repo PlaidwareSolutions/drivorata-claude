@@ -244,8 +244,8 @@ function StaleCreditReminderControls({ tenantId }: { tenantId: number }) {
       <PopoverContent className="w-72" align="end">
         <div className="space-y-3">
           <div>
-            <p className="text-sm font-medium">Stale-credit reminders</p>
-            <p className="text-xs text-muted-foreground">Automatically email and notify students with unused credits and no upcoming bookings.</p>
+            <p className="text-sm font-medium">Stale-hours reminders</p>
+            <p className="text-xs text-muted-foreground">Automatically email and notify students with unused hours and no upcoming bookings.</p>
           </div>
           <div className="flex items-center justify-between">
             <Label htmlFor="reminder-enabled" className="text-sm">Enabled</Label>
@@ -406,7 +406,7 @@ function SetupHealthCard({ tenantId }: { tenantId: number | undefined }) {
                 </Link>
               </div>
               <p className="text-xs text-muted-foreground mb-2">
-                Students who buy these packages won't have a cohort to join.
+                Students who buy these programs won't have a class group to join.
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {data.packagesWithoutOfferings.slice(0, 8).map((p) => (
@@ -435,7 +435,7 @@ function SetupHealthCard({ tenantId }: { tenantId: number | undefined }) {
                 </Link>
               </div>
               <p className="text-xs text-muted-foreground mb-2">
-                These cohorts are visible to students but have nothing to attend.
+                These class groups are visible to students but have nothing to attend.
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {data.publishedOfferingsWithoutSessions.slice(0, 8).map((o) => (
@@ -586,8 +586,8 @@ function QuickActionsPanel({ tenantId }: { tenantId: number }) {
     },
     {
       key: "package",
-      label: "New Package",
-      description: "Add a course package",
+      label: "New Program",
+      description: "Add a course program",
       icon: Package,
       onClick: () => setAddPackageOpen(true),
       testId: "quick-action-new-package",
@@ -595,7 +595,7 @@ function QuickActionsPanel({ tenantId }: { tenantId: number }) {
     },
     {
       key: "offering",
-      label: "New Cohort",
+      label: "New Class group",
       description: "Schedule cohort / class",
       icon: BookOpen,
       onClick: () => setLocation("/admin/calendar?manageOfferings=1&new=1"),
@@ -604,8 +604,8 @@ function QuickActionsPanel({ tenantId }: { tenantId: number }) {
     },
     {
       key: "schedule-session",
-      label: "Schedule Session",
-      description: "Open the create-session dialog",
+      label: "Schedule Lesson",
+      description: "Open the create-lesson dialog",
       icon: Wand2,
       onClick: () => goCreate("/admin/calendar"),
       testId: "quick-action-generate-sessions",
@@ -728,15 +728,15 @@ function AdminView({ stats, isLoading, tenantId }: { stats: any; isLoading: bool
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 mb-6">
         <StatCard title="Total Enrollments" value={stats?.totalEnrollments ?? 0} icon={GraduationCap} loading={isLoading} subtitle={`${stats?.recentEnrollmentsCount ?? 0} in last 30 days`} href="/admin/enrollments" />
         <StatCard title="Total Revenue" value={formatCurrency(stats?.totalRevenue ?? 0)} icon={DollarSign} loading={isLoading} href="/admin/payment-settings" />
-        <StatCard title="Sessions Today" value={stats?.todaySessions ?? 0} icon={Calendar} loading={isLoading} subtitle={`${stats?.weekSessions ?? 0} this week`} href="/admin/calendar" />
+        <StatCard title="Lessons Today" value={stats?.todaySessions ?? 0} icon={Calendar} loading={isLoading} subtitle={`${stats?.weekSessions ?? 0} this week`} href="/admin/calendar" />
         <StatCard title="Team Members" value={stats?.totalMembers ?? 0} icon={Users} loading={isLoading} href="/admin/members" />
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <StatCard title="Packages" value={stats?.totalPackages ?? 0} icon={Package} loading={isLoading} href="/admin/packages" />
+        <StatCard title="Programs" value={stats?.totalPackages ?? 0} icon={Package} loading={isLoading} href="/admin/packages" />
         <StatCard title="Locations" value={stats?.totalLocations ?? 0} icon={MapPin} loading={isLoading} href="/admin/locations" />
         <StatCard title="Vehicles" value={stats?.totalVehicles ?? 0} icon={Car} loading={isLoading} href="/admin/vehicles" />
-        <StatCard title="Total Sessions" value={stats?.totalSessions ?? 0} icon={CalendarDays} loading={isLoading} href="/admin/calendar" />
+        <StatCard title="Total Lessons" value={stats?.totalSessions ?? 0} icon={CalendarDays} loading={isLoading} href="/admin/calendar" />
       </div>
 
       {/* Quick Actions sit between the stat cards and Setup Health, per spec. */}
@@ -779,8 +779,8 @@ function AdminView({ stats, isLoading, tenantId }: { stats: any; isLoading: bool
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <div>
-              <CardTitle className="text-base">Upcoming Sessions</CardTitle>
-              <CardDescription>Next scheduled sessions</CardDescription>
+              <CardTitle className="text-base">Upcoming Lessons</CardTitle>
+              <CardDescription>Next scheduled lessons</CardDescription>
             </div>
             <Button variant="outline" size="sm" asChild>
               <Link href="/admin/calendar" data-testid="link-view-all-sessions">View All</Link>
@@ -792,7 +792,7 @@ function AdminView({ stats, isLoading, tenantId }: { stats: any; isLoading: bool
                 {[1, 2, 3].map((i) => <Skeleton key={i} className="h-12 w-full" />)}
               </div>
             ) : (stats?.upcomingSessions ?? []).length === 0 ? (
-              <p className="text-sm text-muted-foreground text-center py-4">No upcoming sessions</p>
+              <p className="text-sm text-muted-foreground text-center py-4">No upcoming lessons</p>
             ) : (
               <div className="space-y-2">
                 {(stats?.upcomingSessions ?? []).map((s: any) => (
@@ -858,16 +858,16 @@ function InstructorView({ stats, isLoading }: { stats: any; isLoading: boolean }
   return (
     <>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
-        <StatCard title="My Sessions Today" value={instrData.myTodaySessions ?? 0} icon={Calendar} loading={isLoading} href="/admin/my-sessions" />
-        <StatCard title="Upcoming Sessions" value={instrData.myUpcomingSessionsCount ?? 0} icon={CalendarDays} loading={isLoading} href="/admin/my-sessions" />
+        <StatCard title="My Lessons Today" value={instrData.myTodaySessions ?? 0} icon={Calendar} loading={isLoading} href="/admin/my-sessions" />
+        <StatCard title="Upcoming Lessons" value={instrData.myUpcomingSessionsCount ?? 0} icon={CalendarDays} loading={isLoading} href="/admin/my-sessions" />
         <StatCard title="My Availability" value="Manage" icon={Clock} loading={false} href="/admin/instructor-availability" />
       </div>
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <div>
-            <CardTitle className="text-base">My Upcoming Sessions</CardTitle>
-            <CardDescription>Sessions assigned to you</CardDescription>
+            <CardTitle className="text-base">My Upcoming Lessons</CardTitle>
+            <CardDescription>Lessons assigned to you</CardDescription>
           </div>
           <Button variant="outline" size="sm" asChild>
             <Link href="/admin/my-sessions" data-testid="link-view-my-sessions">View All</Link>
@@ -879,7 +879,7 @@ function InstructorView({ stats, isLoading }: { stats: any; isLoading: boolean }
               {[1, 2, 3].map((i) => <Skeleton key={i} className="h-12 w-full" />)}
             </div>
           ) : (instrData.myUpcomingSessions ?? []).length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-4">No upcoming sessions assigned to you</p>
+            <p className="text-sm text-muted-foreground text-center py-4">No upcoming lessons assigned to you</p>
           ) : (
             <div className="space-y-2">
               {(instrData.myUpcomingSessions ?? []).map((s: any) => (
@@ -946,7 +946,7 @@ function StudentView({ stats, isLoading }: { stats: any; isLoading: boolean }) {
         <CardHeader className="flex flex-row items-center justify-between">
           <div>
             <CardTitle className="text-base">My Upcoming Bookings</CardTitle>
-            <CardDescription>Sessions you are booked into</CardDescription>
+            <CardDescription>Lessons you are booked into</CardDescription>
           </div>
           <Button variant="outline" size="sm" asChild>
             <Link href="/admin/my-bookings" data-testid="link-view-my-bookings">View All</Link>
@@ -967,7 +967,7 @@ function StudentView({ stats, isLoading }: { stats: any; isLoading: boolean }) {
                     <Badge variant="outline" className="text-xs">
                       {b.status}
                     </Badge>
-                    <p className="text-sm font-medium">Session #{b.sessionId}</p>
+                    <p className="text-sm font-medium">Lesson #{b.sessionId}</p>
                   </div>
                   <span className="text-xs text-muted-foreground">{formatDateTime(b.createdAt)}</span>
                 </div>

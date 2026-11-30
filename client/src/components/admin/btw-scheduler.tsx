@@ -120,7 +120,7 @@ export function BtwScheduler({ tenantId, enrollmentId }: Props) {
       return res.json();
     },
     onSuccess: () => {
-      toast({ title: "Session scheduled" });
+      toast({ title: "Lesson scheduled" });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "enrollments", enrollmentId, "components"] });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "sessions"] });
       setOpen(false);
@@ -176,7 +176,7 @@ export function BtwScheduler({ tenantId, enrollmentId }: Props) {
         <Alert variant="destructive">
           <AlertTriangle className="h-4 w-4" />
           <AlertDescription data-testid={`gate-msg-${enrollmentId}`}>
-            In-class component must be completed at this school before BTW or Road Test sessions can be scheduled
+            In-class component must be completed at this school before BTW or Road Test lessons can be scheduled
             ({comps.inClassAttended}/{comps.inClassRequired} hours done).{" "}
             <a
               href="https://www.tdlr.texas.gov/driver/driver.htm"
@@ -296,7 +296,7 @@ export function BtwScheduler({ tenantId, enrollmentId }: Props) {
               disabled={!instructorId || !startAt || !endAt || durationInvalid || slotConflict || slotOutsideWindow || create.isPending}
               data-testid={`button-create-btw-${enrollmentId}`}
             >
-              {create.isPending ? "Scheduling..." : "Schedule Session"}
+              {create.isPending ? "Scheduling..." : "Schedule Lesson"}
             </Button>
           </div>
         </div>

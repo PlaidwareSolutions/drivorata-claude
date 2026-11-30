@@ -301,7 +301,7 @@ export function PrivateLessonWizard({ tenantId, open, onOpenChange }: Props) {
       open={open}
       onOpenChange={handleClose}
       title="Schedule Private Lesson"
-      description="Book a one-on-one BTW or road test session for a confirmed student."
+      description="Book a one-on-one BTW or road test lesson for a confirmed student."
       steps={STEPS}
       currentStepIndex={stepIdx}
       onBack={() => setStepIdx((i) => Math.max(0, i - 1))}
@@ -310,7 +310,7 @@ export function PrivateLessonWizard({ tenantId, open, onOpenChange }: Props) {
       canGoBack={stepIdx > 0}
       canGoNext={stepValid[stepIdx]}
       isSubmitting={submitMutation.isPending}
-      submitLabel="Schedule Session"
+      submitLabel="Schedule Lesson"
       testIdPrefix="private-lesson"
       isDirty={isDirty}
     >
@@ -336,7 +336,7 @@ export function PrivateLessonWizard({ tenantId, open, onOpenChange }: Props) {
               onChange={(e) => setOnlyWithDriveCredits(e.target.checked)}
               data-testid="checkbox-pl-only-with-credits"
             />
-            <span>Only show students with available drive credits</span>
+            <span>Only show students with available drive hours</span>
           </label>
           <div className="border rounded-md max-h-64 overflow-y-auto">
             {filteredEnrollments.length === 0 ? (
@@ -369,7 +369,7 @@ export function PrivateLessonWizard({ tenantId, open, onOpenChange }: Props) {
           </div>
           {enrollmentId !== null && selectedDriveBalance === 0 && (
             <p className="text-xs text-destructive" data-testid="text-pl-no-credits-warning">
-              This student has no remaining drive credits. The booking will likely be rejected.
+              This student has no remaining drive hours. The booking will likely be rejected.
             </p>
           )}
         </div>
@@ -397,7 +397,7 @@ export function PrivateLessonWizard({ tenantId, open, onOpenChange }: Props) {
               <RadioGroupItem value="ROAD_TEST" id="ct-road" data-testid="radio-pl-type-road" />
               <div className="flex-1">
                 <Label htmlFor="ct-road" className="font-medium cursor-pointer">Road test</Label>
-                <p className="text-xs text-muted-foreground">Final TDLR road test session.</p>
+                <p className="text-xs text-muted-foreground">Final TDLR road test lesson.</p>
               </div>
             </div>
           </RadioGroup>

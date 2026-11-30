@@ -364,7 +364,7 @@ export default function PromotionsPage() {
                   )} />
                   <FormField control={form.control} name="packageId" render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Linked Package</FormLabel>
+                      <FormLabel>Linked Program</FormLabel>
                       <Select value={field.value?.toString() ?? "none"} onValueChange={(v) => field.onChange(v === "none" ? null : parseInt(v))}>
                         <FormControl>
                           <SelectTrigger data-testid="select-package">
@@ -372,7 +372,7 @@ export default function PromotionsPage() {
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
-                          <SelectItem value="none">No Package</SelectItem>
+                          <SelectItem value="none">No Program</SelectItem>
                           {packages?.map((pkg) => (
                             <SelectItem key={pkg.id} value={pkg.id.toString()}>{pkg.name}</SelectItem>
                           ))}
@@ -542,7 +542,7 @@ export default function PromotionsPage() {
                     <div className="flex items-center gap-3 mt-2 text-xs text-muted-foreground">
                       {locationName && <span>Location: {locationName}</span>}
                       {!locationName && <span>School-wide</span>}
-                      {packageName && <span>Package: {packageName}</span>}
+                      {packageName && <span>Program: {packageName}</span>}
                       {promo.validFrom && <span>From: {new Date(promo.validFrom).toLocaleDateString()}</span>}
                       {promo.validUntil && <span>Until: {new Date(promo.validUntil).toLocaleDateString()}</span>}
                       <span>Order: {promo.sortOrder}</span>

@@ -247,7 +247,7 @@ function VehicleFormFields({ form, locations }: { form: ReturnType<typeof useFor
         name="bufferMinutes"
         render={({ field }) => (
           <FormItem>
-            <FormLabel>Buffer between sessions (minutes)</FormLabel>
+            <FormLabel>Buffer between lessons (minutes)</FormLabel>
             <FormControl>
               <Input type="number" min={0} max={240} step={5} {...field} data-testid="input-vehicle-buffer" />
             </FormControl>

@@ -105,7 +105,7 @@ export default function PackageDetailPage() {
       if (!res.ok) throw new Error("Failed");
       const all: PackageType[] = await res.json();
       const found = all.find((p) => p.id === packageId);
-      if (!found) throw new Error("Package not found");
+      if (!found) throw new Error("Program not found");
       return found;
     },
     enabled: !!tenantId && !!packageId,
@@ -305,9 +305,9 @@ export default function PackageDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "packages", packageId, "single"] });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "package-locations"] });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "packages", packageId, "locations"] });
-      toast({ title: "Package updated" });
+      toast({ title: "Program updated" });
     },
-    onError: () => toast({ title: "Failed to update package", variant: "destructive" }),
+    onError: () => toast({ title: "Failed to update program", variant: "destructive" }),
   });
 
   if (!currentTenant) {
@@ -335,7 +335,7 @@ export default function PackageDetailPage() {
         <Card>
           <CardContent className="py-12 text-center text-muted-foreground">
             <PackageIcon className="h-10 w-10 mx-auto mb-3 opacity-50" />
-            <p>Package not found</p>
+            <p>Program not found</p>
           </CardContent>
         </Card>
       </div>
@@ -349,7 +349,7 @@ export default function PackageDetailPage() {
     <div className="p-6">
       <Breadcrumbs
         items={[
-          { label: "Packages", href: "/admin/packages" },
+          { label: "Programs", href: "/admin/packages" },
           { label: pkg.name },
         ]}
       />
@@ -438,13 +438,13 @@ export default function PackageDetailPage() {
             )}
             <Card>
               <CardContent className="p-4">
-                <p className="text-xs text-muted-foreground">Cohorts</p>
+                <p className="text-xs text-muted-foreground">Class groups</p>
                 <p className="text-xl font-semibold" data-testid="text-pkg-offerings-count">{offerings.length}</p>
               </CardContent>
             </Card>
             <Card>
               <CardContent className="p-4">
-                <p className="text-xs text-muted-foreground">Upcoming sessions</p>
+                <p className="text-xs text-muted-foreground">Upcoming classes</p>
                 <p className="text-xl font-semibold" data-testid="text-pkg-sessions-count">{upcomingSessionsCount}</p>
               </CardContent>
             </Card>
@@ -462,10 +462,10 @@ export default function PackageDetailPage() {
         <TabsList data-testid="tabs-package-detail">
           <TabsTrigger value="overview" data-testid="tab-overview"><Layers className="h-4 w-4 mr-1" />Overview</TabsTrigger>
           {isCohortBased && (
-            <TabsTrigger value="offerings" data-testid="tab-offerings"><Calendar className="h-4 w-4 mr-1" />Cohorts ({offerings.length})</TabsTrigger>
+            <TabsTrigger value="offerings" data-testid="tab-offerings"><Calendar className="h-4 w-4 mr-1" />Class groups ({offerings.length})</TabsTrigger>
           )}
           {isCohortBased && (
-            <TabsTrigger value="sessions" data-testid="tab-sessions"><Clock className="h-4 w-4 mr-1" />Sessions ({sessions.length})</TabsTrigger>
+            <TabsTrigger value="sessions" data-testid="tab-sessions"><Clock className="h-4 w-4 mr-1" />Classes ({sessions.length})</TabsTrigger>
           )}
           <TabsTrigger value="enrollments" data-testid="tab-enrollments"><Users className="h-4 w-4 mr-1" />Enrollments ({enrollmentsList.length})</TabsTrigger>
           <TabsTrigger value="financials" data-testid="tab-financials"><DollarSign className="h-4 w-4 mr-1" />Financials</TabsTrigger>
@@ -515,7 +515,7 @@ export default function PackageDetailPage() {
 
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-base">Package configuration</CardTitle>
+                  <CardTitle className="text-base">Program configuration</CardTitle>
                   <CardDescription>Basics, pricing, audience, sales channels and availability.</CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -528,7 +528,7 @@ export default function PackageDetailPage() {
               <Card className="mt-4">
                 <CardHeader>
                   <CardTitle className="text-base">Components</CardTitle>
-                  <CardDescription>What's bundled in this package.</CardDescription>
+                  <CardDescription>What's bundled in this program.</CardDescription>
                 </CardHeader>
                 <CardContent>
                   <PackageComponentsManager tenantId={tenantId} packageId={pkg.id} />
@@ -575,9 +575,9 @@ export default function PackageDetailPage() {
             >
               <AlertTriangle className="h-4 w-4 mt-0.5 flex-none" />
               <div>
-                <div className="font-medium">No published cohorts</div>
+                <div className="font-medium">No published class groups</div>
                 <div className="text-xs">
-                  This Cohort package has cohorts but none are PUBLISHED, so it won't appear bookable on the storefront. Publish at least one cohort or add a new one.
+                  This class-group program has class groups but none are PUBLISHED, so it won't appear bookable on the storefront. Publish at least one class group or add a new one.
                 </div>
               </div>
             </div>
@@ -589,18 +589,18 @@ export default function PackageDetailPage() {
             >
               <AlertTriangle className="h-4 w-4 mt-0.5 flex-none" />
               <div>
-                <div className="font-medium">No cohorts yet</div>
+                <div className="font-medium">No class groups yet</div>
                 <div className="text-xs">
-                  This Cohort package has no cohorts yet, so it won't appear bookable on the storefront.
+                  This class-group program has no class groups yet, so it won't appear bookable on the storefront.
                 </div>
               </div>
             </div>
           )}
           <div id="schedule-offerings" data-testid="section-schedule-offerings">
             <div className="mb-3">
-              <h2 className="text-lg font-semibold">Cohorts</h2>
+              <h2 className="text-lg font-semibold">Class groups</h2>
               <p className="text-sm text-muted-foreground">
-                Cohorts (sessions/courses) for this package. Add, edit, or generate sessions inline.
+                Class groups (classes/courses) for this program. Add, edit, or generate classes inline.
               </p>
             </div>
             <ScheduleOfferingsPage
@@ -614,8 +614,8 @@ export default function PackageDetailPage() {
         <TabsContent value="sessions" className="mt-4">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Sessions for this package</CardTitle>
-              <CardDescription>Classroom sessions from linked cohorts plus drive sessions students on this package can book.</CardDescription>
+              <CardTitle className="text-base">Classes for this program</CardTitle>
+              <CardDescription>Classroom classes from linked class groups plus drive classes students on this program can book.</CardDescription>
             </CardHeader>
             <CardContent className="p-0">
               {sessionsLoading ? (
@@ -623,9 +623,9 @@ export default function PackageDetailPage() {
               ) : sessions.length === 0 ? (
                 <div className="py-8 text-center text-muted-foreground">
                   <Clock className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                  <p className="text-sm">No sessions yet for this package.</p>
+                  <p className="text-sm">No classes yet for this program.</p>
                   <Link href="/admin/calendar">
-                    <Button variant="outline" size="sm" className="mt-3" data-testid="button-go-schedule">Open schedule to add sessions</Button>
+                    <Button variant="outline" size="sm" className="mt-3" data-testid="button-go-schedule">Open schedule to add classes</Button>
                   </Link>
                 </div>
               ) : (
@@ -668,8 +668,8 @@ export default function PackageDetailPage() {
         <TabsContent value="enrollments" className="mt-4">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Students on this package</CardTitle>
-              <CardDescription>Live enrollments with current credit balances.</CardDescription>
+              <CardTitle className="text-base">Students on this program</CardTitle>
+              <CardDescription>Live enrollments with current hours balances.</CardDescription>
             </CardHeader>
             <CardContent className="p-0">
               {enrollmentsLoading ? (
@@ -677,7 +677,7 @@ export default function PackageDetailPage() {
               ) : enrollmentsList.length === 0 ? (
                 <div className="py-8 text-center text-muted-foreground">
                   <Users className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                  <p className="text-sm">No enrollments on this package yet.</p>
+                  <p className="text-sm">No enrollments on this program yet.</p>
                   <Link href="/admin/enrollments">
                     <Button variant="outline" size="sm" className="mt-3" data-testid="button-go-enrollments">Manage enrollments</Button>
                   </Link>
@@ -689,8 +689,8 @@ export default function PackageDetailPage() {
                       <tr className="border-b text-left text-muted-foreground">
                         <th className="px-4 py-2 font-medium">Student</th>
                         <th className="px-4 py-2 font-medium">Status</th>
-                        <th className="px-4 py-2 font-medium">Classroom credits</th>
-                        <th className="px-4 py-2 font-medium">Drive credits</th>
+                        <th className="px-4 py-2 font-medium">Classroom hours</th>
+                        <th className="px-4 py-2 font-medium">Drive hours</th>
                         <th className="px-4 py-2 font-medium">Enrolled</th>
                       </tr>
                     </thead>
@@ -724,7 +724,7 @@ export default function PackageDetailPage() {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Revenue & payments</CardTitle>
-              <CardDescription>Money tied to this package across all enrollments. Filter by payment date.</CardDescription>
+              <CardDescription>Money tied to this program across all enrollments. Filter by payment date.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="flex flex-wrap gap-3 items-end">

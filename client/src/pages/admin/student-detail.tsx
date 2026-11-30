@@ -246,8 +246,8 @@ function formatDateTime(dateStr: string): string {
 }
 
 const reasonLabels: Record<string, string> = {
-  PACKAGE_GRANT: "Package Grant",
-  SESSION_CONSUME: "Session Booking",
+  PACKAGE_GRANT: "Program Grant",
+  SESSION_CONSUME: "Lesson Booking",
   ADJUSTMENT: "Manual Adjustment",
   REFUND_REVERSAL: "Refund Reversal",
   BOOKING_CANCEL: "Booking Cancelled",
@@ -511,7 +511,7 @@ export default function StudentDetailPage() {
                 <CardHeader className="flex flex-row items-start justify-between gap-4 pb-3">
                   <div className="min-w-0">
                     <CardTitle className="text-base" data-testid={`text-enrollment-package-${enrollment.id}`}>
-                      {pkg?.name || (enrollment.packageId ? `Package #${enrollment.packageId}` : "Online Course")}
+                      {pkg?.name || (enrollment.packageId ? `Program #${enrollment.packageId}` : "Online Course")}
                     </CardTitle>
                     <p className="text-sm text-muted-foreground mt-1">
                       {loc?.name || "No location"} | Enrolled {formatDate(enrollment.createdAt)}
@@ -586,7 +586,7 @@ export default function StudentDetailPage() {
 
                   {credits.length > 0 && (
                     <div>
-                      <p className="text-xs font-medium text-muted-foreground mb-2">Credit History</p>
+                      <p className="text-xs font-medium text-muted-foreground mb-2">Hours history</p>
                       <div className="space-y-1.5">
                         {credits.slice(0, 5).map((entry: any) => (
                           <div key={entry.id} className="flex items-center justify-between text-sm border rounded-md px-3 py-2">
@@ -1225,7 +1225,7 @@ function FeesSection({ tenantId, charges, enrollments, detailKey }: {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Add a charge</DialogTitle>
-            <DialogDescription>For anything not covered by a package, such as a replacement certificate.</DialogDescription>
+            <DialogDescription>For anything not covered by a program, such as a replacement certificate.</DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
             {enrollments.length > 1 && (
@@ -1284,7 +1284,7 @@ function BookingsTable({
               <table className="w-full" data-testid={testId}>
                 <thead>
                   <tr className="border-b text-left text-sm text-muted-foreground">
-                    <th className="px-4 py-3 font-medium">Session</th>
+                    <th className="px-4 py-3 font-medium">Lesson</th>
                     <th className="px-4 py-3 font-medium">Type</th>
                     <th className="px-4 py-3 font-medium">Date & Time</th>
                     <th className="px-4 py-3 font-medium hidden md:table-cell">Instructor</th>
@@ -1313,7 +1313,7 @@ function BookingsTable({
                               Session #{session.id}
                             </Link>
                           ) : (
-                            <span className="text-sm text-muted-foreground">Session #{booking.sessionId}</span>
+                            <span className="text-sm text-muted-foreground">Lesson #{booking.sessionId}</span>
                           )}
                         </td>
                         <td className="px-4 py-3">

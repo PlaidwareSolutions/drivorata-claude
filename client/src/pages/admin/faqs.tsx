@@ -50,7 +50,7 @@ import { useState } from "react";
 import type { Faq } from "@shared/schema";
 
 const CATEGORY_OPTIONS = [
-  { value: "packages", label: "Packages" },
+  { value: "packages", label: "Programs" },
   { value: "resources", label: "Resources / FAQ" },
   { value: "road-test", label: "Road Test" },
   { value: "contact", label: "Contact" },
@@ -188,7 +188,7 @@ function FaqFormDialog({
                 <FormItem>
                   <FormLabel>Question</FormLabel>
                   <FormControl>
-                    <Input {...field} data-testid="input-faq-question" placeholder="e.g. What's included in each package?" />
+                    <Input {...field} data-testid="input-faq-question" placeholder="e.g. What's included in each program?" />
                   </FormControl>
                   <FormMessage />
                 </FormItem>

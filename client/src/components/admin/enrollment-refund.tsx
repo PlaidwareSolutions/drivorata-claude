@@ -88,8 +88,8 @@ export function EnrollmentRefundButton({
             <AlertDialogTitle>Refund this enrollment?</AlertDialogTitle>
             <AlertDialogDescription>
               {card && !recordOnly
-                ? `The payment goes back to the customer's card through ${PROCESSOR[payment.provider]}. Same-day payments are voided; older ones are refunded and take a few business days to appear. The enrollment is marked refunded and its class credits are removed.`
-                : "The enrollment is marked refunded and its class credits are removed. No money is moved by Drivorata."}
+                ? `The payment goes back to the customer's card through ${PROCESSOR[payment.provider]}. Same-day payments are voided; older ones are refunded and take a few business days to appear. The enrollment is marked refunded and its class hours are removed.`
+                : "The enrollment is marked refunded and its class hours are removed. No money is moved by Drivorata."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {card && (

@@ -169,8 +169,8 @@ const editEnrollmentSchema = z.object({
 });
 
 const reasonLabels: Record<string, string> = {
-  PACKAGE_GRANT: "Package Grant",
-  SESSION_CONSUME: "Session Booking",
+  PACKAGE_GRANT: "Program Grant",
+  SESSION_CONSUME: "Lesson Booking",
   ADJUSTMENT: "Manual Adjustment",
   REFUND_REVERSAL: "Refund Reversal",
   BOOKING_CANCEL: "Booking Cancelled",
@@ -895,7 +895,7 @@ export default function EnrollmentsPage() {
   function getPackageName(packageId: number | null): string {
     if (!packageId) return "Online Course";
     const pkg = packages.find((p) => p.id === packageId);
-    return pkg?.name || `Package #${packageId}`;
+    return pkg?.name || `Program #${packageId}`;
   }
 
   function getPackagePrice(packageId: number | null): number | null {
@@ -1037,7 +1037,7 @@ export default function EnrollmentsPage() {
               <table className="w-full" data-testid="table-pending-cash">
                 <thead><tr className="border-b text-left text-sm text-muted-foreground">
                   <th className="px-4 py-3 font-medium">Student</th>
-                  <th className="px-4 py-3 font-medium hidden md:table-cell">Package / Cohort</th>
+                  <th className="px-4 py-3 font-medium hidden md:table-cell">Program / Class group</th>
                   <th className="px-4 py-3 font-medium hidden md:table-cell">Amount</th>
                   <th className="px-4 py-3 font-medium hidden lg:table-cell">Waited</th>
                   <th className="px-4 py-3 font-medium hidden lg:table-cell">Last reminded</th>
@@ -1224,7 +1224,7 @@ export default function EnrollmentsPage() {
 
         <TabsContent value="awaiting_approval" className="mt-4" data-testid="panel-awaiting-approval">
           <p className="text-sm text-muted-foreground mb-4">
-            Paid enrollments waiting for the office. Credits are already granted, but the student can't book lessons until you approve. Approving emails the student their next step.
+            Paid enrollments waiting for the office. Hours are already granted, but the student can't book lessons until you approve. Approving emails the student their next step.
           </p>
           <div className="border rounded-md divide-y">
             {awaitingApproval.map((e) => (
@@ -1327,7 +1327,7 @@ export default function EnrollmentsPage() {
                     <table className="w-full" data-testid="table-expired">
                       <thead><tr className="border-b text-left text-sm text-muted-foreground">
                         <th className="px-4 py-3 font-medium">Student</th>
-                        <th className="px-4 py-3 font-medium hidden md:table-cell">Package</th>
+                        <th className="px-4 py-3 font-medium hidden md:table-cell">Program</th>
                         <th className="px-4 py-3 font-medium hidden lg:table-cell">Created</th>
                         <th className="px-4 py-3 font-medium text-right">Actions</th>
                       </tr></thead>
@@ -1413,7 +1413,7 @@ export default function EnrollmentsPage() {
                                   <ul className="space-y-0.5 text-xs">
                                     {c.items.map(it => (
                                       <li key={it.id}>
-                                        <span className="font-medium">{it.package?.name || `Package #${it.packageId}`}</span>
+                                        <span className="font-medium">{it.package?.name || `Program #${it.packageId}`}</span>
                                         {it.offering && <span className="text-muted-foreground"> · {it.offering.name}</span>}
                                       </li>
                                     ))}
@@ -1551,7 +1551,7 @@ export default function EnrollmentsPage() {
       </div>
 
       <div className="flex items-center gap-2 mb-3 flex-wrap" data-testid="filter-credit-chips">
-        <span className="text-sm text-muted-foreground mr-1">Credits:</span>
+        <span className="text-sm text-muted-foreground mr-1">Hours:</span>
         <Button
           variant={creditFilter === "all" ? "default" : "outline"}
           size="sm"
@@ -1564,7 +1564,7 @@ export default function EnrollmentsPage() {
           { key: "unused", label: "Unused" },
           { key: "partially_used", label: "Partially Used" },
           { key: "used_all", label: "Fully Used" },
-          { key: "none", label: "No Credits" },
+          { key: "none", label: "No hours" },
         ].filter(c => (creditStatusCounts[c.key] || 0) > 0).map(c => (
           <Button
             key={c.key}
@@ -1591,10 +1591,10 @@ export default function EnrollmentsPage() {
         </div>
         <Select value={packageFilter} onValueChange={setPackageFilter}>
           <SelectTrigger className="w-[200px]" data-testid="select-filter-package">
-            <SelectValue placeholder="All Packages" />
+            <SelectValue placeholder="All Programs" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Packages</SelectItem>
+            <SelectItem value="all">All Programs</SelectItem>
             {packages.map((pkg) => (
               <SelectItem key={pkg.id} value={String(pkg.id)}>
                 {pkg.name}
@@ -1658,7 +1658,7 @@ export default function EnrollmentsPage() {
             </p>
             <p className="text-sm">
               {enrollments.length === 0
-                ? "Students will appear here after they enroll in a package."
+                ? "Students will appear here after they enroll in a program."
                 : "Try adjusting your search or filter criteria."}
             </p>
           </CardContent>
@@ -1686,7 +1686,7 @@ export default function EnrollmentsPage() {
                         Status {confirmedSort.key === "status" && (confirmedSort.dir === "asc" ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />)}
                       </button>
                     </th>
-                    <th className="px-4 py-3 font-medium hidden lg:table-cell">Credits</th>
+                    <th className="px-4 py-3 font-medium hidden lg:table-cell">Hours</th>
                     <th className="px-4 py-3 font-medium hidden lg:table-cell">
                       <button onClick={() => toggleConfirmedSort("date")} className="inline-flex items-center gap-1 hover:text-foreground" data-testid="sort-date">
                         Date Enrolled {confirmedSort.key === "date" && (confirmedSort.dir === "asc" ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />)}
@@ -2050,7 +2050,7 @@ export default function EnrollmentsPage() {
       <Dialog open={!!creditLedgerEnrollment} onOpenChange={(open) => { if (!open) setCreditLedgerEnrollment(null); }}>
         <DialogContent className="max-h-[90vh] overflow-y-auto max-w-lg">
           <DialogHeader>
-            <DialogTitle data-testid="text-credit-ledger-title">Credit History</DialogTitle>
+            <DialogTitle data-testid="text-credit-ledger-title">Hours history</DialogTitle>
             <DialogDescription>
               {creditLedgerEnrollment
                 ? `${creditLedgerEnrollment.firstName} ${creditLedgerEnrollment.lastName}`
@@ -2111,7 +2111,7 @@ export default function EnrollmentsPage() {
                     {[1, 2, 3].map((i) => <Skeleton key={i} className="h-12" />)}
                   </div>
                 ) : creditLedgerEntries.length === 0 ? (
-                  <p className="text-sm text-muted-foreground py-4 text-center">No credit transactions yet.</p>
+                  <p className="text-sm text-muted-foreground py-4 text-center">No hours transactions yet.</p>
                 ) : (
                   <div className="space-y-2">
                     {creditLedgerEntries.map((entry) => (
@@ -2543,7 +2543,7 @@ function PurchaseDetailsDialog({
                   <PackageIcon className="h-4 w-4" /> Package
                 </h3>
                 <div className="rounded-md border p-3 grid grid-cols-1 sm:grid-cols-2 gap-x-4">
-                  <DetailRow label="Package name" value={dash(snap.name || data.package?.name)} testId="text-pd-pkg-name" />
+                  <DetailRow label="Program name" value={dash(snap.name || data.package?.name)} testId="text-pd-pkg-name" />
                   <DetailRow
                     label="Price at purchase"
                     value={formatCents(
@@ -2552,8 +2552,8 @@ function PurchaseDetailsDialog({
                     )}
                     testId="text-pd-pkg-price"
                   />
-                  <DetailRow icon={BookOpen} label="Classroom credits" value={dash(snap.creditClassroom != null ? String(snap.creditClassroom) : (data.package?.creditClassroom != null ? String(data.package.creditClassroom) : null))} testId="text-pd-pkg-classroom" />
-                  <DetailRow icon={Car} label="Drive credits" value={dash(snap.creditDrive != null ? String(snap.creditDrive) : (data.package?.creditDrive != null ? String(data.package.creditDrive) : null))} testId="text-pd-pkg-drive" />
+                  <DetailRow icon={BookOpen} label="Classroom hours" value={dash(snap.creditClassroom != null ? String(snap.creditClassroom) : (data.package?.creditClassroom != null ? String(data.package.creditClassroom) : null))} testId="text-pd-pkg-classroom" />
+                  <DetailRow icon={Car} label="Drive hours" value={dash(snap.creditDrive != null ? String(snap.creditDrive) : (data.package?.creditDrive != null ? String(data.package.creditDrive) : null))} testId="text-pd-pkg-drive" />
                   <DetailRow label="Minimum age" value={dash(snap.minAge != null ? String(snap.minAge) : null)} testId="text-pd-pkg-min-age" />
                   {data.onlineCourse && (
                     <DetailRow
@@ -2798,7 +2798,7 @@ function CartCustomerDetailsDialog({
           const packageLabel = firstItem
             ? (firstItem.packageName
                 ? (itemCount > 1 ? `${firstItem.packageName} +${itemCount - 1} more` : firstItem.packageName)
-                : "(unnamed package)")
+                : "(unnamed program)")
             : "(empty cart)";
           const offeringLabel = firstItem?.offeringName || null;
           return (
@@ -2872,12 +2872,12 @@ function CartCustomerDetailsDialog({
                 <div className="rounded-md border p-3 grid grid-cols-1 sm:grid-cols-2 gap-x-4">
                   <DetailRow
                     icon={PackageIcon}
-                    label="Package"
+                    label="Program"
                     value={<span data-testid="text-cart-package">{packageLabel}</span>}
                   />
                   <DetailRow
                     icon={MapPin}
-                    label="Cohort"
+                    label="Class group"
                     value={offeringLabel ? <span data-testid="text-cart-offering">{offeringLabel}</span> : <NotOnFile testId="text-cart-offering" />}
                   />
                   <DetailRow

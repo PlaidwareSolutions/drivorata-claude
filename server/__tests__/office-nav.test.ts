@@ -26,7 +26,8 @@ test("every old menu page is a tab of exactly one hub", () => {
 });
 
 test("detail pages light up their hub", () => {
-  assert.equal(findHubPage("/admin/students/student:12")?.hub.key, "students");
+  assert.equal(findHubPage("/admin/students/student:12")?.page.url, "/admin/students");
+  assert.equal(findHubPage("/admin/students")?.hub.pages[0].title, "Students", "the Students hub opens on the list");
   assert.equal(findHubPage("/admin/packages/4/cohorts/9")?.hub.key, "programs");
   assert.equal(findHubPage("/admin/enrollments?tab=x")?.hub.key, "students");
   assert.equal(findHubPage("/admin/")?.hub.key, "today");

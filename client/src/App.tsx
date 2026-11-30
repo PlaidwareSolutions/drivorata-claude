@@ -54,6 +54,7 @@ import StudentDetailPage from "@/pages/admin/student-detail";
 import SessionDetailPage from "@/pages/admin/session-detail";
 import ReferenceGuidePage from "@/pages/admin/reference-guide";
 import TicketsPage from "@/pages/admin/tickets";
+import StudentsPage from "@/pages/admin/students";
 import MessagesPage from "@/pages/admin/messages";
 import PromotionsPage from "@/pages/admin/promotions";
 import AnnouncementPage from "@/pages/admin/announcement";
@@ -287,6 +288,7 @@ function AdminLayout() {
                 <Route path="/admin/availability">
                   {() => { window.location.replace("/admin/instructor-availability" + window.location.search); return null; }}
                 </Route>
+                <Route path="/admin/students" component={StudentsPage} />
                 <Route path="/admin/students/:userId" component={StudentDetailPage} />
                 <Route path="/admin/packages/:id/cohorts/:cid/sessions/:sid" component={SessionDetailPage} />
                 <Route path="/admin/packages/:id/cohorts/:cid" component={OfferingDetailPage} />

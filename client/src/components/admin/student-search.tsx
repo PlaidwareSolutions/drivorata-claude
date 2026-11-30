@@ -19,6 +19,7 @@ interface StudentSearchResult {
   hasAccount: boolean;
   locationIds: number[];
   enrollmentCount: number;
+  studentId?: number | null;
   latestStatus: string;
 }
 
@@ -79,7 +80,8 @@ export function StudentSearch({ tenantId, locationNames }: { tenantId: number; l
     setOpen(false);
     setText("");
     inputRef.current?.blur();
-    navigate(`/admin/students/${encodeURIComponent(r.key)}`);
+    // MOD-1: open by the student record when there is one.
+    navigate(`/admin/students/${encodeURIComponent(r.studentId ? `student:${r.studentId}` : r.key)}`);
   };
 
   return (

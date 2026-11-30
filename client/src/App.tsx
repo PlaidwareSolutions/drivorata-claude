@@ -40,6 +40,7 @@ import PackageDetailPage from "@/pages/admin/package-detail";
 import MembersPage from "@/pages/admin/members";
 import EnrollmentsPage from "@/pages/admin/enrollments";
 import PaymentsPage from "@/pages/admin/payments";
+import { MoneyBalancesPage, MoneyRevenuePage } from "@/pages/admin/money";
 import VehiclesPage from "@/pages/admin/vehicles";
 import AvailabilityPage from "@/pages/admin/availability";
 import SchedulePage from "@/pages/admin/schedule";
@@ -283,6 +284,8 @@ function AdminLayout() {
                 <Route path="/admin/members" component={MembersPage} />
                 <Route path="/admin/enrollments" component={EnrollmentsPage} />
                 <Route path="/admin/payments" component={PaymentsPage} />
+                <Route path="/admin/money/balances" component={MoneyBalancesPage} />
+                <Route path="/admin/money/revenue" component={MoneyRevenuePage} />
                 <Route path="/admin/vehicles" component={VehiclesPage} />
                 <Route path="/admin/instructor-availability" component={AvailabilityPage} />
                 <Route path="/admin/availability">

@@ -101,6 +101,7 @@ import { eligibilityFor, roadTestBlock, rulesFor, toYmd } from "./lib/road-test"
 import { buildToday } from "./today";
 import { buildMyDay } from "./my-day";
 import { listStudents } from "./students-list";
+import { moneySummary } from "./money";
 import { journeyFor, syncJourney, syncJourneySoon, STEP_KEYS } from "./lib/journey";
 import { groupStudents, parseStudentKey, resolveStudentKey } from "./lib/student-key";
 import { guardiansForStudent } from "./lib/guardians";
@@ -8495,6 +8496,32 @@ export async function registerRoutes(
       });
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch enrollment status" });
+    }
+  });
+
+  // MNY-1: the Money hub. Collected, refunded and owed for a date range
+  // (default: this calendar month), by location and by program.
+  app.get("/api/tenants/:tenantId/money", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      if (!(await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN))) return;
+      const scope = await scopeFor(req, tenantId);
+      const pick = req.query.locationId ? parseInt(String(req.query.locationId)) : NaN;
+      let allowed = scope;
+      if (Number.isInteger(pick)) {
+        if (!inScope(scope, pick)) return res.status(403).json({ message: "That location is outside your access" });
+        allowed = new Set([pick]);
+      }
+      const now = new Date();
+      const parse = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T00:00:00Z`) : null);
+      const from = parse(req.query.from) ?? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+      const toDay = parse(req.query.to);
+      const to = toDay ? new Date(+toDay + 86400_000) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+      if (!(from < to)) return res.status(400).json({ message: "The start date must be before the end date" });
+      res.json(await moneySummary(tenantId, allowed, from, to));
+    } catch (error) {
+      console.error("Failed to build money summary:", error);
+      res.status(500).json({ message: "Failed to load money summary" });
     }
   });
 

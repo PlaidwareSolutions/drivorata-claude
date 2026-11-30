@@ -49,7 +49,15 @@ export const OFFICE_HUBS: Hub[] = [
       { title: "Promotions", url: "/admin/promotions" },
     ],
   },
-  { key: "money", title: "Money", pages: [{ title: "Payments", url: "/admin/payments" }] },
+  {
+    key: "money",
+    title: "Money",
+    pages: [
+      { title: "Payments", url: "/admin/payments" },
+      { title: "Balances owed", url: "/admin/money/balances" },
+      { title: "Revenue", url: "/admin/money/revenue" },
+    ],
+  },
   {
     key: "website",
     title: "Website",

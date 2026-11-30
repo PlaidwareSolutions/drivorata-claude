@@ -65,8 +65,6 @@ type Enrollment = {
   dateOfBirth: string | null;
   status: string;
   notes: string | null;
-  classroomHoursCompleted: number;
-  drivingHoursCompleted: number;
   creditClassroom: number;
   creditDrive: number;
   parentName: string | null;

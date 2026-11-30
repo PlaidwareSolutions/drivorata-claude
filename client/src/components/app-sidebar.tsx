@@ -166,25 +166,11 @@ export function AppSidebar() {
     { title: "My students", url: "/admin/my-day?tab=students", icon: Users, show: true },
     { title: "Classes", url: "/admin/calendar", icon: Calendar, show: true },
   ];
+  // Office staff use the hubs; students only have their dashboard here (FAM-1
+  // moves students and parents to the school's storefront).
   const managementItems = isAdmin ? [] : isInstructor ? instructorItems : [
     { title: "Dashboard", url: "/admin", icon: LayoutDashboard, show: true },
-    { title: "Programs", url: "/admin/packages", icon: Package, show: isAdmin },
-    { title: "Calendar", url: "/admin/calendar", icon: Calendar, show: isAdmin || isInstructor },
-    { title: "Driving lessons", url: "/admin/driving", icon: Car, show: isAdmin },
-    { title: "Open slots", url: "/admin/slots", icon: CalendarCheck, show: isAdmin },
-    { title: "Online Courses", url: "/admin/online-courses", icon: Monitor, show: isAdmin },
-    { title: "Enrollments", url: "/admin/enrollments", icon: GraduationCap, show: isAdmin },
-    { title: "Payments", url: "/admin/payments", icon: CreditCard, show: isAdmin },
-    { title: "Forms", url: "/admin/forms", icon: FileText, show: isAdmin },
-    { title: "Instructors", url: "/admin/instructor-availability", icon: Clock, show: isAdmin || isInstructor },
-    { title: "Vehicles", url: "/admin/vehicles", icon: Car, show: isAdmin },
-    { title: "Members", url: "/admin/members", icon: Users, show: isAdmin },
-    { title: "Promotions", url: "/admin/promotions", icon: Tag, show: isAdmin },
-    { title: "Announcements", url: "/admin/announcement", icon: Megaphone, show: isAdmin },
-    { title: "Locations", url: "/admin/locations", icon: MapPin, show: isAdmin },
-    { title: "Testimonials", url: "/admin/testimonials", icon: MessageSquareQuote, show: isAdmin && currentTenant?.tenant.websiteEnabled !== false },
-  { title: "FAQs", url: "/admin/faqs", icon: HelpCircle, show: isAdmin && currentTenant?.tenant.websiteEnabled !== false },
-  ].filter((item) => item.show);
+  ];
 
 
   const handleSwitchToPlatform = () => {

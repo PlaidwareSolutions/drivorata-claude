@@ -16,7 +16,6 @@ const LOCATION_FILTER_ROUTES: Array<string | RegExp> = [
   /^\/admin\/driving(\/.*)?$/,
   /^\/admin\/enrollments(\/.*)?$/,
   /^\/admin\/vehicles(\/.*)?$/,
-  /^\/admin\/my-sessions(\/.*)?$/,
   /^\/admin\/packages\/\d+(\/.*)?$/,
 ];
 

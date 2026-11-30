@@ -35,6 +35,21 @@ export const HELP_ARTICLES: HelpArticle[] = [
     notes: ["While your school is still being set up, Today starts with a Finish setting up checklist. Each line opens the screen that fixes it."],
   },
   {
+    slug: "set-up-your-school",
+    title: "Set up a new school, step by step",
+    hub: "today",
+    pages: ["/admin"],
+    summary: "Seven short steps take an empty school to one families can book online.",
+    steps: [
+      "On Today, choose Open the step-by-step setup (a new school opens it by itself the first time).",
+      "Fill in your school's phone and email, then your first location.",
+      "Pick a Texas program template and type your price.",
+      "Choose who teaches (choose I teach lessons myself if you do), the days and the hours.",
+      "Add a car, turn on cash at the office or set up card payments, then publish lesson times.",
+    ],
+    notes: ["Each step saves on its own. Skip any and come back from Today; the checklist there shows what is left."],
+  },
+  {
     slug: "approve-and-schedule",
     title: "Approve a new enrollment and book the first lesson",
     hub: "today",

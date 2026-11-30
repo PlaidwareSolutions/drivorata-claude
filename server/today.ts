@@ -8,7 +8,7 @@ import { storage } from "./storage";
 import { eligibilityFor } from "./lib/road-test";
 import {
   bookings, enrollments, instructorAvailability, locations, packages, scheduleOfferings,
-  permitSubmissions, scheduleSessions, studentCharges, tenantPaymentSettings, users, vehicles, type Enrollment,
+  permitSubmissions, publishedSlots, scheduleSessions, tenants, studentCharges, tenantPaymentSettings, users, vehicles, type Enrollment,
 } from "@shared/schema";
 
 /** How many active enrollments are checked for road test and lesson needs. */
@@ -206,4 +206,27 @@ export async function setupSteps(tenantId: number): Promise<SetupStep[]> {
     { key: "classGroups", label: "Create a class group for classroom programs", done: classPrograms === 0 || groups > 0, href: "/admin/packages" },
     { key: "payments", label: "Turn on a way to pay", done: !!(p && (p.stripeEnabled || p.paypalEnabled || p.cashEnabled)), href: "/admin/payment-settings" },
   ];
+}
+
+/** A1: the guided setup's seven steps, in the order the wizard walks them. */
+export interface WizardStep { key: "school" | "location" | "program" | "instructor" | "vehicle" | "payments" | "publish"; done: boolean }
+
+export async function setupWizard(tenantId: number): Promise<{ steps: WizardStep[]; needsClassGroup: boolean; slug: string | null }> {
+  const base = await setupSteps(tenantId);
+  const done = (k: SetupStep["key"]) => !!base.find((s) => s.key === k)?.done;
+  const [t] = await db.select({ phone: tenants.phone, email: tenants.email, slug: tenants.slug }).from(tenants).where(eq(tenants.id, tenantId));
+  const [{ n: slots }] = await db.select({ n: sql<number>`count(*)::int` }).from(publishedSlots).where(eq(publishedSlots.tenantId, tenantId));
+  return {
+    steps: [
+      { key: "school", done: !!(t?.phone && t?.email) },
+      { key: "location", done: done("locations") },
+      { key: "program", done: done("programs") },
+      { key: "instructor", done: done("instructors") },
+      { key: "vehicle", done: done("vehicles") },
+      { key: "payments", done: done("payments") },
+      { key: "publish", done: Number(slots) > 0 },
+    ],
+    needsClassGroup: !done("classGroups"),
+    slug: t?.slug ?? null,
+  };
 }

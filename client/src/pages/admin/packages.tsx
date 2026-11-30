@@ -1,4 +1,5 @@
 import { useTenant } from "@/lib/tenant-context";
+import { ProgramTemplateForm } from "@/components/program-template-form";
 import { EmptyState } from "@/components/empty-state";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm, useWatch } from "react-hook-form";
@@ -41,7 +42,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
-import { Monitor, Package, Plus, DollarSign, Clock, Car, Users, Shield, Trash2, X, Boxes, BookOpen, GraduationCap, Eye, ClipboardCheck, FileText, ExternalLink, LayoutGrid, Table as TableIcon, MapPin, Globe, PlayCircle, ChevronDown, ChevronUp, Search, AlertTriangle } from "lucide-react";
+import { Sparkles, Monitor, Package, Plus, DollarSign, Clock, Car, Users, Shield, Trash2, X, Boxes, BookOpen, GraduationCap, Eye, ClipboardCheck, FileText, ExternalLink, LayoutGrid, Table as TableIcon, MapPin, Globe, PlayCircle, ChevronDown, ChevronUp, Search, AlertTriangle } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Link, useLocation, useSearch } from "wouter";
@@ -1005,6 +1006,7 @@ export default function PackagesPage() {
   const programType: "in_person" | "online" = new URLSearchParams(search).get("type") === "online" ? "online" : "in_person";
   const setProgramType = (t: "in_person" | "online") => setLocationPath(t === "online" ? "/admin/packages?type=online" : "/admin/packages", { replace: true });
   const [chooserOpen, setChooserOpen] = useState(false);
+  const [templateMode, setTemplateMode] = useState(false);
   const [initialKind, setInitialKind] = useState<"COHORT_BASED" | "SIMPLE" | undefined>(undefined);
   const [onlineCreateSignal, setOnlineCreateSignal] = useState(0);
   const startAdd = () => {
@@ -1342,13 +1344,25 @@ export default function PackagesPage() {
             initialKind={initialKind}
           />
         )}
-        <Dialog open={chooserOpen} onOpenChange={setChooserOpen}>
-          <DialogContent className="max-w-lg">
+        <Dialog open={chooserOpen} onOpenChange={(o) => { setChooserOpen(o); if (!o) setTemplateMode(false); }}>
+          <DialogContent className={templateMode ? "max-w-2xl max-h-[90vh] overflow-y-auto" : "max-w-lg"}>
             <DialogHeader>
-              <DialogTitle>What kind of program?</DialogTitle>
-              <DialogDescription>You can change the details later.</DialogDescription>
+              <DialogTitle>{templateMode ? "Start from a Texas template" : "What kind of program?"}</DialogTitle>
+              <DialogDescription>{templateMode ? "Pick the closest one and type your price. Hours and ages are filled in for you." : "You can change the details later."}</DialogDescription>
             </DialogHeader>
+            {templateMode && tenantId ? (
+              <>
+                <ProgramTemplateForm tenantId={tenantId} onCreated={(pkg) => { setChooserOpen(false); setTemplateMode(false); setLocationPath(`/admin/packages/${pkg.id}`); }} />
+                <Button variant="ghost" size="sm" className="justify-self-start" onClick={() => setTemplateMode(false)} data-testid="button-template-back">Back</Button>
+              </>
+            ) : (
             <div className="space-y-2">
+              {/* A2: the quickest start for a new owner. */}
+              <button type="button" onClick={() => setTemplateMode(true)} data-testid="button-program-type-template"
+                className="w-full text-left rounded-md border border-primary/50 bg-primary/5 p-3 hover:bg-primary/10 flex gap-3 items-start">
+                <span className="mt-0.5 text-primary"><Sparkles className="h-5 w-5" /></span>
+                <span><span className="font-medium block">Start from a Texas template</span><span className="text-sm text-muted-foreground">Teen driver ed, teen driving only, adult 6-hour, adult lessons or road test, with hours filled in.</span></span>
+              </button>
               {CHOICES.map((c) => (
                 <button key={c.key} type="button" onClick={() => choose(c.key)} data-testid={`button-program-type-${c.key.toLowerCase()}`}
                   className="w-full text-left rounded-md border p-3 hover:bg-muted flex gap-3 items-start">
@@ -1357,6 +1371,7 @@ export default function PackagesPage() {
                 </button>
               ))}
             </div>
+            )}
           </DialogContent>
         </Dialog>
       </div>

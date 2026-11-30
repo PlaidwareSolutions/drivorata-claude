@@ -1398,6 +1398,10 @@ export default function PlatformTenantDetail() {
               <p className="text-xs text-muted-foreground">
                 Pass the API key as <code className="bg-background px-1 rounded">X-API-Key: drv_live_…</code> header. Returns the full tenant config, packages, locations, payment methods, and upcoming sessions.
               </p>
+              <p className="text-xs text-muted-foreground" data-testid="text-api-slug-note">
+                {/* SET-1: moved here from the school's Settings. */}
+                A storefront that calls <code className="bg-background px-1 rounded">/api/public/me</code> picks up a slug change on its next load. One with the slug hardcoded must be updated after the school changes its slug.
+              </p>
             </div>
 
             <div className="bg-muted/50 rounded-lg p-3 text-sm space-y-2">

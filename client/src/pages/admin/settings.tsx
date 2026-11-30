@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef } from "react";
 import { OwnerNotificationSettingsCard } from "@/components/admin/owner-notification-settings";
-import PaymentSettingsPage from "@/pages/admin/payment-settings";
 import { useTenant } from "@/lib/tenant-context";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -310,13 +309,6 @@ function GeneralTab({ tenantId }: { tenantId: number }) {
                   </FormControl>
                   <FormDescription>Used in your school's URL (e.g. {import.meta.env.VITE_PLATFORM_DOMAIN || "drivorata.com"}/site/<strong>{watchedSlug || "your-slug"}</strong>). Only lowercase letters, numbers, and hyphens.</FormDescription>
                   {slugStatusEl}
-                  <div className="rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 p-3 mt-1">
-                    <p className="text-xs text-blue-800 dark:text-blue-300">
-                      <strong>Storefront integrations:</strong> If your storefront uses the dynamic{" "}
-                      <code className="font-mono bg-blue-100 dark:bg-blue-900 px-1 rounded">GET /api/public/me</code>{" "}
-                      discovery pattern, a slug change is picked up automatically on next load. If your storefront has the slug hardcoded, you will need to update it after saving.
-                    </p>
-                  </div>
                   <FormMessage />
                 </FormItem>
               )} />
@@ -430,14 +422,38 @@ function GeneralTab({ tenantId }: { tenantId: number }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      {tenant && <PairLessonCard tenantId={tenantId} minutes={tenant.pairLessonMinutes ?? 120} />}
-      {tenant && <FeesCard tenantId={tenantId} tenant={tenant} />}
-      {tenant && <RoadTestRulesCard tenantId={tenantId} rules={tenant.roadTestRules ?? null} />}
-      {tenant && <SelfBookingCard tenantId={tenantId} tenant={tenant} />}
-      {tenant && <JourneyCardSettings tenantId={tenantId} config={tenant.journeyConfig ?? null} emails={!!tenant.journeyEmails} />}
     </div>
   );
 }
+
+/** SET-1: the school's rules, one group per tab. Shares the tenant query with GeneralTab. */
+function RulesTab({ tenantId, group }: { tenantId: number; group: "scheduling" | "journey" | "fees" }) {
+  const { data: tenant, isLoading } = useQuery<any>({
+    queryKey: ["/api/tenants", tenantId],
+    queryFn: async () => {
+      const res = await fetch(`/api/tenants/${tenantId}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed");
+      return res.json();
+    },
+  });
+  if (isLoading || !tenant) return <TabSkeleton rows={2} />;
+  return (
+    <div className="max-w-2xl">
+      {group === "scheduling" && <>
+        <PairLessonCard tenantId={tenantId} minutes={tenant.pairLessonMinutes ?? 120} />
+        <SelfBookingCard tenantId={tenantId} tenant={tenant} />
+      </>}
+      {group === "journey" && <>
+        <JourneyCardSettings tenantId={tenantId} config={tenant.journeyConfig ?? null} emails={!!tenant.journeyEmails} />
+        <RoadTestRulesCard tenantId={tenantId} rules={tenant.roadTestRules ?? null} />
+      </>}
+      {group === "fees" && <FeesCard tenantId={tenantId} tenant={tenant} />}
+    </div>
+  );
+}
+
+const SETTINGS_TABS = ["general", "scheduling", "journey", "fees", "communications", "domain", "theme"] as const;
+type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 /** SCH-3: how long a paired teen lesson runs (half driving, half observing). */
 function PairLessonCard({ tenantId, minutes }: { tenantId: number; minutes: number }) {
@@ -1256,6 +1272,14 @@ function TabSkeleton({ rows = 2 }: { rows?: number }) {
 
 export default function SettingsPage() {
   const { currentTenant } = useTenant();
+  const [tab, setTabState] = useState<SettingsTab>(() => {
+    const t = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null;
+    return (SETTINGS_TABS as readonly string[]).includes(t ?? "") ? (t as SettingsTab) : "general";
+  });
+  // Payment providers have their own Settings tab now.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("tab") === "payments") window.location.replace("/admin/payment-settings");
+  }, []);
 
   if (!currentTenant) {
     return <div className="p-6 text-muted-foreground">Select a school first.</div>;
@@ -1264,17 +1288,30 @@ export default function SettingsPage() {
   const tenantId = currentTenant.tenant.id;
   const tenantName = currentTenant.tenant.name || "";
 
+  // SET-1: the open tab is kept in ?tab= so other screens can link straight to a group.
+  const setTab = (t: string) => {
+    setTabState(t as SettingsTab);
+    const url = new URL(window.location.href);
+    if (t === "general") url.searchParams.delete("tab"); else url.searchParams.set("tab", t);
+    window.history.replaceState(null, "", url.pathname + url.search);
+  };
+
   return (
     <div className="p-6">
-      <h1 className="text-2xl font-bold mb-6">School Settings</h1>
-      <Tabs defaultValue="general">
-        <TabsList className="mb-6" data-testid="settings-tabs">
-          <TabsTrigger value="general" data-testid="tab-general">General</TabsTrigger>
+      <h1 className="text-2xl font-bold mb-6">School settings</h1>
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList className="mb-6 h-auto flex-wrap justify-start" data-testid="settings-tabs">
+          <TabsTrigger value="general" data-testid="tab-general">School</TabsTrigger>
+          <TabsTrigger value="scheduling" data-testid="tab-scheduling">Scheduling rules</TabsTrigger>
+          <TabsTrigger value="journey" data-testid="tab-journey">Journey and road test</TabsTrigger>
+          <TabsTrigger value="fees" data-testid="tab-fees">Fees and policies</TabsTrigger>
+          <TabsTrigger value="communications" data-testid="tab-communications">Emails</TabsTrigger>
           <TabsTrigger value="domain" data-testid="tab-domain">Domain</TabsTrigger>
           <TabsTrigger value="theme" data-testid="tab-theme">Theme</TabsTrigger>
-          <TabsTrigger value="payments" data-testid="tab-payments">Payments</TabsTrigger>
-          <TabsTrigger value="communications" data-testid="tab-communications">Communications</TabsTrigger>
         </TabsList>
+        <TabsContent value="scheduling"><RulesTab tenantId={tenantId} group="scheduling" /></TabsContent>
+        <TabsContent value="journey"><RulesTab tenantId={tenantId} group="journey" /></TabsContent>
+        <TabsContent value="fees"><RulesTab tenantId={tenantId} group="fees" /></TabsContent>
 
         <TabsContent value="general">
           <GeneralTab tenantId={tenantId} />
@@ -1284,9 +1321,6 @@ export default function SettingsPage() {
         </TabsContent>
         <TabsContent value="theme">
           <ThemeTab tenantId={tenantId} tenantName={tenantName} />
-        </TabsContent>
-        <TabsContent value="payments">
-          <PaymentSettingsPage embedded />
         </TabsContent>
         <TabsContent value="communications">
           <CommunicationsTab tenantId={tenantId} />

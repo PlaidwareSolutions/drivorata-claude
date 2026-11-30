@@ -146,7 +146,7 @@ export function TodayView({ tenantId, children }: { tenantId: number; children?:
           <Section title="Permits to check" hint="Photos families sent from their account" count={data.permitsToCheck?.length ?? 0} testId="permits">
             {(data.permitsToCheck ?? []).map((p) => (
               <Row key={p.submissionId} who={p} sub={`Issued ${p.issuedAt} · sent ${ago(p.since)}`} testId={`permit-${p.submissionId}`}>
-                <Button size="sm" asChild data-testid={`button-check-permit-${p.submissionId}`}><Link href={profileHref(p.studentKey)}>Check permit</Link></Button>
+                <Button size="sm" asChild data-testid={`button-check-permit-${p.submissionId}`}><Link href={`${profileHref(p.studentKey)}?tab=profile`}>Check permit</Link></Button>
               </Row>
             ))}
           </Section>

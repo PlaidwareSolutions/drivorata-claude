@@ -286,7 +286,11 @@ export default function StudentDetailPage() {
   const canEditContact = hasAnyRole("tenant_admin", "office_manager");
   const [editOpen, setEditOpen] = useState(false);
   // STU-5: the profile is a summary strip over tabs instead of one long scroll.
-  const [tab, setTab] = useState("lessons");
+  // ?tab=profile opens a tab directly (Today's "Check permit" links there).
+  const [tab, setTab] = useState(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    return t && ["lessons", "payments", "forms", "notes", "emails", "profile"].includes(t) ? t : "lessons";
+  });
 
   const { data, isLoading } = useQuery<StudentDetailData>({
     queryKey: ["/api/tenants", tenantId, "students", userId, "detail"],

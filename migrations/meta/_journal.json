@@ -155,6 +155,13 @@
       "when": 1795999338678,
       "tag": "0021_guardians",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796000094218,
+      "tag": "0022_lesson_note",
+      "breakpoints": true
     }
   ]
 }

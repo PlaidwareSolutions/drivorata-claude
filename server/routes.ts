@@ -99,6 +99,7 @@ import { classDateLines, loadEnrollmentContext } from "./enrollment-context";
 import { chargeLateChange, feesBlock, isLateChange, onAttendanceChange } from "./lib/fees";
 import { eligibilityFor, roadTestBlock, rulesFor, toYmd } from "./lib/road-test";
 import { buildToday } from "./today";
+import { buildMyDay } from "./my-day";
 import { listStudents } from "./students-list";
 import { journeyFor, syncJourney, syncJourneySoon, STEP_KEYS } from "./lib/journey";
 import { groupStudents, parseStudentKey, resolveStudentKey } from "./lib/student-key";
@@ -3796,6 +3797,41 @@ export async function registerRoutes(
   });
 
   // ===== Phase 2: Instructor's Own Sessions =====
+
+  // INS-1: the instructor's My day and My students.
+  app.get("/api/tenants/:tenantId/instructor/my-day", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF);
+      if (!access) return;
+      res.json(await buildMyDay(tenantId, access.userId, await scopeFor(req, tenantId)));
+    } catch (error) {
+      console.error("Failed to build my day:", error);
+      res.status(500).json({ message: "Failed to load your day" });
+    }
+  });
+
+  // INS-1: the lesson note. Instructors write it on lessons they teach; the office on any.
+  app.patch("/api/tenants/:tenantId/bookings/:id/note", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.STAFF);
+      if (!access) return;
+      const parsed = z.object({ note: z.string().max(2000).nullable() }).safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: "Note must be text up to 2000 characters" });
+      const existing = await storage.getBooking(parseInt(req.params.id), tenantId);
+      if (!existing) return res.status(404).json({ message: "Booking not found" });
+      const session = await storage.getScheduleSession(existing.sessionId, tenantId);
+      if (access.isInstructorOnly && session?.instructorId !== access.userId) return res.status(403).json({ message: "Forbidden" });
+      if (!inScope(await scopeFor(req, tenantId), session?.locationId ?? null)) return res.status(404).json({ message: "Booking not found" });
+      const note = parsed.data.note?.trim() || null;
+      const updated = await storage.updateBooking(existing.id, tenantId, { instructorNote: note } as any);
+      res.json({ id: updated.id, note: updated.instructorNote ?? null });
+    } catch (error) {
+      console.error("Failed to save lesson note:", error);
+      res.status(500).json({ message: "Failed to save note" });
+    }
+  });
 
   app.get("/api/tenants/:tenantId/instructor/sessions", isAuthenticated, async (req: any, res) => {
     try {

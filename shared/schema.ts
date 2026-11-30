@@ -1310,6 +1310,8 @@ export const bookings = pgTable(
     observationMinutes: integer("observation_minutes"),
     cancelledAt: timestamp("cancelled_at"),
     cancellationReason: text("cancellation_reason"),
+    // INS-1: the instructor's note on this student's lesson (what to work on next).
+    instructorNote: text("instructor_note"),
     createdAt: timestamp("created_at").defaultNow(),
   },
   (table) => [

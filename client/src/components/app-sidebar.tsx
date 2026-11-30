@@ -158,7 +158,14 @@ export function AppSidebar() {
   }));
 
   // Instructors and students keep their own short menu until Wave 3.
-  const managementItems = isAdmin ? [] : [
+  // INS-1: instructors get My day, My availability, My students.
+  const instructorItems = [
+    { title: "My day", url: "/admin", icon: Sun, show: true },
+    { title: "My availability", url: "/admin/instructor-availability", icon: Clock, show: true },
+    { title: "My students", url: "/admin/my-day?tab=students", icon: Users, show: true },
+    { title: "Classes", url: "/admin/calendar", icon: Calendar, show: true },
+  ];
+  const managementItems = isAdmin ? [] : isInstructor ? instructorItems : [
     { title: "Dashboard", url: "/admin", icon: LayoutDashboard, show: true },
     { title: "Programs", url: "/admin/packages", icon: Package, show: isAdmin },
     { title: "Calendar", url: "/admin/calendar", icon: Calendar, show: isAdmin || isInstructor },

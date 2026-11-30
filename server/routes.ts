@@ -105,6 +105,7 @@ import { moneySummary } from "./money";
 import { notifyParents, parentEmailsFor } from "./lib/parent-notify";
 import { DEFAULT_STEPS, journeyFor, syncJourney, syncJourneySoon, STEP_KEYS } from "./lib/journey";
 import { latestPermitSubmissions, officePermit, savePermitIssuedAt } from "./permits";
+import { registerPracticeRoutes } from "./practice/routes";
 import { registerPermitRoutes } from "./permit-routes";
 import { groupStudents, parseStudentKey, resolveStudentKey } from "./lib/student-key";
 import { guardiansForStudent } from "./lib/guardians";
@@ -236,6 +237,7 @@ export async function registerRoutes(
   registerShopRoutes(app, isAuthenticated, requireApiKey);
   registerStorefrontChargeRoutes(app, requireApiKey);
   registerPermitRoutes(app, isAuthenticated, requireApiKey);
+  registerPracticeRoutes(app, isAuthenticated);
 
   async function requireAffiliate(req: any, res: Response, next: NextFunction) {
     const userId = req.user?.claims?.sub;

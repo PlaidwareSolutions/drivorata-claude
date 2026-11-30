@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { OwnerNotificationSettingsCard } from "@/components/admin/owner-notification-settings";
 import { useTenant } from "@/lib/tenant-context";
+import { PracticeSchoolCard } from "@/components/practice-school";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -1315,6 +1316,7 @@ export default function SettingsPage() {
 
         <TabsContent value="general">
           <GeneralTab tenantId={tenantId} />
+          <div className="mt-6"><PracticeSchoolCard tenantId={tenantId} /></div>
         </TabsContent>
         <TabsContent value="domain">
           <DomainTab tenantId={tenantId} />

@@ -23,6 +23,7 @@ import { HeaderStudentSearch } from "@/components/admin/student-search";
 import { HeaderRightControls } from "@/components/header-right-controls";
 import { SchoolSelector } from "@/components/school-selector";
 import { PreviewModeBanner } from "@/components/preview-mode-banner";
+import { PracticeBanner } from "@/components/practice-school";
 import { PlatformBackground } from "@/components/platform-background";
 import NotFound from "@/pages/not-found";
 import Landing from "@/pages/landing";
@@ -262,7 +263,8 @@ function AdminLayout() {
               </div>
               <HeaderRightControls />
             </header>
-            {currentTenant?.tenant?.previewMode && <PreviewModeBanner />}
+            {currentTenant?.tenant?.previewMode && !currentTenant.tenant.practiceOfTenantId && <PreviewModeBanner />}
+            <PracticeBanner />
             <main className="flex-1 overflow-auto">
               {currentTenant && isOfficeUser && <OfficeHubTabs websiteEnabled={currentTenant.tenant.websiteEnabled !== false} />}
               {currentTenant && isOfficeUser && <PageTip />}

@@ -150,6 +150,14 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
   // provider. This keeps the email log complete (sent / skipped / failed) for
   // audit purposes.
   const normalizedEmail = input.to.trim().toLowerCase();
+  // PRACTICE-1: made-up students and parents in practice schools have
+  // addresses that must never be sent to.
+  if (normalizedEmail.endsWith("@preview.drivorata.com")) {
+    await db.update(sessionChangeEmails)
+      .set({ status: "skipped_unsubscribed", errorMsg: "Made-up practice address; not sent" })
+      .where(eq(sessionChangeEmails.id, row.id));
+    return { status: "skipped_unsubscribed", emailId: row.id };
+  }
   const [supp] = await db
     .select({ id: emailUnsubscribes.id })
     .from(emailUnsubscribes)

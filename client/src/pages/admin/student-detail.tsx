@@ -1,4 +1,5 @@
 import { useTenant } from "@/lib/tenant-context";
+import { paymentMethodLabel, paymentStatusLabel, sessionTitle } from "@/lib/labels";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useRoute, Link } from "wouter";
 import { useState } from "react";
@@ -405,7 +406,7 @@ export default function StudentDetailPage() {
       />
 
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList className="mb-4 flex-wrap h-auto" data-testid="tabs-student">
+        <TabsList className="mb-4 h-auto max-w-full justify-start overflow-x-auto" data-testid="tabs-student">
           <TabsTrigger value="lessons" data-testid="tab-student-lessons">Lessons</TabsTrigger>
           {data.balance && <TabsTrigger value="payments" data-testid="tab-student-payments">Payments</TabsTrigger>}
           {canEditContact && <TabsTrigger value="forms" data-testid="tab-student-forms">Forms</TabsTrigger>}
@@ -757,7 +758,7 @@ export default function StudentDetailPage() {
                           data-testid={`row-payment-${payment.id}`}
                         >
                           <td className="px-4 py-3">
-                            <span className="text-sm font-medium">{payment.provider || "N/A"}</span>
+                            <span className="text-sm font-medium">{paymentMethodLabel(payment.provider)}</span>
                           </td>
                           <td className="px-4 py-3">
                             <span className="text-sm font-medium">
@@ -766,7 +767,7 @@ export default function StudentDetailPage() {
                           </td>
                           <td className="px-4 py-3">
                             <Badge variant={payment.status === "COMPLETED" ? "default" : "outline"}>
-                              {payment.status || "unknown"}
+                              {paymentStatusLabel(payment.status)}
                             </Badge>
                           </td>
                           <td className="px-4 py-3 hidden md:table-cell">
@@ -1511,10 +1512,10 @@ function BookingsTable({
                               className="text-sm font-medium hover:underline text-foreground"
                               data-testid={`link-session-${session.id}`}
                             >
-                              Session #{session.id}
+                              {sessionTitle(session)}
                             </Link>
                           ) : (
-                            <span className="text-sm text-muted-foreground">Lesson #{booking.sessionId}</span>
+                            <span className="text-sm text-muted-foreground">Lesson</span>
                           )}
                         </td>
                         <td data-label="Type" className="px-4 py-3">

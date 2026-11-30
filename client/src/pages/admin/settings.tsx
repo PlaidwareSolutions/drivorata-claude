@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { ObjectUploader } from "@/components/ObjectUploader";
 import { OwnerNotificationSettingsCard } from "@/components/admin/owner-notification-settings";
 import { useTenant } from "@/lib/tenant-context";
 import { PracticeSchoolCard } from "@/components/practice-school";
@@ -329,8 +330,22 @@ function GeneralTab({ tenantId }: { tenantId: number }) {
               )} />
               <FormField control={form.control} name="logoUrl" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Logo URL</FormLabel>
-                  <FormControl><Input {...field} data-testid="input-logo-url" /></FormControl>
+                  <FormLabel>Logo</FormLabel>
+                  {/* ST3: upload with a preview; the link box stays for a logo hosted elsewhere. */}
+                  <div className="flex items-center gap-3 flex-wrap">
+                    {field.value ? (
+                      <img src={field.value} alt="School logo" className="h-14 w-auto max-w-[180px] rounded border bg-background object-contain p-1" data-testid="img-logo-preview" />
+                    ) : (
+                      <div className="flex h-14 w-24 items-center justify-center rounded border border-dashed text-xs text-muted-foreground">No logo</div>
+                    )}
+                    <ObjectUploader onUploaded={(url: string) => field.onChange(url)} buttonClassName="shrink-0">
+                      <span data-testid="button-upload-logo">{field.value ? "Replace" : "Upload logo"}</span>
+                    </ObjectUploader>
+                  </div>
+                  <details className="text-xs text-muted-foreground">
+                    <summary className="cursor-pointer">Use a link instead</summary>
+                    <FormControl><Input {...field} className="mt-2" placeholder="https://..." data-testid="input-logo-url" /></FormControl>
+                  </details>
                   <FormMessage />
                 </FormItem>
               )} />

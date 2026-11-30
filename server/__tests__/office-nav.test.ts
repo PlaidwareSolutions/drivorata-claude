@@ -54,7 +54,8 @@ test("detail pages light up their hub", () => {
   assert.equal(findHubPage("/admin/packages/4/cohorts/9")?.hub.key, "programs");
   assert.equal(findHubPage("/admin/enrollments?tab=x")?.hub.key, "students");
   assert.equal(findHubPage("/admin/")?.hub.key, "today");
-  assert.equal(findHubPage("/admin/messages"), null);
+  // ST4: the contact-form inbox is a Website tab.
+  assert.equal(findHubPage("/admin/messages/3")?.hub.key, "website");
 });
 
 test("Website only for schools with a storefront", () => {

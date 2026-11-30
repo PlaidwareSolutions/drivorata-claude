@@ -153,7 +153,8 @@ export function registerPlatformRoutes(app: Express): void {
         const [activeSubCount] = await db
           .select({ count: count() })
           .from(tenants)
-          .where(eq(tenants.subscriptionStatus, "active"));
+          // PL3: a paying school has a plan; practice copies never count.
+          .where(and(eq(tenants.subscriptionStatus, "active"), sql`${tenants.planId} IS NOT NULL`, sql`${tenants.practiceOfTenantId} IS NULL`));
 
         const mrrResult = await db
           .select({ total: sql<string>`COALESCE(SUM(${platformPlans.monthlyPriceCents}), 0)` })
@@ -288,6 +289,12 @@ export function registerPlatformRoutes(app: Express): void {
               .from(tenantMembers)
               .where(eq(tenantMembers.tenantId, tenant.id));
 
+            // PL3: plan limits count instructors, not every member.
+            const [instCount] = await db
+              .select({ count: count() })
+              .from(tenantMembers)
+              .where(and(eq(tenantMembers.tenantId, tenant.id), eq(tenantMembers.role, "instructor")));
+
             const [enrCount] = await db
               .select({ count: count() })
               .from(enrollments)
@@ -309,6 +316,7 @@ export function registerPlatformRoutes(app: Express): void {
               hasPaymentProvider: !!(pay?.stripe || pay?.paypal || pay?.authnet),
               locationCount: locCount.count,
               memberCount: memCount.count,
+              instructorCount: instCount.count,
               enrollmentCount: enrCount.count,
               planName: plan?.name || null,
               monthlyPriceCents: plan?.monthlyPriceCents || null,

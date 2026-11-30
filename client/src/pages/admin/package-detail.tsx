@@ -50,8 +50,8 @@ function formatShortDate(d: string | Date) {
 const sessionTypeLabel: Record<string, string> = {
   CLASSROOM: "Classroom",
   DRIVE: "Drive",
-  BTW_OBSERVATION: "BTW Observation",
-  BTW_PRACTICE: "BTW Practice",
+  BTW_OBSERVATION: "Observation lesson",
+  BTW_PRACTICE: "Driving lesson",
   ROAD_TEST: "Road Test",
 };
 
@@ -329,7 +329,7 @@ export default function PackageDetailPage() {
       <div className="p-6">
         <Link href="/admin/packages">
           <Button variant="ghost" size="sm" className="mb-4" data-testid="button-back-packages">
-            <ArrowLeft className="h-4 w-4 mr-1" /> Back to Packages
+            <ArrowLeft className="h-4 w-4 mr-1" /> Back to Programs
           </Button>
         </Link>
         <Card>
@@ -355,7 +355,7 @@ export default function PackageDetailPage() {
       />
       <Link href="/admin/packages">
         <Button variant="ghost" size="sm" className="mb-4" data-testid="button-back-packages">
-          <ArrowLeft className="h-4 w-4 mr-1" /> Back to Packages
+          <ArrowLeft className="h-4 w-4 mr-1" /> Back to Programs
         </Button>
       </Link>
 

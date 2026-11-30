@@ -19,8 +19,8 @@ const COMPONENT_LABELS: Record<string, string> = {
   IN_CLASS: "In-Class (Texas TDLR Approved)",
   ONLINE_PERMIT: "Online Permit",
   STUDY_GUIDE: "Study Guide",
-  BTW_OBSERVATION: "BTW Observation",
-  BTW_PRACTICE: "BTW Practice",
+  BTW_OBSERVATION: "Observation lesson",
+  BTW_PRACTICE: "Driving lesson",
   ROAD_TEST: "Road Test",
 };
 
@@ -149,7 +149,7 @@ export function BtwScheduler({ tenantId, enrollmentId }: Props) {
     <div className="border rounded-md p-3 space-y-3" data-testid={`btw-scheduler-${enrollmentId}`}>
       <div className="flex items-center justify-between">
         <p className="text-sm font-medium flex items-center gap-2">
-          <Calendar className="h-4 w-4" /> Schedule BTW / Road Test
+          <Calendar className="h-4 w-4" /> Book a lesson or road test
         </p>
         <Button
           size="sm"

@@ -65,6 +65,8 @@ export const OFFICE_HUBS: Hub[] = [
     title: "Website",
     websiteOnly: true,
     pages: [
+      // ST4: the website's contact form inbox has a home in the menu.
+      { title: "Messages", url: "/admin/messages", also: ["/admin/messages/"] },
       { title: "Announcements", url: "/admin/announcement" },
       { title: "Testimonials", url: "/admin/testimonials" },
       { title: "FAQs", url: "/admin/faqs" },

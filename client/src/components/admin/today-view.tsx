@@ -41,6 +41,15 @@ const SESSION_WORDS: Record<string, string> = {
 };
 
 export function TodayView({ tenantId, children }: { tenantId: number; children?: ReactNode }) {
+  const { data: unread } = useQuery<{ count: number }>({
+    queryKey: ["/api/tenants", tenantId, "contact-submissions", "unread-count"],
+    queryFn: async () => {
+      const res = await fetch(`/api/tenants/${tenantId}/contact-submissions/unread-count`, { credentials: "include" });
+      if (!res.ok) return { count: 0 };
+      return res.json();
+    },
+  });
+  const unreadMessages = unread?.count ?? 0;
   const { selectedLocationId } = useLocationFilter();
   const [, navigate] = useLocation();
   const { toast } = useToast();
@@ -107,6 +116,14 @@ export function TodayView({ tenantId, children }: { tenantId: number; children?:
           {queueEmpty && (
             <Card><CardContent className="py-8 text-center text-sm text-muted-foreground" data-testid="text-queue-empty">Nothing waiting. New work shows up here.</CardContent></Card>
           )}
+
+          {/* ST4: website contact-form messages nobody has opened yet. */}
+          <Section title="Messages to answer" hint="Sent from the contact form on your website" count={unreadMessages} testId="messages">
+            <div className="flex items-center justify-between gap-3 py-2">
+              <p className="text-sm">{unreadMessages} unread message{unreadMessages === 1 ? "" : "s"}</p>
+              <Button asChild size="sm" variant="outline"><Link href="/admin/messages" data-testid="link-today-messages">Open messages</Link></Button>
+            </div>
+          </Section>
 
           <Section title="Waiting for approval" hint="Paid, waiting for the office" count={data.approvals.length} testId="approvals">
             {data.approvals.map((a) => (

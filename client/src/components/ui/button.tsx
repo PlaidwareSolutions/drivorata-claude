@@ -26,10 +26,11 @@ const buttonVariants = cva(
       // inside buttons. With a min-height they will look appropriate with small amounts of content,
       // but will expand to fit large amounts of content.
       size: {
-        default: "min-h-9 px-4 py-2",
-        sm: "min-h-8 rounded-md px-3 text-xs",
+        // G8: phone-size touch targets (44px, 40px for small and icon buttons).
+        default: "min-h-9 px-4 py-2 max-sm:min-h-11",
+        sm: "min-h-8 rounded-md px-3 text-xs max-sm:min-h-10 max-sm:text-sm",
         lg: "min-h-10 rounded-md px-8",
-        icon: "h-9 w-9",
+        icon: "h-9 w-9 max-sm:h-10 max-sm:w-10",
       },
     },
     defaultVariants: {

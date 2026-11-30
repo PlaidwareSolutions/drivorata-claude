@@ -278,9 +278,9 @@ export default function PromotionsPage() {
         </div>
         <Dialog open={dialogOpen} onOpenChange={(open) => { if (!open) closeDialog(); else setDialogOpen(true); }}>
           <DialogTrigger asChild>
-            <Button onClick={openCreate} data-testid="button-create-promotion">
+            <Button onClick={openCreate} className={(promotions?.length ?? 0) === 0 ? "hidden" : undefined} data-testid="button-create-promotion">
               <Plus className="h-4 w-4 mr-2" />
-              Add Promotion
+              Add promotion
             </Button>
           </DialogTrigger>
           <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
@@ -474,7 +474,7 @@ export default function PromotionsPage() {
         </Dialog>
       </div>
 
-      <div className="grid grid-cols-3 gap-4">
+      {(promotions?.length ?? 0) > 0 && (<div className="grid grid-cols-3 gap-4">
         <Card>
           <CardContent className="pt-6">
             <div className="text-2xl font-bold" data-testid="text-total-count">{promotions?.length ?? 0}</div>
@@ -493,7 +493,7 @@ export default function PromotionsPage() {
             <p className="text-xs text-muted-foreground">Expired</p>
           </CardContent>
         </Card>
-      </div>
+      </div>)}
 
       {isLoading ? (
         <div className="space-y-3">
@@ -506,7 +506,7 @@ export default function PromotionsPage() {
             <h3 className="text-lg font-semibold">No promotions yet</h3>
             <p className="text-muted-foreground mt-1">Create your first promotion to attract more students.</p>
             <Button onClick={openCreate} className="mt-4" data-testid="button-create-first">
-              <Plus className="h-4 w-4 mr-2" /> Add Promotion
+              <Plus className="h-4 w-4 mr-2" /> Add promotion
             </Button>
           </CardContent>
         </Card>

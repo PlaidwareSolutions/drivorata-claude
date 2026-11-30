@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { PAYMENT_METHOD_LABELS } from "@/lib/labels";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { useTenant } from "@/lib/tenant-context";
@@ -74,7 +75,7 @@ function statusOf(p: PaymentRow): { group: StatusGroup; label: string; className
   }
 }
 
-const METHOD: Record<string, string> = { STRIPE: "Card", PAYPAL: "PayPal", CASH: "Cash" };
+const METHOD = PAYMENT_METHOD_LABELS;
 
 function money(cents: number | null | undefined) {
   return ((cents ?? 0) / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
@@ -179,7 +180,8 @@ export default function PaymentsPage() {
     enabled: !!tenantId,
   });
 
-  const [group, setGroup] = useState<StatusGroup>("paid");
+  // M2: open on everything, with pending payments (the ones Today asks about) first.
+  const [group, setGroup] = useState<StatusGroup>("all");
   const [search, setSearch] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -194,7 +196,8 @@ export default function PaymentsPage() {
     const q = search.trim().toLowerCase();
     const fromT = from ? new Date(`${from}T00:00:00`).getTime() : null;
     const toT = to ? new Date(`${to}T23:59:59`).getTime() : null;
-    return rows.filter((p) => {
+    const pendingFirst = (a: PaymentRow, b: PaymentRow) => Number(statusOf(b).group === "pending") - Number(statusOf(a).group === "pending");
+    return [...rows].sort(pendingFirst).filter((p) => {
       if (group !== "all" && statusOf(p).group !== group) return false;
       const t = new Date(p.completedAt || p.createdAt).getTime();
       if (fromT != null && t < fromT) return false;

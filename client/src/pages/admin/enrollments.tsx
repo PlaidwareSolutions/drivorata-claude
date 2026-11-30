@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { paymentMethodLabel, paymentStatusLabel } from "@/lib/labels";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useTenant } from "@/lib/tenant-context";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -2210,7 +2211,7 @@ export default function EnrollmentsPage() {
             return cashPayments.map((payment: any) => (
               <div key={payment.id} className="space-y-4 border rounded-md p-4" data-testid={`sig-payment-${payment.id}`}>
                 <div className="flex items-center justify-between">
-                  <Badge variant="outline">{payment.status}</Badge>
+                  <Badge variant="outline">{paymentStatusLabel(payment.status)}</Badge>
                   <span className="text-xs text-muted-foreground">
                     {payment.createdAt ? formatDate(payment.createdAt) : ""}
                   </span>
@@ -2628,8 +2629,8 @@ function PurchaseDetailsDialog({
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <p className="text-sm font-medium" data-testid="text-pd-payment-provider">
-                            {featured.provider}
-                            <span className="text-muted-foreground font-normal"> — {featured.status}</span>
+                            {paymentMethodLabel(featured.provider)}
+                            <span className="text-muted-foreground font-normal"> — {paymentStatusLabel(featured.status)}</span>
                             {!completed && (
                               <Badge variant="outline" className="ml-2 text-[10px]" data-testid="badge-pd-no-completed">
                                 No completed payment yet

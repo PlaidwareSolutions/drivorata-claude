@@ -132,8 +132,8 @@ const defaultFormValues: PackageFormValues = {
 const COMPONENT_TYPES = [
   { value: "ONLINE_PERMIT", label: "Online Permit Course", icon: BookOpen, hoursLabel: "Hours" },
   { value: "IN_CLASS", label: "In-Class Instruction", icon: GraduationCap, hoursLabel: "Hours" },
-  { value: "BTW_OBSERVATION", label: "BTW Observation", icon: Eye, hoursLabel: "Hours" },
-  { value: "BTW_PRACTICE", label: "BTW Practice (Drive)", icon: Car, hoursLabel: "Hours" },
+  { value: "BTW_OBSERVATION", label: "Observation lesson", icon: Eye, hoursLabel: "Hours" },
+  { value: "BTW_PRACTICE", label: "Driving lesson", icon: Car, hoursLabel: "Hours" },
   { value: "ROAD_TEST", label: "Road Test", icon: ClipboardCheck, hoursLabel: "Lessons" },
   { value: "STUDY_GUIDE", label: "Study Guide", icon: FileText, hoursLabel: "Items" },
 ] as const;
@@ -323,17 +323,17 @@ export function PackageFormFields({
           <FormItem>
             <FormLabel>Listing image</FormLabel>
             <div className="flex items-center gap-2">
+              <PackageImageUploadButton
+                onUploaded={(url) => field.onChange(url)}
+              />
               <FormControl>
                 <Input
                   value={field.value ?? ""}
                   onChange={field.onChange}
-                  placeholder="https://..."
+                  placeholder="or paste a link: https://..."
                   data-testid="input-package-image-url"
                 />
               </FormControl>
-              <PackageImageUploadButton
-                onUploaded={(url) => field.onChange(url)}
-              />
             </div>
             {field.value ? (
               <img

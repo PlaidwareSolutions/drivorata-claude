@@ -40,7 +40,7 @@ export function PlatformSidebar() {
 
   const platformItems = [
     { title: "Overview", url: "/platform", icon: Globe },
-    { title: "Tenants", url: "/platform/tenants", icon: Building2 },
+    { title: "Schools", url: "/platform/tenants", icon: Building2 },
     { title: "Platform Team", url: "/platform/team", icon: Users },
     { title: "Billing", url: "/platform/billing", icon: CreditCard },
     { title: "Leads", url: "/platform/leads", icon: Target },

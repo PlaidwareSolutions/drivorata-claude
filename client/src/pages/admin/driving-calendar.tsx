@@ -283,10 +283,14 @@ export default function DrivingCalendarPage() {
   });
   const [focusEnrollmentId, setFocusEnrollmentId] = useState<number | null>(focus.enrollmentId);
   const [locationId, setLocationId] = useState<number | null>(focus.locationId);
+  // L3: the board shows one location, so the header filter names it too and
+  // there is only ever one location picker on screen.
   useEffect(() => {
-    if (focus.locationId && !selectedLocationId) return;
-    if (selectedLocationId) setLocationId(selectedLocationId);
-    else if (!locationId && activeLocations[0]) setLocationId(activeLocations[0].id);
+    if (selectedLocationId) { setLocationId(selectedLocationId); return; }
+    const pick = locationId ?? focus.locationId ?? activeLocations[0]?.id ?? null;
+    if (pick == null) return;
+    setLocationId(pick);
+    if (activeLocations.length > 1) setSelectedLocationId(pick);
   }, [selectedLocationId, activeLocations.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const location = activeLocations.find((l) => l.id === locationId);

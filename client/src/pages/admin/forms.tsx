@@ -57,6 +57,15 @@ export default function FormsPage() {
       <p className="text-sm text-muted-foreground">
         Upload the forms you fill by hand today. Map each field to student data once, then print them filled from any student's profile.
       </p>
+      {!isLoading && templates.length === 0 ? (
+        <Card data-testid="card-forms-empty">
+          <CardContent className="p-8 text-center space-y-2">
+            <FileText className="h-8 w-8 mx-auto text-muted-foreground" />
+            <p className="font-medium">No forms yet</p>
+            <p className="text-sm text-muted-foreground">Upload a PDF form with the button above to get started.</p>
+          </CardContent>
+        </Card>
+      ) : (
       <div className="grid gap-4 md:grid-cols-[260px_1fr]">
         <div className="space-y-2">
           {isLoading ? <Skeleton className="h-24" /> : templates.length === 0 ? (
@@ -70,9 +79,10 @@ export default function FormsPage() {
           ))}
         </div>
         {selected ? <TemplateEditor key={selected} tenantId={tenantId} id={selected} /> : (
-          <Card><CardContent className="p-8 text-center text-sm text-muted-foreground">Pick a form, or upload one.</CardContent></Card>
+          <Card><CardContent className="p-8 text-center text-sm text-muted-foreground">Pick a form on the left to map its fields.</CardContent></Card>
         )}
       </div>
+      )}
     </div>
   );
 }

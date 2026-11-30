@@ -98,7 +98,7 @@ export default function PlatformTenants() {
   if (isLoading) {
     return (
       <div className="p-6 space-y-6">
-        <h1 className="text-2xl font-bold">Tenants</h1>
+        <h1 className="text-2xl font-bold">Schools</h1>
         <div className="space-y-4">
           {[1, 2, 3].map((i) => (
             <Skeleton key={i} className="h-24" />
@@ -112,7 +112,7 @@ export default function PlatformTenants() {
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
-          <h1 className="text-2xl font-bold" data-testid="text-platform-tenants-title">Tenants</h1>
+          <h1 className="text-2xl font-bold" data-testid="text-platform-tenants-title">Schools</h1>
           <p className="text-muted-foreground">{filteredTenants.length} driving school{filteredTenants.length !== 1 ? "s" : ""}</p>
         </div>
         {platformRole === "admin" && <NewSchoolDialog onCreated={(t) => setLocation(`/platform/tenants/${t.id}`)} />}

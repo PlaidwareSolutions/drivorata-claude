@@ -42,13 +42,43 @@ function useMoney(from: string, to: string) {
   });
 }
 
-function Stat({ label, value, testId }: { label: string; value: string; testId: string }) {
+function Stat({ label, value, testId, change }: { label: string; value: string; testId: string; change?: { now: number; before: number } | null }) {
+  // M3: change against the period just before, same length.
+  let delta: string | null = null;
+  let up = true;
+  if (change) {
+    if (change.before === 0) delta = change.now === 0 ? "Same as before" : "New this period";
+    else {
+      const pct = Math.round(((change.now - change.before) / Math.abs(change.before)) * 100);
+      up = pct >= 0;
+      delta = `${up ? "+" : ""}${pct}% vs previous period`;
+    }
+  }
   return (
     <Card><CardContent className="p-4">
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className="text-2xl font-semibold tabular-nums" data-testid={testId}>{value}</div>
+      {delta && <div className={`text-xs mt-1 ${up ? "text-green-700 dark:text-green-400" : "text-destructive"}`} data-testid={`${testId}-change`}>{delta}</div>}
     </CardContent></Card>
   );
+}
+
+type RangeKey = "this_month" | "last_month" | "ytd" | "custom";
+
+function rangeFor(key: Exclude<RangeKey, "custom">, now = new Date()): { from: string; to: string } {
+  if (key === "last_month") return { from: day(new Date(now.getFullYear(), now.getMonth() - 1, 1)), to: day(new Date(now.getFullYear(), now.getMonth(), 0)) };
+  if (key === "ytd") return { from: day(new Date(now.getFullYear(), 0, 1)), to: day(now) };
+  return { from: day(new Date(now.getFullYear(), now.getMonth(), 1)), to: day(new Date(now.getFullYear(), now.getMonth() + 1, 0)) };
+}
+
+/** The same number of days, ending the day before `from`. */
+function previousRange(from: string, to: string): { from: string; to: string } {
+  const f = new Date(`${from}T00:00:00`);
+  const t = new Date(`${to}T00:00:00`);
+  const days = Math.max(1, Math.round((t.getTime() - f.getTime()) / 86400000) + 1);
+  const prevTo = new Date(f.getFullYear(), f.getMonth(), f.getDate() - 1);
+  const prevFrom = new Date(prevTo.getFullYear(), prevTo.getMonth(), prevTo.getDate() - (days - 1));
+  return { from: day(prevFrom), to: day(prevTo) };
 }
 
 function Breakdown({ title, rows, total, testId }: { title: string; rows: Row[]; total: number; testId: string }) {
@@ -77,10 +107,13 @@ function Breakdown({ title, rows, total, testId }: { title: string; rows: Row[];
 }
 
 export function MoneyRevenuePage() {
-  const now = new Date();
-  const [from, setFrom] = useState(day(new Date(now.getFullYear(), now.getMonth(), 1)));
-  const [to, setTo] = useState(day(new Date(now.getFullYear(), now.getMonth() + 1, 0)));
+  const [range, setRange] = useState<RangeKey>("this_month");
+  const [from, setFrom] = useState(rangeFor("this_month").from);
+  const [to, setTo] = useState(rangeFor("this_month").to);
   const { data, isLoading, error } = useMoney(from, to);
+  const prev = previousRange(from, to);
+  const { data: before } = useMoney(prev.from, prev.to);
+  const pick = (k: Exclude<RangeKey, "custom">) => { const r = rangeFor(k); setRange(k); setFrom(r.from); setTo(r.to); };
 
   return (
     <div className="p-4 sm:p-6 max-w-5xl mx-auto space-y-4">
@@ -88,20 +121,25 @@ export function MoneyRevenuePage() {
         <h1 className="text-2xl font-bold" data-testid="text-revenue-heading">Revenue</h1>
         <LocationFilterIndicator appliesHere />
       </div>
+      <div className="flex items-center gap-2 flex-wrap" data-testid="revenue-ranges">
+        {([["this_month", "This month"], ["last_month", "Last month"], ["ytd", "Year to date"]] as const).map(([k, label]) => (
+          <Button key={k} size="sm" variant={range === k ? "default" : "outline"} onClick={() => pick(k)} data-testid={`button-range-${k}`}>{label}</Button>
+        ))}
+      </div>
       <div className="flex items-center gap-2 flex-wrap text-sm">
         <span className="text-muted-foreground">From</span>
-        <Input type="date" className="w-[160px]" value={from} onChange={(e) => setFrom(e.target.value)} data-testid="input-revenue-from" />
+        <Input type="date" className="w-[160px]" value={from} onChange={(e) => { setRange("custom"); setFrom(e.target.value); }} data-testid="input-revenue-from" />
         <span className="text-muted-foreground">to</span>
-        <Input type="date" className="w-[160px]" value={to} onChange={(e) => setTo(e.target.value)} data-testid="input-revenue-to" />
+        <Input type="date" className="w-[160px]" value={to} onChange={(e) => { setRange("custom"); setTo(e.target.value); }} data-testid="input-revenue-to" />
       </div>
       {error ? <p className="text-sm text-destructive">{(error as Error).message}</p> : isLoading || !data ? (
         <div className="grid gap-3 sm:grid-cols-3">{[1, 2, 3].map((i) => <Skeleton key={i} className="h-20" />)}</div>
       ) : (
         <>
           <div className="grid gap-3 sm:grid-cols-3">
-            <Stat label="Collected" value={money(data.collectedCents)} testId="text-collected" />
+            <Stat label="Collected" value={money(data.collectedCents)} testId="text-collected" change={before ? { now: data.collectedCents, before: before.collectedCents } : null} />
             <Stat label="Refunded" value={money(data.refundedCents)} testId="text-refunded" />
-            <Stat label="Net" value={money(data.netCents)} testId="text-net" />
+            <Stat label="Net" value={money(data.netCents)} testId="text-net" change={before ? { now: data.netCents, before: before.netCents } : null} />
           </div>
           <div className="grid gap-3 md:grid-cols-2">
             <Breakdown title="By location" rows={data.byLocation} total={data.collectedCents} testId="card-by-location" />

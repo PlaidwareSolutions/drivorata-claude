@@ -543,7 +543,7 @@ export default function EnrollmentsPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "cart-reminders", "settings"] });
       toast({ title: "Reminder settings saved" });
     },
-    onError: (e: any) => toast({ title: e?.message || "Failed to save", variant: "destructive" }),
+    onError: (e: any) => toast({ title: e?.message || "Couldn't save", variant: "destructive" }),
   });
 
   const sendReminderNow = useMutation({
@@ -554,7 +554,7 @@ export default function EnrollmentsPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "pending-cash-payments"] });
       toast({ title: vars.kind === "abandoned_cart" ? "Cart reminder sent" : "Payment reminder sent" });
     },
-    onError: (e: any) => toast({ title: e?.message || "Failed to send reminder", variant: "destructive" }),
+    onError: (e: any) => toast({ title: e?.message || "Couldn't send reminder", variant: "destructive" }),
   });
 
   const runRemindersNow = useMutation({
@@ -569,7 +569,7 @@ export default function EnrollmentsPage() {
         description: `Abandoned cart: ${data?.abandonedSent ?? 0} · Pending cash: ${data?.pendingCashSent ?? 0} · Failed: ${data?.failed ?? 0}`,
       });
     },
-    onError: (e: any) => toast({ title: e?.message || "Failed to run reminders", variant: "destructive" }),
+    onError: (e: any) => toast({ title: e?.message || "Couldn't run reminders", variant: "destructive" }),
   });
 
   type CartReminderSummary = {
@@ -624,7 +624,7 @@ export default function EnrollmentsPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "cart-reminders", "summary"] });
       toast({ title: "Cash payment confirmed" });
     },
-    onError: (e: any) => toast({ title: e?.message || "Failed to confirm", variant: "destructive" }),
+    onError: (e: any) => toast({ title: e?.message || "Couldn't confirm", variant: "destructive" }),
   });
 
   const cancelCashMutation = useMutation({
@@ -640,7 +640,7 @@ export default function EnrollmentsPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "cart-reminders", "summary"] });
       toast({ title: "Cash payment cancelled" });
     },
-    onError: (e: any) => toast({ title: e?.message || "Failed to cancel", variant: "destructive" }),
+    onError: (e: any) => toast({ title: e?.message || "Couldn't cancel", variant: "destructive" }),
   });
 
   const resendEnrollmentEmailMutation = useMutation({
@@ -649,7 +649,7 @@ export default function EnrollmentsPage() {
     onSuccess: () => {
       toast({ title: "Enrollment confirmation email sent" });
     },
-    onError: (e: any) => toast({ title: e?.message || "Failed to resend email", variant: "destructive" }),
+    onError: (e: any) => toast({ title: e?.message || "Couldn't resend email", variant: "destructive" }),
   });
 
   useEffect(() => {
@@ -764,7 +764,7 @@ export default function EnrollmentsPage() {
       setEditingEnrollment(null);
     },
     onError: (error: any) => {
-      toast({ title: error?.message || "Failed to update enrollment", variant: "destructive" });
+      toast({ title: error?.message || "Couldn't update enrollment", variant: "destructive" });
     },
   });
 
@@ -780,7 +780,7 @@ export default function EnrollmentsPage() {
       toast({ title: "Enrollment approved", description: "The student has been emailed their next step." });
     },
     onError: (error: any) => {
-      toast({ title: error?.message || "Failed to approve enrollment", variant: "destructive" });
+      toast({ title: error?.message || "Couldn't approve enrollment", variant: "destructive" });
     },
   });
 
@@ -794,7 +794,7 @@ export default function EnrollmentsPage() {
       toast({ title: "Enrollment confirmed successfully" });
     },
     onError: (error: any) => {
-      toast({ title: error?.message || "Failed to confirm enrollment", variant: "destructive" });
+      toast({ title: error?.message || "Couldn't confirm enrollment", variant: "destructive" });
     },
   });
 

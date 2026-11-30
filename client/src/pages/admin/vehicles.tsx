@@ -364,7 +364,7 @@ export default function VehiclesPage() {
       toast({ title: "Vehicle added" });
     },
     onError: () => {
-      toast({ title: "Failed to add vehicle", variant: "destructive" });
+      toast({ title: "Couldn't add vehicle", variant: "destructive" });
     },
   });
 
@@ -389,7 +389,7 @@ export default function VehiclesPage() {
       toast({ title: "Vehicle updated" });
     },
     onError: () => {
-      toast({ title: "Failed to update vehicle", variant: "destructive" });
+      toast({ title: "Couldn't update vehicle", variant: "destructive" });
     },
   });
 
@@ -402,7 +402,7 @@ export default function VehiclesPage() {
       toast({ title: "Vehicle deleted" });
     },
     onError: () => {
-      toast({ title: "Failed to delete vehicle", variant: "destructive" });
+      toast({ title: "Couldn't delete vehicle", variant: "destructive" });
     },
   });
 

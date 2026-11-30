@@ -448,7 +448,7 @@ export default function OnlineCoursesPage({ embedded = false, createSignal = 0 }
       toast({ title: "Online course created" });
     },
     onError: () => {
-      toast({ title: "Failed to create online course", variant: "destructive" });
+      toast({ title: "Couldn't create online course", variant: "destructive" });
     },
   });
 
@@ -463,7 +463,7 @@ export default function OnlineCoursesPage({ embedded = false, createSignal = 0 }
       toast({ title: "Online course updated" });
     },
     onError: () => {
-      toast({ title: "Failed to update online course", variant: "destructive" });
+      toast({ title: "Couldn't update online course", variant: "destructive" });
     },
   });
 
@@ -476,7 +476,7 @@ export default function OnlineCoursesPage({ embedded = false, createSignal = 0 }
       toast({ title: "Online course deleted" });
     },
     onError: () => {
-      toast({ title: "Failed to delete online course", variant: "destructive" });
+      toast({ title: "Couldn't delete online course", variant: "destructive" });
     },
   });
 

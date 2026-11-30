@@ -152,7 +152,7 @@ export default function TestimonialsPage() {
         locationId: data.locationId || null,
       }),
     onSuccess: () => { invalidate(); toast({ title: "Testimonial created" }); closeDialog(); },
-    onError: () => toast({ title: "Failed to create testimonial", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't create testimonial", variant: "destructive" }),
   });
 
   const updateMutation = useMutation({
@@ -165,20 +165,20 @@ export default function TestimonialsPage() {
         locationId: data.locationId || null,
       }),
     onSuccess: () => { invalidate(); toast({ title: "Testimonial updated" }); closeDialog(); },
-    onError: () => toast({ title: "Failed to update testimonial", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't update testimonial", variant: "destructive" }),
   });
 
   const statusMutation = useMutation({
     mutationFn: ({ id, status }: { id: number; status: string }) =>
       apiRequest("PATCH", `/api/tenants/${tenantId}/testimonials/${id}`, { status }),
     onSuccess: () => { invalidate(); toast({ title: "Status updated" }); },
-    onError: () => toast({ title: "Failed to update status", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't update status", variant: "destructive" }),
   });
 
   const deleteMutation = useMutation({
     mutationFn: (id: number) => apiRequest("DELETE", `/api/tenants/${tenantId}/testimonials/${id}`),
     onSuccess: () => { invalidate(); toast({ title: "Testimonial deleted" }); },
-    onError: () => toast({ title: "Failed to delete", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't delete", variant: "destructive" }),
   });
 
   function closeDialog() {

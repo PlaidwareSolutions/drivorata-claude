@@ -213,7 +213,7 @@ export default function PaymentSettingsPage({ embedded = false }: { embedded?: b
     queryKey: ["/api/tenants", tenantId, "payment-settings"],
     queryFn: async () => {
       const res = await fetch(`/api/tenants/${tenantId}/payment-settings`, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to load payment settings");
+      if (!res.ok) throw new Error("Couldn't load payment settings");
       return res.json();
     },
     enabled: !!tenantId,
@@ -306,7 +306,7 @@ export default function PaymentSettingsPage({ embedded = false }: { embedded?: b
       toast({ title: "Payment settings saved" });
     },
     onError: () => {
-      toast({ title: "Failed to save payment settings", variant: "destructive" });
+      toast({ title: "Couldn't save payment settings", variant: "destructive" });
     },
   });
 

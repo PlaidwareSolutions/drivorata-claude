@@ -1,18 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { cn } from "@/lib/utils";
-import { findHubPage, type Hub } from "@/lib/office-nav";
+import { findHubPage, visiblePages, type Hub } from "@/lib/office-nav";
 
 /** NAV-1: the tabs of the current office hub, shown above the page. */
-export function OfficeHubTabs({ websiteEnabled }: { websiteEnabled: boolean }) {
+export function OfficeHubTabs({ websiteEnabled, simple = false }: { websiteEnabled: boolean; simple?: boolean }) {
   const [location] = useLocation();
   const found = findHubPage(location);
-  if (!found || found.hub.pages.length < 2) return null;
+  if (!found) return null;
   if (found.hub.websiteOnly && !websiteEnabled) return null;
-  return <HubTabBar hub={found.hub} activeUrl={found.page.url} />;
+  // A6: Simple mode hides advanced tabs, but a page opened by link keeps its own tab.
+  const pages = visiblePages(found.hub, simple).concat(found.page.advanced && simple ? [found.page] : []);
+  if (pages.length < 2) return null;
+  return <HubTabBar hub={found.hub} pages={pages} activeUrl={found.page.url} />;
 }
 
-function HubTabBar({ hub, activeUrl }: { hub: Hub; activeUrl: string }) {
+function HubTabBar({ hub, pages, activeUrl }: { hub: Hub; pages: Hub["pages"]; activeUrl: string }) {
   // G5: on a phone the row can be wider than the screen. Fade the edge that
   // has more tabs behind it, and keep the current tab scrolled into view.
   const ref = useRef<HTMLElement>(null);
@@ -39,7 +42,7 @@ function HubTabBar({ hub, activeUrl }: { hub: Hub; activeUrl: string }) {
       aria-label={`${hub.title} sections`}
       data-testid={`hub-tabs-${hub.key}`}
     >
-      {hub.pages.map((p) => {
+      {pages.map((p) => {
         const active = p.url === activeUrl;
         return (
           <Link

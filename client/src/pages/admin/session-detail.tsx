@@ -150,7 +150,7 @@ export default function SessionDetailPage() {
     queryKey: ["/api/tenants", tenantId, "sessions", sessionId, "detail"],
     queryFn: async () => {
       const res = await fetch(`/api/tenants/${tenantId}/sessions/${sessionId}/detail`, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch class detail");
+      if (!res.ok) throw new Error("Couldn't load class detail");
       return res.json();
     },
     enabled: !!tenantId && !!sessionId,

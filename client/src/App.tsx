@@ -278,7 +278,7 @@ function AdminLayout() {
             {schoolLocked && <SchoolSuspendedBanner />}
             <PracticeBanner />
             <main className="flex-1 overflow-auto">
-              {currentTenant && isOfficeUser && <OfficeHubTabs websiteEnabled={currentTenant.tenant.websiteEnabled !== false} />}
+              {currentTenant && isOfficeUser && <OfficeHubTabs websiteEnabled={currentTenant.tenant.websiteEnabled !== false} simple={!!currentTenant.tenant.simpleMode} />}
               {currentTenant && isOfficeUser && <PageTip />}
               {!currentTenant ? (
               <Switch>

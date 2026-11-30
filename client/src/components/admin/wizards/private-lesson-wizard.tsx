@@ -276,7 +276,7 @@ export function PrivateLessonWizard({ tenantId, open, onOpenChange }: Props) {
     },
     onError: (err: Error) => {
       toast({
-        title: "Failed to schedule",
+        title: "Couldn't schedule",
         description: err.message,
         variant: "destructive",
       });

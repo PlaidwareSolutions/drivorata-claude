@@ -135,7 +135,7 @@ export function AppSidebar() {
       toast({ title: "Feedback submitted successfully" });
     },
     onError: () => {
-      toast({ title: "Failed to submit feedback", variant: "destructive" });
+      toast({ title: "Couldn't submit feedback", variant: "destructive" });
     },
   });
 
@@ -154,7 +154,7 @@ export function AppSidebar() {
   };
   const activeHub = findHubPage(location)?.hub.key;
   // Only office staff get the hubs; instructors and students keep their own menu.
-  const officeItems = !isAdmin ? [] : visibleHubs(currentTenant?.tenant.websiteEnabled !== false).map((h) => ({
+  const officeItems = !isAdmin ? [] : visibleHubs(currentTenant?.tenant.websiteEnabled !== false, !!currentTenant?.tenant.simpleMode).map((h) => ({
     key: h.key, title: h.title, url: h.pages[0].url, icon: hubIcons[h.key],
   }));
 

@@ -214,7 +214,7 @@ export default function OfferingDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "schedule-offerings", oid] });
       toast({ title: "Class group updated" });
     },
-    onError: () => toast({ title: "Failed to update class group", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't update class group", variant: "destructive" }),
   });
 
   const deleteMut = useMutation({
@@ -225,7 +225,7 @@ export default function OfferingDetailPage() {
       toast({ title: "Class group deleted" });
       navigate("/admin/calendar?manageOfferings=1");
     },
-    onError: () => toast({ title: "Failed to delete class group", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't delete class group", variant: "destructive" }),
   });
 
   if (offeringQuery.isLoading) {

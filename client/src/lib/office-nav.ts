@@ -11,6 +11,8 @@ export interface HubPage {
   also?: string[];
   /** HLP-1: a one-line tip shown above the page until dismissed. */
   tip?: string;
+  /** A6: hidden from the menu while the school is in Simple mode (still reachable by link). */
+  advanced?: boolean;
 }
 
 export interface Hub {
@@ -39,7 +41,7 @@ export const OFFICE_HUBS: Hub[] = [
     pages: [
       { title: "Students", url: "/admin/students", also: ["/admin/students/"], tip: "One row per student. Filter by step, balance or road test ready, and open a student to see their journey, lessons, payments and parents." },
       { title: "Enrollments", url: "/admin/enrollments", tip: "Every program purchase, grouped by stage. Open one to see its payments, hours and refund options." },
-      { title: "Forms", url: "/admin/forms", tip: "Documents your students need, such as consent and permit forms. Upload them once here." },
+      { title: "Forms", url: "/admin/forms", advanced: true, tip: "Documents your students need, such as consent and permit forms. Upload them once here." },
     ],
   },
   {
@@ -48,7 +50,7 @@ export const OFFICE_HUBS: Hub[] = [
     pages: [
       // PRG-1: online courses are a program type inside Programs.
       { title: "Programs", url: "/admin/packages", also: ["/admin/packages/", "/admin/sessions/", "/admin/online-courses"], tip: "What students can buy. Classes and lessons programs have class groups; online courses are sold for a partner site." },
-      { title: "Promotions", url: "/admin/promotions", tip: "Discount codes for checkout. Limit a code to some programs or to a number of uses." },
+      { title: "Promotions", url: "/admin/promotions", advanced: true, tip: "Discount codes for checkout. Limit a code to some programs or to a number of uses." },
     ],
   },
   {
@@ -85,9 +87,19 @@ export const OFFICE_HUBS: Hub[] = [
   },
 ];
 
-export function visibleHubs(websiteEnabled: boolean): Hub[] {
-  return OFFICE_HUBS.filter((h) => !h.websiteOnly || websiteEnabled);
+/** A6: Simple mode hides the advanced pages; a hub keeps at least its first page. */
+export function visibleHubs(websiteEnabled: boolean, simple = false): Hub[] {
+  return OFFICE_HUBS
+    .filter((h) => !h.websiteOnly || websiteEnabled)
+    .map((h) => (simple ? { ...h, pages: visiblePages(h, true) } : h));
 }
+
+export function visiblePages(hub: Hub, simple: boolean): HubPage[] {
+  return simple ? hub.pages.filter((p) => !p.advanced) : hub.pages;
+}
+
+/** A6: Settings tabs hidden in Simple mode. */
+export const ADVANCED_SETTINGS_TABS = ["domain", "theme"] as const;
 
 function pageMatches(page: HubPage, path: string): boolean {
   return path === page.url || (page.also ?? []).some((p) => path.startsWith(p));

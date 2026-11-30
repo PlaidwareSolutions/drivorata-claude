@@ -93,7 +93,7 @@ function isXMark(v: unknown): boolean {
 function readSheetGrid(file: File): Promise<unknown[][]> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Failed to read file"));
+    reader.onerror = () => reject(new Error("Couldn't read file"));
     reader.onload = () => {
       try {
         const data = new Uint8Array(reader.result as ArrayBuffer);

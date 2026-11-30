@@ -5,6 +5,7 @@ import { Link, useLocation } from "wouter";
 import { Lightbulb, X } from "lucide-react";
 import { findHubPage } from "@/lib/office-nav";
 import { articlesForPage } from "@/lib/help-articles";
+import { ExplainedText } from "@/components/term";
 
 const KEY = "drivorata:tips-dismissed";
 
@@ -31,7 +32,7 @@ export function PageTip() {
     <div className="mx-4 sm:mx-6 mt-3 flex items-start gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground" role="note" data-testid="page-tip">
       <Lightbulb className="h-4 w-4 mt-0.5 shrink-0" />
       <p className="flex-1">
-        {page.tip}
+        <ExplainedText text={page.tip} />
         {how && <> <Link href={`/admin/guide/${how.slug}`} className="underline whitespace-nowrap hover:text-foreground" data-testid="link-tip-howto">How to: {how.title}</Link></>}
       </p>
       <button type="button" onClick={hide} aria-label="Hide this tip" className="shrink-0 hover:text-foreground" data-testid="button-hide-tip">

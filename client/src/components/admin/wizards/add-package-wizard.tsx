@@ -391,7 +391,7 @@ export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackage
       }
       onOpenChange(false);
     },
-    onError: () => toast({ title: "Failed to save draft", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't save draft", variant: "destructive" }),
   });
 
   function saveDraftAndExit() {
@@ -622,7 +622,7 @@ export function AddPackageWizard({ tenantId, open, onOpenChange, existingPackage
       const description = err instanceof Error ? err.message : String(err);
       console.error("[add-program-wizard] save failed:", err);
       toast({
-        title: "Failed to save program",
+        title: "Couldn't save program",
         description,
         variant: "destructive",
       });

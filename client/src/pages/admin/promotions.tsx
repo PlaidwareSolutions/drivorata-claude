@@ -179,7 +179,7 @@ export default function PromotionsPage() {
       toast({ title: "Promotion created" });
       closeDialog();
     },
-    onError: () => toast({ title: "Failed to create promotion", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't create promotion", variant: "destructive" }),
   });
 
   const updateMutation = useMutation({
@@ -196,7 +196,7 @@ export default function PromotionsPage() {
       toast({ title: "Promotion updated" });
       closeDialog();
     },
-    onError: () => toast({ title: "Failed to update promotion", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't update promotion", variant: "destructive" }),
   });
 
   const deleteMutation = useMutation({
@@ -205,7 +205,7 @@ export default function PromotionsPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "promotions"] });
       toast({ title: "Promotion deleted" });
     },
-    onError: () => toast({ title: "Failed to delete promotion", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't delete promotion", variant: "destructive" }),
   });
 
   function closeDialog() {

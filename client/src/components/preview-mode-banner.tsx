@@ -28,7 +28,7 @@ export function PreviewModeBanner() {
       const res = await apiRequest("POST", `/api/tenants/${currentTenant.tenant.id}/go-live`, {});
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.message || "Failed to go live");
+        throw new Error(err.message || "Couldn't go live");
       }
       return res.json();
     },

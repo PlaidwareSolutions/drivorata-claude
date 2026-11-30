@@ -428,7 +428,7 @@ export default function ScheduleOfferingsPage({
       setCreateOpen(false);
       toast({ title: "Class group created" });
     },
-    onError: () => toast({ title: "Failed to create class group", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't create class group", variant: "destructive" }),
   });
 
   const deleteMut = useMutation({
@@ -438,7 +438,7 @@ export default function ScheduleOfferingsPage({
         credentials: "include",
       });
       if (!res.ok) {
-        let message = "Failed to delete class group";
+        let message = "Couldn't delete class group";
         let sessionIdsWithBookings: number[] | undefined;
         try {
           const body = await res.json();
@@ -467,7 +467,7 @@ export default function ScheduleOfferingsPage({
           variant: "destructive",
         });
       } else {
-        toast({ title: err.message || "Failed to delete class group", variant: "destructive" });
+        toast({ title: err.message || "Couldn't delete class group", variant: "destructive" });
       }
     },
   });
@@ -1418,7 +1418,7 @@ function WaitlistDialog({
       setFirst(""); setLast(""); setEmail(""); setPhone("");
       toast({ title: "Added to waitlist" });
     },
-    onError: () => toast({ title: "Failed to add", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't add", variant: "destructive" }),
   });
 
   const removeMut = useMutation({
@@ -1561,7 +1561,7 @@ function GenerateSessionsDialog({
       }
       setSkipped(auto);
     },
-    onError: (err) => toast({ title: err?.message || "Failed to preview", variant: "destructive" }),
+    onError: (err) => toast({ title: err?.message || "Couldn't preview", variant: "destructive" }),
   });
 
   const commitMut = useMutation<CommitResponse, Error>({
@@ -1588,7 +1588,7 @@ function GenerateSessionsDialog({
       toast({ title: `Created ${data.created} class${data.created === 1 ? "" : "s"}` });
       onClose();
     },
-    onError: (err) => toast({ title: err?.message || "Failed to generate", variant: "destructive" }),
+    onError: (err) => toast({ title: err?.message || "Couldn't generate", variant: "destructive" }),
   });
 
   const eligibleInstructors = instructors.filter((i) =>

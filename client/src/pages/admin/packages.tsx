@@ -828,7 +828,7 @@ export function PackageComponentsManager({ tenantId, packageId }: { tenantId: nu
       setAddQty(1);
       toast({ title: "Component added" });
     },
-    onError: () => toast({ title: "Failed to add component", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't add component", variant: "destructive" }),
   });
 
   const deleteMut = useMutation({
@@ -839,7 +839,7 @@ export function PackageComponentsManager({ tenantId, packageId }: { tenantId: nu
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "package-components"] });
       toast({ title: "Component removed" });
     },
-    onError: () => toast({ title: "Failed to remove", variant: "destructive" }),
+    onError: () => toast({ title: "Couldn't remove", variant: "destructive" }),
   });
 
   return (

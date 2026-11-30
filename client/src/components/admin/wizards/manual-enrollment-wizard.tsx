@@ -285,7 +285,7 @@ export function ManualEnrollmentWizard({ tenantId, open, onOpenChange }: ManualE
     },
     onError: (err: Error) => {
       toast({
-        title: "Failed to create enrollment",
+        title: "Couldn't create enrollment",
         description: err.message,
         variant: "destructive",
       });

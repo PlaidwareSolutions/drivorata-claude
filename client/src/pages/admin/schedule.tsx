@@ -1,4 +1,5 @@
 import { useTenant } from "@/lib/tenant-context";
+import { Term } from "@/components/term";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -279,7 +280,7 @@ export default function SchedulePage() {
     queryKey: ["/api/tenants", tenantId, "schedule-offerings"],
     queryFn: async () => {
       const res = await fetch(`/api/tenants/${tenantId}/schedule-offerings`, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch class groups");
+      if (!res.ok) throw new Error("Couldn't load class groups");
       return res.json();
     },
     enabled: !!tenantId,
@@ -289,7 +290,7 @@ export default function SchedulePage() {
     queryKey: ["/api/tenants", tenantId, "packages"],
     queryFn: async () => {
       const res = await fetch(`/api/tenants/${tenantId}/packages`, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch programs");
+      if (!res.ok) throw new Error("Couldn't load programs");
       return res.json();
     },
     enabled: !!tenantId,
@@ -457,7 +458,7 @@ export default function SchedulePage() {
       setEnrollmentSearch("");
     },
     onError: (error: any) => {
-      let msg = "Failed to book student";
+      let msg = "Couldn't book student";
       try {
         const text = error?.message || "";
         const jsonStart = text.indexOf("{");
@@ -562,7 +563,7 @@ export default function SchedulePage() {
       toast({ title: "Class created" });
     },
     onError: () => {
-      toast({ title: "Failed to create class", variant: "destructive" });
+      toast({ title: "Couldn't create class", variant: "destructive" });
     },
   });
 
@@ -575,7 +576,7 @@ export default function SchedulePage() {
       toast({ title: "Class cancelled" });
     },
     onError: () => {
-      toast({ title: "Failed to cancel class", variant: "destructive" });
+      toast({ title: "Couldn't cancel class", variant: "destructive" });
     },
   });
 
@@ -589,7 +590,7 @@ export default function SchedulePage() {
       toast({ title: "Attendance updated" });
     },
     onError: () => {
-      toast({ title: "Failed to update attendance", variant: "destructive" });
+      toast({ title: "Couldn't update attendance", variant: "destructive" });
     },
   });
 
@@ -690,7 +691,7 @@ export default function SchedulePage() {
       toast({ title: "Class updated" });
     },
     onError: (error: any) => {
-      const msg = error?.message || "Failed to update class";
+      const msg = error?.message || "Couldn't update class";
       toast({ title: msg, variant: "destructive" });
     },
   });
@@ -1500,7 +1501,7 @@ export default function SchedulePage() {
                     <TableHead>Status</TableHead>
                     <TableHead>Date / Time</TableHead>
                     <TableHead>Program</TableHead>
-                    <TableHead>Class group</TableHead>
+                    <TableHead><Term>Class group</Term></TableHead>
                     <TableHead>Instructor</TableHead>
                     <TableHead>Location</TableHead>
                     <TableHead>Vehicle</TableHead>

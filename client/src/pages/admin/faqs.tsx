@@ -133,7 +133,7 @@ function FaqFormDialog({
       onClose();
     },
     onError: () => {
-      toast({ title: isEdit ? "Failed to update FAQ" : "Failed to create FAQ", variant: "destructive" });
+      toast({ title: isEdit ? "Couldn't update FAQ" : "Couldn't add FAQ", variant: "destructive" });
     },
   });
 
@@ -276,7 +276,7 @@ export default function FaqsPage() {
       queryClient.invalidateQueries({ queryKey: [`/api/tenants/${tenantId}/faqs`] });
     },
     onError: () => {
-      toast({ title: "Failed to update FAQ", variant: "destructive" });
+      toast({ title: "Couldn't update FAQ", variant: "destructive" });
     },
   });
 
@@ -288,7 +288,7 @@ export default function FaqsPage() {
       toast({ title: "FAQ deleted" });
     },
     onError: () => {
-      toast({ title: "Failed to delete FAQ", variant: "destructive" });
+      toast({ title: "Couldn't delete FAQ", variant: "destructive" });
     },
   });
 

@@ -70,7 +70,7 @@ export function ObjectUploader({
         });
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));
-          throw new Error((data as { error?: string }).error || "Failed to get upload URL");
+          throw new Error((data as { error?: string }).error || "Couldn't get upload URL");
         }
         const data = (await res.json()) as { uploadURL: string; objectPath: string };
         objectPathsRef.current.set(file.id, data.objectPath);
@@ -104,7 +104,7 @@ export function ObjectUploader({
           });
           if (!completeRes.ok) {
             const data = await completeRes.json().catch(() => ({}));
-            throw new Error((data as { error?: string }).error || "Failed to publish uploaded file");
+            throw new Error((data as { error?: string }).error || "Couldn't publish uploaded file");
           }
           const data = (await completeRes.json()) as { url?: string };
           if (data.url) {

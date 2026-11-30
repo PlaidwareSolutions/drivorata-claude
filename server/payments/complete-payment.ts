@@ -128,3 +128,30 @@ export async function recordCashForCharges(params: {
   const paid = await storage.markChargesPaid(params.tenantId, params.chargeIds, payment.id);
   return { paymentId: payment.id, chargeIds: paid.map((c) => c.id) };
 }
+
+/**
+ * Cash at the office toward what's left of a program price (the same
+ * "balance" a family can pay by card). Recorded COMPLETED at once, like cash
+ * for fees: the office has the money in hand. Partial amounts are fine.
+ */
+export async function recordCashForBalance(params: {
+  tenantId: number;
+  enrollmentId: number;
+  amountCents: number;
+  receiverName: string | null;
+  actorUserId: string;
+}): Promise<{ paymentId: number; reference: string | null }> {
+  const payment = await storage.createPayment({
+    tenantId: params.tenantId,
+    enrollmentId: params.enrollmentId,
+    provider: "CASH",
+    status: "COMPLETED",
+    amountCents: params.amountCents,
+    currency: "USD",
+    receiverName: params.receiverName,
+    completedAt: new Date(),
+    metadataJson: { kind: "balance", enrollmentId: params.enrollmentId, recordedBy: params.actorUserId },
+  } as any);
+  syncJourneySoon(params.tenantId, params.enrollmentId);
+  return { paymentId: payment.id, reference: payment.reference ?? null };
+}

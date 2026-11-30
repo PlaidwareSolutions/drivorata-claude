@@ -330,3 +330,35 @@ test("storefront: a family pays what's left of a program price by card", async (
     await db.update(enrollments).set({ priceSnapshotCents: e.priceSnapshotCents } as any).where(eq(enrollments.id, s.enrollmentA));
   }
 });
+
+test("the office takes cash toward a program balance, partly or in full", async () => {
+  const email = `${s.user.studentA}@access-test.local`.toLowerCase();
+  const tuition = async () => (await familyFor(s.tenantId, email)).children.find((c) => c.enrollments.some((x) => x.id === s.enrollmentA))!.tuitionCents;
+  const [e] = await db.select().from(enrollments).where(eq(enrollments.id, s.enrollmentA));
+  // Earlier tests may have overpaid this program, so raise the price well past that.
+  await db.update(enrollments).set({ priceSnapshotCents: (e.priceSnapshotCents ?? 0) + 50000 } as any).where(eq(enrollments.id, s.enrollmentA));
+  try {
+    const owed = await tuition();
+    assert.ok(owed > 2000, `owed ${owed}`);
+    const path = `/enrollments/${s.enrollmentA}/balance/record-cash`;
+    assert.equal((await call("instructor", "POST", path, { amountCents: 1000 })).status, 403, "office only");
+    assert.equal((await call("office", "POST", path, { amountCents: 0 })).status, 400);
+    assert.equal((await call("office", "POST", path, { amountCents: owed + 1 })).status, 400, "not more than owed");
+
+    const part = await call("office", "POST", path, { amountCents: 2000, receiverName: "Front desk" });
+    assert.equal(part.status, 200, JSON.stringify(part.body));
+    assert.equal(part.body.owedCents, owed - 2000);
+    const [p] = await db.select().from(payments).where(eq(payments.id, part.body.paymentId));
+    assert.equal(p.provider, "CASH");
+    assert.equal(p.status, "COMPLETED");
+    assert.equal(p.enrollmentId, s.enrollmentA);
+    assert.equal(await tuition(), owed - 2000);
+
+    const rest = await call("office", "POST", path, { amountCents: owed - 2000 });
+    assert.equal(rest.status, 200, JSON.stringify(rest.body));
+    assert.equal(await tuition(), 0);
+    assert.equal((await call("office", "POST", path, { amountCents: 100 })).status, 400, "nothing owed now");
+  } finally {
+    await db.update(enrollments).set({ priceSnapshotCents: e.priceSnapshotCents } as any).where(eq(enrollments.id, s.enrollmentA));
+  }
+});

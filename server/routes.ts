@@ -94,7 +94,7 @@ import { RefundError, refundEnrollment } from "./payments/refund";
 import { handleInboundEmailWebhook } from "./inbound-email-webhook";
 import { activateEnrollment, activateCart, confirmEnrollmentManually, approveEnrollment } from "./payments/activation-service";
 import { sendEnrollmentReceived, sendEnrollmentReceivedForCart, sendPaymentReceived, fireAndForget, sendChargeNotice, TEMPLATE_DEFS, type EnrollmentEmailKey } from "./enrollment-emails";
-import { recordCashForCharges } from "./payments/complete-payment";
+import { recordCashForCharges, recordCashForBalance } from "./payments/complete-payment";
 import type { StudentCharge } from "@shared/schema";
 import { classDateLines, loadEnrollmentContext } from "./enrollment-context";
 import { chargeLateChange, feesBlock, isLateChange, onAttendanceChange } from "./lib/fees";
@@ -119,7 +119,7 @@ import { registerPlatformRoutes } from "./platform-routes";
 import { registerFormRoutes } from "./forms/routes";
 import { registerSlotRoutes } from "./slots/routes";
 import { offersFor, registerShopRoutes } from "./shop/add-ons";
-import { ChargeError, registerStorefrontChargeRoutes, startChargesCheckout } from "./shop/charges";
+import { ChargeError, registerStorefrontChargeRoutes, startChargesCheckout, programBalanceCents } from "./shop/charges";
 import { releaseSlotForSession } from "./slots/service";
 import {
   generateEnrollmentPurchasePDF,
@@ -3473,6 +3473,33 @@ export async function registerRoutes(
       res.json(result);
     } catch (err) {
       console.error("Failed to record cash for charges:", err);
+      res.status(500).json({ message: "Failed to record payment" });
+    }
+  });
+
+  // Cash at the office toward what's left of the program price.
+  app.post("/api/tenants/:tenantId/enrollments/:id/balance/record-cash", isAuthenticated, async (req: any, res) => {
+    try {
+      const tenantId = parseInt(req.params.tenantId);
+      const access = await requireTenantRole(req, res, tenantId, ROLE_GROUPS.ADMIN);
+      if (!access) return;
+      const enrollment = await chargeEnrollment(req, res, tenantId, parseInt(req.params.id));
+      if (!enrollment) return;
+      const owedCents = enrollment.email ? await programBalanceCents(tenantId, enrollment.email, enrollment) : 0;
+      if (owedCents <= 0) return res.status(400).json({ message: "Nothing owed on this program" });
+      const amountCents = Math.round(Number(req.body?.amountCents));
+      if (!Number.isInteger(amountCents) || amountCents <= 0) return res.status(400).json({ message: "Enter an amount" });
+      if (amountCents > owedCents) {
+        return res.status(400).json({ message: `That's more than the $${(owedCents / 100).toFixed(2)} owed` });
+      }
+      const result = await recordCashForBalance({
+        tenantId, enrollmentId: enrollment.id, amountCents,
+        receiverName: typeof req.body?.receiverName === "string" ? req.body.receiverName.slice(0, 120) : null,
+        actorUserId: access.userId,
+      });
+      res.json({ ...result, amountCents, owedCents: owedCents - amountCents });
+    } catch (err) {
+      console.error("Failed to record cash for a program balance:", err);
       res.status(500).json({ message: "Failed to record payment" });
     }
   });

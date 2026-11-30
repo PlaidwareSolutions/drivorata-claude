@@ -47,6 +47,13 @@ export async function startChargesCheckout(tenantId: number, enrollment: Enrollm
 /** Enrollments whose program is already running; a pending one pays through its own checkout. */
 const BALANCE_PAYABLE = new Set(["confirmed", "active", "in_progress", "awaiting_approval", "completed"]);
 
+/** What's left of the program prices for the child this enrollment belongs to (the family view's figure). */
+export async function programBalanceCents(tenantId: number, email: string, enrollment: Enrollment): Promise<number> {
+  if (!BALANCE_PAYABLE.has(enrollment.status ?? "")) return 0;
+  const child = (await familyFor(tenantId, email)).children.find((c) => c.enrollments.some((e) => e.id === enrollment.id));
+  return child?.tuitionCents ?? 0;
+}
+
 /**
  * FEE-2: pay what's left of a child's program prices by card. The amount is
  * the family view's tuitionCents for the child this enrollment belongs to;

@@ -720,9 +720,14 @@ export default function StudentDetailPage() {
             </span>
           </p>
           {data.balance.owedCents > 0 && (
-            <p className="text-sm rounded-md border bg-muted/40 px-3 py-2" data-testid="text-balance-how-to-pay">
-              The family can pay the program balance by card from their account on your website. Fees owed can be taken in cash in Fees below.
-            </p>
+            <BalanceCash
+              tenantId={tenantId!}
+              owedCents={data.balance.owedCents}
+              enrollments={data.enrollments
+                .filter((e: any) => BALANCE_PAYABLE.has(e.status))
+                .map((e: any) => ({ id: e.id, name: data.packages.find((p: any) => p.id === e.packageId)?.name ?? `Enrollment ${e.id}` }))}
+              detailKey={["/api/tenants", tenantId, "students", userId, "detail"]}
+            />
           )}
           {data.payments.length === 0 ? (
             <Card>
@@ -1249,6 +1254,74 @@ function AddOnsFor({ tenantId, enrollment, detailKey, showName }: {
 }
 
 /** FEE-1: fees owed, paid and waived, with waive / add / take cash. */
+// Same statuses the server lets a balance be paid on (server/shop/charges.ts).
+const BALANCE_PAYABLE = new Set(["confirmed", "active", "in_progress", "awaiting_approval", "completed"]);
+
+/** Cash at the office toward the program balance; the family can also pay it by card. */
+function BalanceCash({ tenantId, owedCents, enrollments, detailKey }: {
+  tenantId: number; owedCents: number; enrollments: { id: number; name: string }[]; detailKey: unknown[];
+}) {
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false);
+  const [enrollmentId, setEnrollmentId] = useState<number | undefined>(enrollments[0]?.id);
+  const [amount, setAmount] = useState((owedCents / 100).toFixed(2));
+  const [receiver, setReceiver] = useState("");
+  const cents = Math.round(Number(amount) * 100);
+  const take = useMutation({
+    mutationFn: async () => (await apiRequest("POST", `/api/tenants/${tenantId}/enrollments/${enrollmentId}/balance/record-cash`, {
+      amountCents: cents, receiverName: receiver.trim() || null,
+    })).json(),
+    onSuccess: (r: any) => {
+      setOpen(false);
+      queryClient.invalidateQueries({ queryKey: detailKey });
+      toast({ title: `Cash ${money(cents)} recorded`, description: r?.owedCents > 0 ? `${money(r.owedCents)} still owed on this program.` : "This program is paid up." });
+    },
+    onError: (e: any) => toast({ title: "Not recorded", description: apiErrorMessage(e), variant: "destructive" }),
+  });
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="text-balance-how-to-pay">
+      <span className="flex-1 min-w-[12rem]">The family can pay this by card from their account, or you can take cash here.</span>
+      {enrollments.length > 0 && (
+        <Button size="sm" onClick={() => { setAmount((owedCents / 100).toFixed(2)); setOpen(true); }} data-testid="button-balance-cash">
+          <Wallet className="h-4 w-4 mr-1" /> Take cash
+        </Button>
+      )}
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Take cash toward the program</DialogTitle>
+            <DialogDescription>Records a completed cash payment. {money(owedCents)} is owed in total.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            {enrollments.length > 1 && (
+              <div className="space-y-1">
+                <Label>Program</Label>
+                <select className="w-full rounded-md border bg-background px-3 py-2 text-sm" value={enrollmentId} onChange={(e) => setEnrollmentId(Number(e.target.value))} data-testid="select-balance-enrollment">
+                  {enrollments.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+                </select>
+              </div>
+            )}
+            <div className="space-y-1">
+              <Label htmlFor="balance-cash-amount">Amount ($)</Label>
+              <Input id="balance-cash-amount" type="number" inputMode="decimal" step="0.01" min="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} data-testid="input-balance-cash-amount" />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="balance-cash-receiver">Taken by (optional)</Label>
+              <Input id="balance-cash-receiver" value={receiver} onChange={(e) => setReceiver(e.target.value)} placeholder="Your name" data-testid="input-balance-cash-receiver" />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button onClick={() => take.mutate()} disabled={take.isPending || !enrollmentId || !(cents > 0)} data-testid="button-balance-cash-confirm">
+              {take.isPending ? "Recording…" : `Took ${cents > 0 ? money(cents) : ""} cash`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
 function FeesSection({ tenantId, charges, enrollments, detailKey }: {
   tenantId: number; charges: StudentChargeRow[]; enrollments: any[]; detailKey: unknown[];
 }) {

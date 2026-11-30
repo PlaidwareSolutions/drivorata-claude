@@ -1,4 +1,5 @@
 import type { Express, Request, Response, NextFunction } from "express";
+import { emailWelcomeLink } from "./auth/password-links";
 import { isAuthenticated } from "./auth";
 import { getClientIp } from "./lib/request";
 import { db } from "./db";
@@ -1375,10 +1376,9 @@ export function registerPlatformRoutes(app: Express): void {
         let isNewUser = false;
         if (!user) {
           isNewUser = true;
-          const hash = await bcrypt.hash("password123", 10);
+          // AUTH-1: no shared default; the affiliate sets a password from an emailed link.
           user = await storage.upsertUser({
             email: email.toLowerCase().trim(),
-            passwordHash: hash,
             firstName: firstName || null,
             lastName: lastName || null,
           });
@@ -1405,6 +1405,7 @@ export function registerPlatformRoutes(app: Express): void {
           tier: "base",
         });
 
+        if (isNewUser) await emailWelcomeLink(user, "the Drivorata partner program");
         res.json({ affiliate, isNewUser });
       } catch (error) {
         console.error("Error creating affiliate:", error);

@@ -2,7 +2,10 @@
 // The menu explains itself: each hub lists its tabs with the same one-line
 // tip shown above each page (office-nav.ts), so help and pages never drift.
 
+import { useState } from "react";
 import { Link } from "wouter";
+import { Input } from "@/components/ui/input";
+import { searchArticles, type HelpArticle } from "@/lib/help-articles";
 import { ExternalLink, FileText, MessageSquare } from "lucide-react";
 import { useTenant } from "@/lib/tenant-context";
 import { visibleHubs } from "@/lib/office-nav";
@@ -32,15 +35,42 @@ export default function HelpPage() {
   const isOffice = hasAnyRole("platform_admin", "tenant_admin", "office_manager");
   const isInstructor = !isOffice && hasAnyRole("instructor");
   const hubs = visibleHubs(currentTenant?.tenant.websiteEnabled !== false);
+  const [q, setQ] = useState("");
+  // HELP-2: how-to articles; office staff see the office ones, instructors theirs.
+  const mine = (a: HelpArticle) => (isOffice ? a.hub !== "instructor" : a.hub === "instructor");
+  const found = searchArticles(q).filter(mine);
+  const hubTitle = (k: string) => (k === "instructor" ? "Instructors" : hubs.find((h) => h.key === k)?.title ?? k);
+  const groups = Array.from(new Set(found.map((a) => a.hub))).map((k) => ({ key: k, title: hubTitle(k), items: found.filter((a) => a.hub === k) }));
 
   return (
     <div className="p-4 sm:p-6 max-w-4xl mx-auto space-y-6">
       <div>
         <h1 className="text-2xl font-bold" data-testid="text-help-title">Help</h1>
         <p className="text-muted-foreground mt-1">
-          {isOffice ? "Each page shows a short tip at the top. This page puts them together, with the words we use." : "What each page is for, and the words we use."}
+          {isOffice ? "Step-by-step how-tos, what each page is for, and the words we use. Each page's tip links to its how-to." : "Step-by-step how-tos, what each page is for, and the words we use."}
         </p>
       </div>
+
+      <section className="space-y-3" data-testid="section-help-articles">
+        <h2 className="text-lg font-semibold">How to</h2>
+        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search help, for example: permit, cash, drag" data-testid="input-help-search" />
+        {groups.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nothing matches. Try another word, or ask us below.</p>
+        ) : (
+          <div className="grid gap-3 md:grid-cols-2">
+            {groups.map((g) => (
+              <Card key={g.key}>
+                <CardHeader className="pb-2"><CardTitle className="text-base">{g.title}</CardTitle></CardHeader>
+                <CardContent className="space-y-1.5 text-sm">
+                  {g.items.map((a) => (
+                    <p key={a.slug}><Link href={`/admin/guide/${a.slug}`} className="font-medium underline" data-testid={`link-article-${a.slug}`}>{a.title}</Link></p>
+                  ))}
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+      </section>
 
       {isInstructor && (
         <Card data-testid="card-help-instructor">

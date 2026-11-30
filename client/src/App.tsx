@@ -53,6 +53,7 @@ import MyDayPage from "@/pages/admin/my-day";
 import CompleteProfilePage from "@/pages/admin/complete-profile";
 import StudentDetailPage from "@/pages/admin/student-detail";
 import SessionDetailPage from "@/pages/admin/session-detail";
+import HelpArticlePage from "@/pages/admin/help-article";
 import HelpPage from "@/pages/admin/help";
 import { PageTip } from "@/components/page-tip";
 import TicketsPage from "@/pages/admin/tickets";
@@ -270,6 +271,7 @@ function AdminLayout() {
               {currentTenant && isOfficeUser && <PageTip />}
               {!currentTenant ? (
               <Switch>
+                <Route path="/admin/guide/:slug" component={HelpArticlePage} />
                 <Route path="/admin/guide" component={HelpPage} />
                 <Route>
                   <SchoolPickerEmptyState />
@@ -327,6 +329,7 @@ function AdminLayout() {
                 <Route path="/admin/tickets" component={TicketsPage} />
                 <Route path="/admin/messages" component={MessagesPage} />
                 <Route path="/admin/messages/:id" component={MessagesPage} />
+                <Route path="/admin/guide/:slug" component={HelpArticlePage} />
                 <Route path="/admin/guide" component={HelpPage} />
                 <Route path="/admin" component={AdminDashboard} />
                 <Route component={AdminDashboard} />

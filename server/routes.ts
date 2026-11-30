@@ -109,6 +109,7 @@ import { registerPracticeRoutes } from "./practice/routes";
 import { registerPermitRoutes } from "./permit-routes";
 import { groupStudents, parseStudentKey, resolveStudentKey } from "./lib/student-key";
 import { guardiansForStudent } from "./lib/guardians";
+import { emailWelcomeLink } from "./auth/password-links";
 import { sendAdminEnrollmentNotification, sendCheckoutOwnerNotification } from "./admin-enrollment-notifications";
 import { sendAdminContactNotification, sendContactConfirmationToSender, sendContactReplyEmail } from "./contact-message-notifications";
 import { getEffectiveSender } from "./email-service";
@@ -1110,11 +1111,12 @@ export async function registerRoutes(
           return res.status(409).json({ message: `This user already has the ${role} role in this school` });
         }
       }
+      // AUTH-1: a new person gets no password; they set one from an emailed link.
+      let isNewUser = false;
       if (!existingUser) {
         const fullName = [firstName, lastName].filter(Boolean).join(" ") || email.split("@")[0];
         existingUser = await storage.createUserByEmail(email, fullName, phone);
-        const defaultHash = await bcrypt.hash("password123", 10);
-        await db.update(users).set({ passwordHash: defaultHash }).where(eq(users.id, existingUser.id));
+        isNewUser = true;
       }
       const memberData: any = {
         tenantId,
@@ -1149,6 +1151,10 @@ export async function registerRoutes(
           ...(role === "instructor" && instructorTypeByLocation ? { instructorTypeByLocation } : {}),
         },
       });
+      if (isNewUser || !existingUser.passwordHash) {
+        const tenant = await storage.getTenant(tenantId);
+        await emailWelcomeLink(existingUser, tenant?.name ?? "a driving school");
+      }
       const memberWithUser = { ...created, user: existingUser || null };
       res.status(201).json(memberWithUser);
     } catch (error) {

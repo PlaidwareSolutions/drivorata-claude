@@ -8,6 +8,7 @@ import crypto from "crypto";
 import { db } from "../db";
 import { passwordResetTokens } from "@shared/schema";
 import { eq, and, gt } from "drizzle-orm";
+import { RETIRED_DEFAULT_PASSWORD, emailResetLink } from "./password-links";
 
 const registerSchema = z.object({
   email: z.string().email("Invalid email address").transform(e => e.toLowerCase().trim()),
@@ -107,6 +108,11 @@ export function registerAuthRoutes(app: Express): void {
         return res.status(401).json({ message: "Invalid email or password" });
       }
 
+      // AUTH-1: the old shared default never signs anyone in.
+      if (password === RETIRED_DEFAULT_PASSWORD) {
+        return res.status(401).json({ message: "That password is no longer allowed. Use \"Forgot password?\" to set a new one.", code: "PASSWORD_RETIRED" });
+      }
+
       const valid = await bcrypt.compare(password, user.passwordHash);
       if (!valid) {
         return res.status(401).json({ message: "Invalid email or password" });
@@ -148,28 +154,12 @@ export function registerAuthRoutes(app: Express): void {
       const { email } = z.object({ email: z.string().email().transform(e => e.toLowerCase().trim()) }).parse(req.body);
       const user = await authStorage.getUserByEmail(email);
       if (!user) {
-        return res.json({ message: "If an account with that email exists, a reset link has been generated." });
+        return res.json({ message: "If an account with that email exists, we've emailed a reset link." });
       }
 
-      await db.update(passwordResetTokens)
-        .set({ used: true })
-        .where(and(eq(passwordResetTokens.userId, user.id), eq(passwordResetTokens.used, false)));
-
-      const token = crypto.randomBytes(32).toString("hex");
-      const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
-
-      await db.insert(passwordResetTokens).values({
-        userId: user.id,
-        token,
-        expiresAt,
-      });
-
-      console.log(`[Password Reset] Token generated for ${email}: /reset-password?token=${token}`);
-
-      return res.json({
-        message: "If an account with that email exists, a reset link has been generated.",
-        resetToken: token,
-      });
+      // AUTH-1: the link goes only to the inbox; the answer is the same either way.
+      await emailResetLink(user);
+      return res.json({ message: "If an account with that email exists, we've emailed a reset link." });
     } catch (error: any) {
       if (error?.name === "ZodError") {
         return res.status(400).json({ message: "Please enter a valid email address" });

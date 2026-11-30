@@ -128,6 +128,30 @@ export function __setResendClientForTests(client: any | null): void {
   resendClient = client;
 }
 
+/**
+ * AUTH-1: account emails (password links) that belong to a person, not a
+ * school, so they skip the per-school email log. The body carries a secret
+ * link: never log it. Tests replace `send`.
+ */
+export const accountMail = {
+  async send(msg: { to: string; subject: string; body: string }): Promise<"sent" | "skipped" | "failed"> {
+    const to = msg.to.trim().toLowerCase();
+    if (to.endsWith("@preview.drivorata.com")) return "skipped";
+    const resend = await tryLoadResend();
+    if (!resend) {
+      console.warn("[account-email] not sent: no email provider configured");
+      return "skipped";
+    }
+    try {
+      await sendWithOneRetry(resend, { from: getEffectiveSender(0).email, to, subject: msg.subject, text: msg.body });
+      return "sent";
+    } catch (e: any) {
+      console.error("[account-email] send failed:", e?.message || String(e));
+      return "failed";
+    }
+  },
+};
+
 export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult> {
   const insertVals: InsertSessionChangeEmail = {
     tenantId: input.tenantId,

@@ -18,7 +18,13 @@ export function ProgramTemplateForm({ tenantId, onCreated }: { tenantId: number;
   const priceNum = Number(price);
   const priceOk = price.trim() !== "" && Number.isFinite(priceNum) && priceNum >= 0 && priceNum < 100000;
   const create = useMutation({
-    mutationFn: async () => (await apiRequest("POST", `/api/tenants/${tenantId}/packages`, templateBody(picked!, name, priceNum))).json(),
+    mutationFn: async () => {
+      const pkg = await (await apiRequest("POST", `/api/tenants/${tenantId}/packages`, templateBody(picked!, name, priceNum))).json();
+      for (const [i, c] of picked!.components.entries()) {
+        await apiRequest("POST", `/api/tenants/${tenantId}/packages/${pkg.id}/components`, { ...c, sortOrder: i });
+      }
+      return pkg;
+    },
     onSuccess: (pkg: { id: number; name: string }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "packages"] });
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "setup"] });

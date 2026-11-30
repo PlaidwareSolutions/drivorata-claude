@@ -3,7 +3,7 @@
 // Kept free of React so the server tests can check it.
 
 export interface ProgramTemplate {
-  key: "teen-full" | "teen-drive" | "adult-6hr" | "adult-drive";
+  key: "teen-full" | "teen-drive" | "adult-6hr" | "adult-drive" | "road-test" | "lessons-road-test";
   title: string;
   /** One sentence on who it is for. */
   text: string;
@@ -23,6 +23,8 @@ export interface ProgramTemplate {
   };
   /** True when families need a class group (dated classroom run) to enroll. */
   needsClassGroup: boolean;
+  /** What the program includes, posted to /packages/:id/components after it is made. */
+  components: Array<{ type: "IN_CLASS" | "BTW_OBSERVATION" | "BTW_PRACTICE" | "ROAD_TEST"; label: string; hours: number; quantity: number }>;
 }
 
 export const TX_TEMPLATES: ProgramTemplate[] = [
@@ -44,6 +46,7 @@ export const TX_TEMPLATES: ProgramTemplate[] = [
       features: ["32 hours of classroom", "7 hours driving with an instructor", "7 hours observing", "Completion certificate"],
     },
     needsClassGroup: true,
+    components: [{ type: "IN_CLASS", label: "Classroom", hours: 32, quantity: 1 }, { type: "BTW_PRACTICE", label: "Driving", hours: 7, quantity: 7 }, { type: "BTW_OBSERVATION", label: "Observing", hours: 7, quantity: 7 }],
   },
   {
     key: "teen-drive",
@@ -63,6 +66,7 @@ export const TX_TEMPLATES: ProgramTemplate[] = [
       features: ["7 hours driving with an instructor", "7 hours observing", "Learner permit required"],
     },
     needsClassGroup: false,
+    components: [{ type: "BTW_PRACTICE", label: "Driving", hours: 7, quantity: 7 }, { type: "BTW_OBSERVATION", label: "Observing", hours: 7, quantity: 7 }],
   },
   {
     key: "adult-6hr",
@@ -82,6 +86,7 @@ export const TX_TEMPLATES: ProgramTemplate[] = [
       features: ["6 hours of classroom", "Completion certificate"],
     },
     needsClassGroup: true,
+    components: [{ type: "IN_CLASS", label: "Classroom", hours: 6, quantity: 1 }],
   },
   {
     key: "adult-drive",
@@ -101,6 +106,47 @@ export const TX_TEMPLATES: ProgramTemplate[] = [
       features: ["4 hours driving with an instructor", "Pick-up times that suit you"],
     },
     needsClassGroup: false,
+    components: [{ type: "BTW_PRACTICE", label: "Driving", hours: 4, quantity: 4 }],
+  },
+  {
+    key: "road-test",
+    title: "Road test only",
+    text: "For anyone 16 or over who is ready to take the driving test at your school, with your car and examiner.",
+    program: {
+      name: "Road Test",
+      description: "The Texas driving (road) test at our school, in our car. We report the result to DPS.",
+      kind: "SIMPLE",
+      audience: "BOTH",
+      classroomHoursRequired: 0,
+      driveHoursRequired: 0,
+      ageMin: 16,
+      ageMax: null,
+      requiresPermit: true,
+      lessonDurationMinutes: 60,
+      features: ["Road test in our car", "Result reported to DPS"],
+    },
+    needsClassGroup: false,
+    components: [{ type: "ROAD_TEST", label: "Road test", hours: 1, quantity: 1 }],
+  },
+  {
+    key: "lessons-road-test",
+    title: "Driving lessons plus road test",
+    text: "A warm-up bundle: a few hours of driving practice, then the road test. Change the hours to what you sell.",
+    program: {
+      name: "4 Hours Plus Road Test",
+      description: "Four hours of driving practice with an instructor, then the Texas road test at our school.",
+      kind: "SIMPLE",
+      audience: "BOTH",
+      classroomHoursRequired: 0,
+      driveHoursRequired: 4,
+      ageMin: 16,
+      ageMax: null,
+      requiresPermit: true,
+      lessonDurationMinutes: 60,
+      features: ["4 hours driving with an instructor", "Road test in our car"],
+    },
+    needsClassGroup: false,
+    components: [{ type: "BTW_PRACTICE", label: "Driving", hours: 4, quantity: 4 }, { type: "ROAD_TEST", label: "Road test", hours: 1, quantity: 1 }],
   },
 ];
 

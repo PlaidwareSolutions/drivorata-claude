@@ -1361,7 +1361,7 @@ export default function PackagesPage() {
               <button type="button" onClick={() => setTemplateMode(true)} data-testid="button-program-type-template"
                 className="w-full text-left rounded-md border border-primary/50 bg-primary/5 p-3 hover:bg-primary/10 flex gap-3 items-start">
                 <span className="mt-0.5 text-primary"><Sparkles className="h-5 w-5" /></span>
-                <span><span className="font-medium block">Start from a Texas template</span><span className="text-sm text-muted-foreground">Teen driver ed, teen driving only, adult 6-hour course or adult lessons, with hours filled in.</span></span>
+                <span><span className="font-medium block">Start from a Texas template</span><span className="text-sm text-muted-foreground">Teen driver ed, teen driving only, adult 6-hour, adult lessons or road test, with hours filled in.</span></span>
               </button>
               {CHOICES.map((c) => (
                 <button key={c.key} type="button" onClick={() => choose(c.key)} data-testid={`button-program-type-${c.key.toLowerCase()}`}

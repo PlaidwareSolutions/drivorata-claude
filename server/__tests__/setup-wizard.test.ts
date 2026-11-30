@@ -103,7 +103,12 @@ test("A2: every Texas template creates a program with its hours", async () => {
     assert.equal(r.body.classroomHoursRequired, t.program.classroomHoursRequired);
     assert.equal(r.body.driveHoursRequired, t.program.driveHoursRequired);
     assert.equal(r.body.kind, t.program.kind);
+    for (const [i, c] of t.components.entries()) {
+      const cr = await call("POST", `/packages/${r.body.id}/components`, { ...c, sortOrder: i });
+      assert.equal(cr.status, 201, `${t.key} component: ${JSON.stringify(cr.body)}`);
+    }
   }
+  assert.ok(TX_TEMPLATES.some((t) => t.components.some((c) => c.type === "ROAD_TEST")), "a road test template exists");
   const rows = await db.select().from(packages).where(eq(packages.tenantId, tenantId));
   assert.equal(rows.length, TX_TEMPLATES.length + 1);
   // A classroom template still needs a class group.

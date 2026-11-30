@@ -472,6 +472,7 @@ export interface IStorage {
   updateBooking(id: number, tenantId: number, data: Partial<Booking>): Promise<Booking>;
   getSessionBookings(sessionId: number, tenantId: number): Promise<(Booking & { enrollment?: Enrollment })[]>;
   getCreditBalance(enrollmentId: number, type: string): Promise<number>;
+  getCreditBalances(enrollmentIds: number[]): Promise<Map<number, { classroom: number; drive: number }>>;
   // DOC-1
   listFormTemplates(tenantId: number, opts?: { includeInactive?: boolean }): Promise<FormTemplate[]>;
   getFormTemplate(id: number, tenantId: number): Promise<FormTemplate | undefined>;
@@ -3748,6 +3749,25 @@ export class DatabaseStorage implements IStorage {
       .leftJoin(enrollments, and(eq(bookings.enrollmentId, enrollments.id), eq(enrollments.tenantId, tenantId)))
       .where(and(eq(bookings.sessionId, sessionId), eq(bookings.tenantId, tenantId)));
     return rows.map((r) => ({ ...r.booking, enrollment: r.enrollment || undefined }));
+  }
+
+  /** MOD-4: hours left per enrollment, from the ledger, in one query. */
+  async getCreditBalances(enrollmentIds: number[]): Promise<Map<number, { classroom: number; drive: number }>> {
+    const out = new Map<number, { classroom: number; drive: number }>();
+    for (const id of enrollmentIds) out.set(id, { classroom: 0, drive: 0 });
+    if (!enrollmentIds.length) return out;
+    const rows = await db
+      .select({ enrollmentId: creditLedger.enrollmentId, type: creditLedger.type, total: sql<number>`COALESCE(SUM(${creditLedger.delta}), 0)::int` })
+      .from(creditLedger)
+      .where(inArray(creditLedger.enrollmentId, enrollmentIds))
+      .groupBy(creditLedger.enrollmentId, creditLedger.type);
+    for (const r of rows) {
+      const b = out.get(r.enrollmentId);
+      if (!b) continue;
+      if (r.type === "CLASSROOM") b.classroom = Number(r.total) || 0;
+      else if (r.type === "DRIVE") b.drive = Number(r.total) || 0;
+    }
+    return out;
   }
 
   async getCreditBalance(enrollmentId: number, type: string): Promise<number> {

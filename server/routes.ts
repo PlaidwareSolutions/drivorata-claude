@@ -682,8 +682,6 @@ export async function registerRoutes(
           id: enrollments.id,
           status: enrollments.status,
           packageId: enrollments.packageId,
-          classroomHoursCompleted: enrollments.classroomHoursCompleted,
-          drivingHoursCompleted: enrollments.drivingHoursCompleted,
         })
         .from(enrollments)
         .where(and(
@@ -691,6 +689,9 @@ export async function registerRoutes(
           eq(enrollments.userId, userId),
           ...(locFilter ? [locFilter] : [])
         ));
+      // MOD-4: hours left from the ledger.
+      const myBalances = await storage.getCreditBalances(myEnrollments.map((e) => e.id));
+      const myEnrollmentsWithHours = myEnrollments.map((e) => ({ ...e, hoursLeft: myBalances.get(e.id) ?? { classroom: 0, drive: 0 } }));
 
       return res.json({
         totalEnrollments: schoolWide ? enrollmentCount.count : 0,
@@ -715,7 +716,7 @@ export async function registerRoutes(
         },
         student: {
           myBookings,
-          myEnrollments,
+          myEnrollments: myEnrollmentsWithHours,
         },
       });
     } catch (error) {
@@ -5390,7 +5391,10 @@ export async function registerRoutes(
       if (req.query.status) filters.status = req.query.status;
       if (req.query.search) filters.search = req.query.search;
       const enrollmentList = filterToScope(await scopeFor(req, tenantId), await storage.getEnrollments(tenantId, filters));
-      res.json(enrollmentList);
+      // MOD-4: hours left come from the credit ledger, never from the
+      // legacy *HoursCompleted columns.
+      const balances = await storage.getCreditBalances(enrollmentList.map((e) => e.id));
+      res.json(enrollmentList.map((e) => ({ ...e, creditClassroom: balances.get(e.id)?.classroom ?? 0, creditDrive: balances.get(e.id)?.drive ?? 0 })));
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch enrollments" });
     }

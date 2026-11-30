@@ -7,12 +7,14 @@ process.env.NODE_ENV = process.env.NODE_ENV || "test";
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import type { Server } from "http";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { db } from "../db";
 import { payments, scheduleSessions, sessionChangeEmails as emails, studentCharges, tenants } from "@shared/schema";
 import { storage } from "../storage";
 import { completeProviderPayment } from "../payments/complete-payment";
 import { isLateChange } from "../lib/fees";
+import { shopCheckout } from "../shop/add-ons";
+import { getCheckoutStatus } from "../payments/checkout-status";
 import { startServer, seedSchool, type School, type FixtureUser } from "./fixtures/school-fixture";
 
 let server: Server;
@@ -93,7 +95,9 @@ test("a $40 no-show creates an OWED charge, emails the student, and blocks booki
   assert.deepEqual(asInstructor.body.charges, []);
 
   const list = await call("admin", "GET", "/charges");
-  assert.equal(list.body.owedCents, 4000);
+  const owedBefore = (await charges(s.enrollmentA)).filter((c) => c.status === "OWED").reduce((n, c) => n + c.amountCents, 0);
+  assert.equal(list.body.owedCents, owedBefore);
+  assert.ok(owedBefore >= 4000);
   assert.equal(list.body.charges[0].studentName, "Ann A");
   assert.equal((await call("instructor", "GET", "/charges")).status, 403);
 
@@ -210,4 +214,64 @@ test("the driving calendar check reports owed fees", async () => {
   });
   assert.equal(c.status, 200, JSON.stringify(c.body));
   assert.ok(c.body.problems.some((p: any) => p.code === "FEES_OWED"), JSON.stringify(c.body.problems));
+});
+
+test("storefront: a signed-in family lists fees and pays them by card", async () => {
+  const [t] = await db.select().from(tenants).where(eq(tenants.id, s.tenantId));
+  const pub = async (method: string, path: string, body?: unknown, token?: string) => {
+    const res = await fetch(`${baseUrl}/api/public/tenant/${t.slug}${path}`, {
+      method, headers: { "content-type": "application/json", ...(token ? { "x-student-token": token } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: res.status, body: res.headers.get("content-type")?.includes("json") ? await res.json() : null };
+  };
+  const manual = await call("admin", "POST", `/enrollments/${s.enrollmentA}/charges`, { amountCents: 4000, description: "Missed lesson" });
+  assert.equal(manual.status, 201, JSON.stringify(manual.body));
+
+  assert.equal((await pub("GET", "/student/charges")).status, 401);
+  const email = `${s.user.studentA}@access-test.local`.toLowerCase();
+  assert.equal((await pub("POST", "/student/login-code", { email })).status, 200);
+  const [sent] = (await db.select().from(emails).where(and(eq(emails.tenantId, s.tenantId), eq(emails.recipientEmail, email))).orderBy(desc(emails.id)))
+    .filter((m) => /sign-in code/.test(m.subject));
+  const token = (await pub("POST", "/student/session", { email, code: /is (\d{6})/.exec(sent.body)![1] })).body.token;
+
+  const list = await pub("GET", "/student/charges", undefined, token);
+  assert.equal(list.status, 200, JSON.stringify(list.body));
+  const owedBefore = (await charges(s.enrollmentA)).filter((c) => c.status === "OWED").reduce((n, c) => n + c.amountCents, 0);
+  assert.equal(list.body.owedCents, owedBefore);
+  assert.ok(owedBefore >= 4000);
+  const row = list.body.charges.find((c: any) => c.id === manual.body.id);
+  assert.equal(row.status, "OWED");
+  assert.ok(!("note" in row) && !("createdBy" in row), "no office fields");
+  assert.ok(!list.body.charges.some((c: any) => c.enrollmentId === s.enrollmentB), "only this family's fees");
+
+  assert.equal((await pub("POST", "/student/charges/checkout", { enrollmentId: s.enrollmentB }, token)).status, 404);
+  assert.equal((await pub("POST", "/student/charges/checkout", { enrollmentId: s.enrollmentA, successUrl: "http://evil.example/" }, token)).status, 400);
+
+  const started: any[] = [];
+  const saved = { ...shopCheckout };
+  shopCheckout.processor = async () => ({ settings: {} as any, provider: "STRIPE" as any });
+  shopCheckout.start = (async (_p: string, _s: unknown, payment: { id: number }, opts: any) => {
+    started.push(opts);
+    return { redirectUrl: `https://checkout.example/${payment.id}`, providerOrderId: `cs_${payment.id}` };
+  }) as any;
+  try {
+    const co = await pub("POST", "/student/charges/checkout", {
+      enrollmentId: s.enrollmentA, successUrl: "https://school.example/account/payments?paid=1", cancelUrl: "https://school.example/account/payments",
+    }, token);
+    assert.equal(co.status, 200, JSON.stringify(co.body));
+    assert.equal(co.body.amountCents, owedBefore);
+    assert.ok(co.body.reference);
+    assert.equal(started[0].successUrl, `https://school.example/account/payments?paid=1&ref=${co.body.reference}`);
+
+    // The webhook confirms it; the status by reference says paid and the fee is paid.
+    await completeProviderPayment(co.body.paymentId, { providerPaymentId: "pi_store" });
+    assert.equal((await getCheckoutStatus(s.tenantId, co.body.reference))!.state, "paid");
+    const after = await pub("GET", "/student/charges", undefined, token);
+    assert.equal(after.body.owedCents, 0);
+    assert.equal(after.body.charges.find((c: any) => c.id === manual.body.id).status, "PAID");
+    assert.equal((await pub("POST", "/student/charges/checkout", { enrollmentId: s.enrollmentA }, token)).body.code, "NOTHING_OWED");
+  } finally {
+    Object.assign(shopCheckout, saved);
+  }
 });

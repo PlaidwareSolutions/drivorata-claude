@@ -1069,3 +1069,28 @@ Send the student to `redirectUrl`. The hours appear once the payment is
 confirmed (usually within a minute of returning to `successUrl`), so refetch
 `/student/enrollments` or `/student/slots` after a short wait. Without
 `successUrl`/`cancelUrl` the student comes back to `/site/:slug`.
+
+### 5.6 Pay fees (FEE-2)
+
+Fees are no-show and late-change charges (and charges the office adds). A
+family sees every fee on its enrollments; one checkout pays all of an
+enrollment's owed fees by card.
+
+```
+GET  /api/public/tenant/:slug/student/charges
+→ { "owedCents": 4000,
+    "charges": [ { "id": 31, "enrollmentId": 812, "studentName": "Ava Lee", "type": "NO_SHOW" | "LATE_CANCEL" | "LATE_RESCHEDULE" | "MANUAL",
+                   "description": "…", "amountCents": 4000, "status": "OWED" | "PAID" | "WAIVED",
+                   "createdAt": "…Z", "paidAt": null, "waivedAt": null } ] }      // newest first
+
+POST /api/public/tenant/:slug/student/charges/checkout
+     { "enrollmentId": 812, "successUrl"?: "https://…", "cancelUrl"?: "https://…" }
+→ 200 { "redirectUrl": "https://checkout.stripe.com/…", "paymentId", "reference": "DRV-…", "amountCents" }
+→ 400 { "code": "NOTHING_OWED" | "PAYMENT_PROVIDER_NOT_CONFIGURED" | "INVALID_DATA" }
+→ 404                                               // not this family's enrollment
+```
+
+The student comes back to `successUrl` with `ref=<reference>` added. Don't
+trust the redirect: ask `GET /checkout/:reference/status` until `state` is
+`paid` (it checks the card processor live while pending), then refetch
+`/student/charges`. Paying lifts the `FEES_OWED` booking block.

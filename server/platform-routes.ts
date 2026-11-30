@@ -13,6 +13,7 @@ import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { z } from "zod";
 import { generateToolkitPDF } from "./toolkit-pdf";
+import { getSchoolLock } from "./auth/school-lock";
 import { calculateCommissionsForInvoice } from "./affiliate-billing";
 
 async function getPlatformMember(userId: string) {
@@ -838,7 +839,7 @@ export function registerPlatformRoutes(app: Express): void {
         if (isNaN(tenantId)) return res.status(400).json({ message: "Invalid tenant ID" });
         const [tenant] = await db.select().from(tenants).where(eq(tenants.id, tenantId));
         if (!tenant) return res.status(404).json({ message: "Tenant not found" });
-        return res.json(tenant);
+        return res.json({ ...tenant, schoolLocked: (await getSchoolLock(tenantId)).locked });
       } catch (error) {
         console.error("Error fetching tenant:", error);
         return res.status(500).json({ message: "Failed to fetch tenant" });

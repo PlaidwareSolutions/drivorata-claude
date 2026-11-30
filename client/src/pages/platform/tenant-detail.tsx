@@ -949,6 +949,11 @@ export default function PlatformTenantDetail() {
                     <SelectItem value="suspended">Suspended</SelectItem>
                   </SelectContent>
                 </Select>
+                {billingStatus === "suspended" && (
+                  <p className="text-xs text-muted-foreground" data-testid="text-suspended-hint">
+                    Suspended locks the school's office, instructor app and storefront API, and its practice school. Platform staff can still get in. Payments already in progress still complete.
+                  </p>
+                )}
               </div>
             </div>
             <div className="space-y-2">

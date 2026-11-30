@@ -791,6 +791,12 @@ unknown `details` keys as forward-compatible additions and ignore them.
 > cart from a different tenant) still return their own message-only
 > bodies. Branch on the HTTP status for those.
 
+> **Suspended school:** when the platform suspends a school, every call for
+> it (by `:slug`, by its API key, or on one of its carts) returns HTTP 403
+> `{ "code": "SCHOOL_SUSPENDED", "message": "This school isn't taking online
+> enrollments right now. …" }`. Show the message and stop; it clears by
+> itself when the school is reactivated.
+
 ### 4.1 Code reference
 
 | Code | HTTP | When it fires | What to show the buyer | How to recover |

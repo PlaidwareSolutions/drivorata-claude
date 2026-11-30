@@ -35,7 +35,7 @@ around how a school works, for office staff, instructors, students and parents.
 | Parents | Parent is a role of its own, with a family view across children |
 
 Open: students and parents on the storefront account only (FAM-1)? Does a
-teen's booking need the parent's OK (FAM-3)?
+teen's booking need the parent's OK (FAM-3)? Decided 2026-11-30: no, parents are notified only.
 
 ## Summary
 

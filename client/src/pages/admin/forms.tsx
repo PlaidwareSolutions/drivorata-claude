@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { EmptyState } from "@/components/empty-state";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTenant } from "@/lib/tenant-context";
 import { apiErrorMessage, apiRequest, queryClient } from "@/lib/queryClient";
@@ -58,13 +59,15 @@ export default function FormsPage() {
         Upload the forms you fill by hand today. Map each field to student data once, then print them filled from any student's profile.
       </p>
       {!isLoading && templates.length === 0 ? (
-        <Card data-testid="card-forms-empty">
-          <CardContent className="p-8 text-center space-y-2">
-            <FileText className="h-8 w-8 mx-auto text-muted-foreground" />
-            <p className="font-medium">No forms yet</p>
-            <p className="text-sm text-muted-foreground">Upload a PDF form with the button above to get started.</p>
-          </CardContent>
-        </Card>
+        <div data-testid="card-forms-empty">
+          <EmptyState
+            icon={FileText}
+            title="No forms yet"
+            why="Upload a PDF form you fill by hand today, such as a parent consent form, with the button above. After that you can print it already filled in from any student's profile."
+            article="forms"
+            testId="empty-forms"
+          />
+        </div>
       ) : (
       <div className="grid gap-4 md:grid-cols-[260px_1fr]">
         <div className="space-y-2">

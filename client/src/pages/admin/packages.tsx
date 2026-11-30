@@ -1,4 +1,5 @@
 import { useTenant } from "@/lib/tenant-context";
+import { EmptyState } from "@/components/empty-state";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -1574,12 +1575,15 @@ export default function PackagesPage() {
           ))}
         </div>
       ) : packages.length === 0 ? (
-        <Card>
-          <CardContent className="py-8 text-center text-muted-foreground">
-            <Package className="h-8 w-8 mx-auto mb-2 opacity-50" />
-            <p>No programs yet. Create your first program.</p>
-          </CardContent>
-        </Card>
+        <EmptyState
+          icon={Package}
+          title="No programs yet"
+          why="A program is what families buy, such as Teen driver ed, an adult 6-hour course or a road test. Once saved, it shows on your website."
+          actionLabel="Add a program"
+          onAction={startAdd}
+          article="add-program"
+          testId="empty-programs"
+        />
       ) : filteredPackages.length === 0 ? (
         <Card>
           <CardContent className="py-8 text-center text-muted-foreground" data-testid="text-no-packages-match">

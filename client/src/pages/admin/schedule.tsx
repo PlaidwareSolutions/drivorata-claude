@@ -1,4 +1,5 @@
 import { useTenant } from "@/lib/tenant-context";
+import { EmptyState } from "@/components/empty-state";
 import { Term } from "@/components/term";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -1486,12 +1487,15 @@ export default function SchedulePage() {
               ))}
             </div>
           ) : filteredSessions.length === 0 ? (
-            <Card>
-              <CardContent className="py-8 text-center text-muted-foreground">
-                <Calendar className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                <p>No classes found. Create your first class.</p>
-              </CardContent>
-            </Card>
+            <EmptyState
+              icon={Calendar}
+              title="No classes to show"
+              why="A class is one classroom session of a class group. The quickest way is to add a class group and its dates from the Class groups tab; you can also add one class here. If you expected classes, clear the filters above."
+              actionLabel="Add class"
+              onAction={() => setCreateDialogOpen(true)}
+              article="class-groups"
+              testId="empty-classes"
+            />
           ) : sessionsViewMode === "table" ? (
             <div className="border rounded-md overflow-x-auto" data-testid="table-sessions">
               <Table>

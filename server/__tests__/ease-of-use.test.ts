@@ -50,3 +50,18 @@ test("A4: raw server errors become plain sentences in toasts", () => {
   assert.equal(plainToastText("Saved"), "Saved");
   assert.equal(plainToastText(undefined), undefined);
 });
+
+test("A3: every empty page's how-to article exists", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const { articleBySlug } = await import("../../client/src/lib/help-articles");
+  const root = path.resolve(import.meta.dirname, "../../client/src");
+  const files = ["pages/admin/packages.tsx", "components/admin/cohorts-manager.tsx", "pages/admin/schedule.tsx", "pages/admin/availability.tsx",
+    "pages/admin/locations.tsx", "pages/admin/vehicles.tsx", "pages/admin/members.tsx", "pages/admin/students.tsx", "pages/admin/forms.tsx"];
+  for (const f of files) {
+    const src = fs.readFileSync(path.join(root, f), "utf8");
+    const slugs = Array.from(src.matchAll(/<EmptyState[\s\S]*?article="([a-z-]+)"/g)).map((m) => m[1]);
+    assert.ok(slugs.length > 0, `${f} has a teaching empty state`);
+    for (const s of slugs) assert.ok(articleBySlug(s), `${f}: article ${s}`);
+  }
+});

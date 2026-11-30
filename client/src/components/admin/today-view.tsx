@@ -80,7 +80,7 @@ export function TodayView({ tenantId, children }: { tenantId: number; children?:
   });
   const confirmCash = useMutation({
     mutationFn: (paymentId: number) => apiRequest("POST", `/api/tenants/${tenantId}/payments/${paymentId}/confirm-cash`, {}),
-    onSuccess: () => { refresh(); toast({ title: "Cash confirmed" }); },
+    onSuccess: () => { refresh(); toast({ title: "Cash confirmed", description: "The enrollment is paid, and the student can now book lessons." }); },
     onError: (e: any) => toast({ title: "Could not confirm the cash", description: e?.message, variant: "destructive" }),
   });
 

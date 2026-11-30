@@ -621,7 +621,7 @@ export default function DrivingCalendarPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "scheduling"] });
       toast({
         title: p.kind === "join" ? "Added to pair lesson" : p.kind === "create" ? (p.componentType === "BTW_PAIR" ? "Pair lesson booked" : "Lesson booked") : p.kind === "move" ? "Lesson moved" : "Lesson length changed",
-        description: p.kind === "create" || p.kind === "join" ? undefined : "The students have been emailed the new time.",
+        description: p.kind === "create" || p.kind === "join" ? "It shows on the instructor's My day and in the student's lessons." : "The students have been emailed the new time.",
       });
     },
     onError: (e: any) => toast({ title: "Not saved", description: e?.message, variant: "destructive" }),

@@ -11,6 +11,7 @@ import {
   uniqueIndex,
   pgEnum,
   serial,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
@@ -177,6 +178,11 @@ export const tenants = pgTable("tenants", {
   websiteEnabled: boolean("website_enabled").default(true),
   previewMode: boolean("preview_mode").default(false),
   previewEnabledAt: timestamp("preview_enabled_at"),
+  // PRACTICE-1: set on a school's practice copy; points at the real school.
+  // One practice school per school; it goes when the real school goes.
+  practiceOfTenantId: integer("practice_of_tenant_id")
+    .unique()
+    .references((): AnyPgColumn => tenants.id, { onDelete: "cascade" }),
   planId: integer("plan_id"),
   subscriptionStatus: varchar("subscription_status").default("trialing"),
   billingEmail: varchar("billing_email"),

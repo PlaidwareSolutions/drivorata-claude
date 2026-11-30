@@ -4,6 +4,7 @@ import { getClientIp } from "./lib/request";
 import { db } from "./db";
 import { platformMembers, tenants, tenantMembers, users, enrollments, locations, payments, leads, leadNotes, insertLeadSchema, passwordResetTokens, supportTickets, affiliates, affiliateReferrals, affiliateCommissions, platformPlans, tenantInvoices } from "@shared/schema";
 import { applyDemoData, purgePreviewData } from "./demo-data";
+import { PracticeError, createPracticeSchool, practiceFor, resetPracticeSchool } from "./practice/practice-school";
 import { seedDemoTenant, clearDemoTenant } from "./seed-demo-tenant";
 import { storage } from "./storage";
 import { eq, sql, and, count, desc, gte, or, ilike } from "drizzle-orm";
@@ -868,6 +869,34 @@ export function registerPlatformRoutes(app: Express): void {
       }
     }
   );
+
+  // PRACTICE-1: make or start over a school's practice school.
+  app.post("/api/platform/tenants/:id/practice", isAuthenticated, requirePlatformAdmin, async (req: any, res) => {
+    const tenantId = parseInt(req.params.id);
+    if (isNaN(tenantId)) return res.status(400).json({ message: "Invalid tenant ID" });
+    try {
+      const { tenant, created } = await createPracticeSchool(tenantId, req.user.claims.sub);
+      return res.status(created ? 201 : 200).json({ practice: { id: tenant.id, name: tenant.name, slug: tenant.slug }, created });
+    } catch (error: any) {
+      if (error instanceof PracticeError) return res.status(error.status).json({ message: error.message });
+      console.error("Error making practice school:", error);
+      return res.status(500).json({ message: "Failed to make the practice school" });
+    }
+  });
+
+  app.post("/api/platform/tenants/:id/practice/reset", isAuthenticated, requirePlatformAdmin, async (req: any, res) => {
+    const tenantId = parseInt(req.params.id);
+    if (isNaN(tenantId)) return res.status(400).json({ message: "Invalid tenant ID" });
+    try {
+      const practice = (await practiceFor(tenantId)) ?? null;
+      const t = await resetPracticeSchool(practice?.id ?? tenantId, req.user.claims.sub);
+      return res.json({ practice: { id: t.id, name: t.name, slug: t.slug } });
+    } catch (error: any) {
+      if (error instanceof PracticeError) return res.status(error.status).json({ message: error.message });
+      console.error("Error resetting practice school:", error);
+      return res.status(500).json({ message: "Failed to reset the practice school" });
+    }
+  });
 
   app.post(
     "/api/platform/tenants/:id/seed-demo-data",

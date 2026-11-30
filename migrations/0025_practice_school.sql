@@ -1,0 +1,3 @@
+ALTER TABLE "tenants" ADD COLUMN "practice_of_tenant_id" integer;--> statement-breakpoint
+ALTER TABLE "tenants" ADD CONSTRAINT "tenants_practice_of_tenant_id_tenants_id_fk" FOREIGN KEY ("practice_of_tenant_id") REFERENCES "public"."tenants"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "tenants" ADD CONSTRAINT "tenants_practice_of_tenant_id_unique" UNIQUE("practice_of_tenant_id");

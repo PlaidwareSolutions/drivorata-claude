@@ -17,6 +17,7 @@ import { useViewRole } from "@/lib/view-role-context";
 import { useTheme } from "@/lib/theme-provider";
 import { useTenant } from "@/lib/tenant-context";
 import { Link } from "wouter";
+import { HelpButton } from "@/components/help-panel";
 import {
   Tooltip,
   TooltipContent,
@@ -110,6 +111,9 @@ export function HeaderRightControls() {
           </DropdownMenuContent>
         </DropdownMenu>
       )}
+
+      {/* B1: help for the page you're on. */}
+      {tenantId && (isAdmin || userRoles.includes("instructor")) && <HelpButton instructor={!isAdmin} />}
 
       {tenantId && isAdmin && (
         <Tooltip>

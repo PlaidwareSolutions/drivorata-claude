@@ -58,6 +58,7 @@ import HelpArticlePage from "@/pages/admin/help-article";
 import HelpPage from "@/pages/admin/help";
 import SetupPage from "@/pages/admin/setup";
 import { PageTip } from "@/components/page-tip";
+import { TourOverlay } from "@/components/tour-overlay";
 import TicketsPage from "@/pages/admin/tickets";
 import StudentsPage from "@/pages/admin/students";
 import MessagesPage from "@/pages/admin/messages";
@@ -281,6 +282,7 @@ function AdminLayout() {
             <main className="flex-1 overflow-auto">
               {currentTenant && isOfficeUser && <OfficeHubTabs websiteEnabled={currentTenant.tenant.websiteEnabled !== false} simple={!!currentTenant.tenant.simpleMode} />}
               {currentTenant && isOfficeUser && <PageTip />}
+              {currentTenant && <TourOverlay />}
               {!currentTenant ? (
               <Switch>
                 <Route path="/admin/guide/:slug" component={HelpArticlePage} />

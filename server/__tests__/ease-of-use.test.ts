@@ -65,3 +65,38 @@ test("A3: every empty page's how-to article exists", async () => {
     for (const s of slugs) assert.ok(articleBySlug(s), `${f}: article ${s}`);
   }
 });
+
+test("B3: every tour matches a how-to article and a page that exists", async () => {
+  const { TOURS, toursForPath } = await import("../../client/src/lib/tours");
+  const { articleBySlug } = await import("../../client/src/lib/help-articles");
+  const known = new Set([...OFFICE_HUBS.flatMap((h) => h.pages.map((p) => p.url)), "/admin/my-day"]);
+  assert.equal(TOURS.length, 4);
+  for (const t of TOURS) {
+    assert.ok(articleBySlug(t.key), `tour ${t.key} has an article`);
+    assert.ok(known.has(t.page.split("?")[0]), `tour ${t.key} page ${t.page}`);
+    assert.ok(t.steps.length >= 3);
+    for (const s of t.steps) assert.ok(s.target.length > 0 && s.target.every((x) => x.startsWith("[data-testid")), `${t.key}: ${s.title}`);
+  }
+  assert.deepEqual(toursForPath("/admin/driving").map((t) => t.key), ["book-by-dragging"]);
+  assert.deepEqual(toursForPath("/admin/my-day", true).map((t) => t.key), ["my-day"]);
+});
+
+test("B3: every tour target exists in the screen's source", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const { TOURS } = await import("../../client/src/lib/tours");
+  const root = path.resolve(import.meta.dirname, "../../client/src");
+  const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : e.name.endsWith(".tsx") ? [path.join(d, e.name)] : []));
+  const src = walk(root).filter((f) => !f.endsWith("tour-overlay.tsx")).map((f) => fs.readFileSync(f, "utf8")).join("\n");
+  for (const t of TOURS) for (const s of t.steps) {
+    const ok = s.target.some((sel) => {
+      const m = /\[data-testid(\^?)="([^"]+)"\]/.exec(sel)!;
+      const id = m[2];
+      if (m[1]) return src.includes(`\`${id}\${`);
+      if (src.includes(`"${id}"`)) return true;
+      // Built from a prefix and a name, such as section-\${testId} with testId="approvals".
+      return Array.from(id.matchAll(/-/g)).some((d) => src.includes(`\`${id.slice(0, d.index! + 1)}\${`) && src.includes(`"${id.slice(d.index! + 1)}"`));
+    });
+    assert.ok(ok, `${t.key}: ${s.target.join(", ")}`);
+  }
+});

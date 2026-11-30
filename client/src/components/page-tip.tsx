@@ -6,18 +6,37 @@ import { Lightbulb, X } from "lucide-react";
 import { findHubPage } from "@/lib/office-nav";
 import { articlesForPage } from "@/lib/help-articles";
 import { ExplainedText } from "@/components/term";
+import { ToastAction } from "@/components/ui/toast";
+import { useToast } from "@/hooks/use-toast";
 
 const KEY = "drivorata:tips-dismissed";
+
+const CHANGED = "drivorata:tips-changed";
 
 function readDismissed(): Set<string> {
   try { return new Set(JSON.parse(localStorage.getItem(KEY) ?? "[]")); } catch { return new Set(); }
 }
 
+function writeDismissed(next: Set<string>) {
+  try { localStorage.setItem(KEY, JSON.stringify(Array.from(next))); } catch { /* storage blocked */ }
+  window.dispatchEvent(new Event(CHANGED));
+}
+
+/** B1: the help panel can bring a hidden tip back. */
+export function isTipHidden(url: string): boolean { return readDismissed().has(url); }
+export function showTipAgain(url: string) { const s = readDismissed(); s.delete(url); writeDismissed(s); }
+
 export function PageTip() {
   const [location] = useLocation();
   const page = findHubPage(location)?.page;
   const [dismissed, setDismissed] = useState<Set<string>>(() => readDismissed());
+  const { toast } = useToast();
   useEffect(() => setDismissed(readDismissed()), [location]);
+  useEffect(() => {
+    const on = () => setDismissed(readDismissed());
+    window.addEventListener(CHANGED, on);
+    return () => window.removeEventListener(CHANGED, on);
+  }, []);
   // G4: tips belong to the hub page itself, not to the detail pages under it.
   const here = location.split("?")[0].replace(/\/+$/, "") || "/admin";
   if (!page?.tip || dismissed.has(page.url) || here !== page.url) return null;
@@ -26,7 +45,14 @@ export function PageTip() {
   const hide = () => {
     const next = new Set(dismissed).add(page.url);
     setDismissed(next);
-    try { localStorage.setItem(KEY, JSON.stringify(Array.from(next))); } catch { /* storage blocked */ }
+    writeDismissed(next);
+    // A7: hiding is instant, with a way back.
+    const url = page.url;
+    toast({
+      title: "Tip hidden",
+      description: "Bring it back any time from the ? button at the top.",
+      action: <ToastAction altText="Show the tip again" onClick={() => showTipAgain(url)} data-testid="button-undo-hide-tip">Undo</ToastAction>,
+    });
   };
   return (
     <div className="mx-4 sm:mx-6 mt-3 flex items-start gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground" role="note" data-testid="page-tip">

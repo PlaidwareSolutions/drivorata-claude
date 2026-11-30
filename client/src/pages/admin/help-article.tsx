@@ -1,6 +1,8 @@
 // HELP-2: one how-to article, opened from a page tip or the Help page.
 import { Link, useRoute } from "wouter";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, PlayCircle } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { tourByKey } from "@/lib/tours";
 import { Card, CardContent } from "@/components/ui/card";
 import { HELP_ARTICLES, articleBySlug } from "@/lib/help-articles";
 
@@ -36,9 +38,15 @@ export default function HelpArticlePage() {
           {a.notes.map((n, i) => <p key={i}>{n}</p>)}
         </div>
       )}
-      {a.pages[0] && (
-        <p className="text-sm"><Link href={a.pages[0]} className="underline font-medium">Go to the page</Link></p>
-      )}
+      <div className="flex flex-wrap items-center gap-3">
+        {/* B3: act the article out on the real screen. */}
+        {tourByKey(a.slug) && (
+          <Button asChild data-testid="button-article-show-me">
+            <Link href={`${tourByKey(a.slug)!.page}${tourByKey(a.slug)!.page.includes("?") ? "&" : "?"}tour=${a.slug}`}><PlayCircle className="h-4 w-4 mr-1" />Show me on the page</Link>
+          </Button>
+        )}
+        {a.pages[0] && <Link href={a.pages[0]} className="underline font-medium text-sm">Go to the page</Link>}
+      </div>
       {related.length > 0 && (
         <div className="space-y-2">
           <h2 className="text-sm font-semibold">Related</h2>

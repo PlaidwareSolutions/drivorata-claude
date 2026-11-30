@@ -48,7 +48,6 @@ import DrivingCalendarPage from "@/pages/admin/driving-calendar";
 import FormsPage from "@/pages/admin/forms";
 import OfferingDetailPage from "@/pages/admin/offering-detail";
 import StudentBookingsPage from "@/pages/admin/student-bookings";
-import InstructorDashboardPage from "@/pages/admin/instructor-dashboard";
 import MyDayPage from "@/pages/admin/my-day";
 import CompleteProfilePage from "@/pages/admin/complete-profile";
 import StudentDetailPage from "@/pages/admin/student-detail";
@@ -291,9 +290,6 @@ function AdminLayout() {
                 <Route path="/admin/money/revenue" component={MoneyRevenuePage} />
                 <Route path="/admin/vehicles" component={VehiclesPage} />
                 <Route path="/admin/instructor-availability" component={AvailabilityPage} />
-                <Route path="/admin/availability">
-                  {() => { window.location.replace("/admin/instructor-availability" + window.location.search); return null; }}
-                </Route>
                 <Route path="/admin/students" component={StudentsPage} />
                 <Route path="/admin/students/:userId" component={StudentDetailPage} />
                 <Route path="/admin/packages/:id/cohorts/:cid/sessions/:sid" component={SessionDetailPage} />
@@ -307,9 +303,6 @@ function AdminLayout() {
                 <Route path="/admin/slots">
                   {() => { window.location.replace("/admin/instructor-availability?tab=book"); return null; }}
                 </Route>
-                <Route path="/admin/schedule-sessions">
-                  {() => { window.location.replace("/admin/calendar" + window.location.search); return null; }}
-                </Route>
                 <Route path="/admin/schedule">
                   {() => { window.location.replace("/admin/calendar" + window.location.search); return null; }}
                 </Route>
@@ -320,7 +313,9 @@ function AdminLayout() {
                   {() => { window.location.replace("/admin/packages"); return null; }}
                 </Route>
                 <Route path="/admin/my-bookings" component={StudentBookingsPage} />
-                <Route path="/admin/my-sessions" component={InstructorDashboardPage} />
+                <Route path="/admin/my-sessions">
+                  {() => { window.location.replace("/admin/my-day"); return null; }}
+                </Route>
                 <Route path="/admin/my-day" component={MyDayPage} />
                 <Route path="/admin/my-profile" component={CompleteProfilePage} />
                 <Route path="/admin/promotions" component={PromotionsPage} />

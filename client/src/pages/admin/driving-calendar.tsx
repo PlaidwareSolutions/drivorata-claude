@@ -7,6 +7,7 @@
 // edge to change its length. Every hover asks the server whether the drop
 // would be accepted, so a refusal shows its reason before the drop.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ToastAction } from "@/components/ui/toast";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
@@ -94,7 +95,13 @@ interface Proposal {
   endAt: Date;
   vehicleId: number | null;
   componentType: Component;
+  /** A7: where a moved or stretched lesson was, so the office can undo it. */
+  original?: { startAt: Date; endAt: Date; instructorId: string; vehicleId: number | null };
 }
+
+const originalOf = (l: BoardLesson): Proposal["original"] => ({
+  startAt: new Date(l.startAt), endAt: new Date(l.endAt), instructorId: l.instructorId, vehicleId: l.vehicleId,
+});
 
 function lessonComponent(l: BoardLesson): Component {
   return l.type === "BTW_PAIR" ? "BTW_PAIR" : l.componentType === "BTW_OBSERVATION" ? "BTW_OBSERVATION" : "BTW_PRACTICE";
@@ -459,7 +466,7 @@ export default function DrivingCalendarPage() {
       void propose({
         kind: "move", enrollmentId: l.students[0]?.enrollmentId ?? null, studentName: l.students.map((s) => s.name).join(", "),
         sessionId: l.id, instructorId, startAt, endAt: new Date(startAt.getTime() + len), vehicleId: l.vehicleId,
-        componentType: lessonComponent(l),
+        componentType: lessonComponent(l), original: originalOf(l),
       });
     }
     setPicked(null);
@@ -502,7 +509,7 @@ export default function DrivingCalendarPage() {
         sessionId: l.id, instructorId, startAt, endAt: new Date(startAt.getTime() + len),
         // Keep the car when it's free; otherwise the check picks one.
         vehicleId: l.vehicleId,
-        componentType: lessonComponent(l),
+        componentType: lessonComponent(l), original: originalOf(l),
       };
     }
     return null;
@@ -567,7 +574,7 @@ export default function DrivingCalendarPage() {
         void propose({
           kind: "resize", enrollmentId: l.students[0]?.enrollmentId ?? null, studentName: l.students.map((s) => s.name).join(", "),
           sessionId: l.id, instructorId: l.instructorId, startAt: new Date(l.startAt), endAt: at(day, endMinute, tz),
-          vehicleId: l.vehicleId, componentType: lessonComponent(l),
+          vehicleId: l.vehicleId, componentType: lessonComponent(l), original: originalOf(l),
         });
       }
     };
@@ -616,15 +623,47 @@ export default function DrivingCalendarPage() {
       });
       return res.json();
     },
-    onSuccess: (_r, { proposal: p }) => {
+    onSuccess: (r: any, { proposal: p }) => {
       setPending(null);
       queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "scheduling"] });
+      // A7: a moved or stretched lesson can be put back for a few seconds.
+      const back = p.original;
+      const newId: number | undefined = r?.newSession?.id;
+      if ((p.kind === "move" || p.kind === "resize") && back && newId) {
+        const when = formatInTimeZone(back.startAt, tz, "EEE MMM d 'at' h:mm a");
+        toast({
+          title: p.kind === "move" ? "Lesson moved" : "Lesson length changed",
+          description: "The students have been emailed the new time.",
+          duration: 10000,
+          action: (
+            <ToastAction altText="Undo the change" data-testid="button-undo-lesson-change" onClick={() => undo.mutate({ sessionId: newId, back, when })}>Undo</ToastAction>
+          ),
+        });
+        return;
+      }
       toast({
         title: p.kind === "join" ? "Added to pair lesson" : p.kind === "create" ? (p.componentType === "BTW_PAIR" ? "Pair lesson booked" : "Lesson booked") : p.kind === "move" ? "Lesson moved" : "Lesson length changed",
         description: p.kind === "create" || p.kind === "join" ? "It shows on the instructor's My day and in the student's lessons." : "The students have been emailed the new time.",
       });
     },
     onError: (e: any) => toast({ title: "Not saved", description: e?.message, variant: "destructive" }),
+  });
+
+  const undo = useMutation({
+    mutationFn: async ({ sessionId, back, when }: { sessionId: number; back: NonNullable<Proposal["original"]>; when: string }) =>
+      (await apiRequest("POST", `/api/tenants/${tenantId}/sessions/${sessionId}/cancel-and-reschedule`, {
+        newStartAt: back.startAt.toISOString(),
+        newEndAt: back.endAt.toISOString(),
+        newInstructorId: back.instructorId,
+        newVehicleId: back.vehicleId,
+        emailSubject: "Your lesson time has not changed",
+        emailBody: `Please ignore our last email. Your lesson stays on ${when}.`,
+      })).json(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tenants", tenantId, "scheduling"] });
+      toast({ title: "Change undone", description: "The lesson is back where it was. The students got a short email saying to ignore the last one." });
+    },
+    onError: (e: Error) => toast({ title: "Couldn't undo", description: e.message, variant: "destructive" }),
   });
 
   const makeSolo = useMutation({

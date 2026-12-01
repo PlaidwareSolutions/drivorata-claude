@@ -2304,6 +2304,21 @@ export type FormGeneration = typeof formGenerations.$inferSelect;
 // SCH-4: driving time the school publishes for students to book themselves.
 // Unpublished availability stays office-only. Booking a slot creates the
 // session and booking; cancelling it reopens the slot.
+// C: which Learn lessons each staff member has finished, per real school
+// (practice school progress counts for the school it copies).
+export const trainingProgress = pgTable(
+  "training_progress",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: integer("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+    userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    lessonKey: varchar("lesson_key", { length: 64 }).notNull(),
+    completedAt: timestamp("completed_at").defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex("training_progress_unique").on(table.tenantId, table.userId, table.lessonKey)],
+);
+export type TrainingProgress = typeof trainingProgress.$inferSelect;
+
 export const publishedSlots = pgTable(
   "published_slots",
   {

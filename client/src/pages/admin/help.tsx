@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Link } from "wouter";
 import { Input } from "@/components/ui/input";
 import { searchArticles, type HelpArticle } from "@/lib/help-articles";
-import { ExternalLink, FileText, MessageSquare } from "lucide-react";
+import { ExternalLink, FileText, GraduationCap, MessageSquare } from "lucide-react";
 import { useTenant } from "@/lib/tenant-context";
 import { visibleHubs } from "@/lib/office-nav";
 import { GLOSSARY } from "@/lib/glossary";
@@ -117,6 +117,10 @@ export default function HelpPage() {
       </section>
 
       <section className="grid gap-3 sm:grid-cols-2">
+        <Link href="/admin/learn" className="border rounded-md p-3 hover:bg-muted block" data-testid="link-help-learn">
+          <div className="flex items-center gap-2 font-medium text-sm"><GraduationCap className="h-4 w-4" />Learn in short lessons</div>
+          <p className="text-xs text-muted-foreground mt-1">Short courses for owners, office staff and instructors, with videos and a practice school to try things in.</p>
+        </Link>
         <Link href="/admin/tickets" className="border rounded-md p-3 hover:bg-muted block" data-testid="link-help-feedback">
           <div className="flex items-center gap-2 font-medium text-sm"><MessageSquare className="h-4 w-4" />Ask us a question</div>
           <p className="text-xs text-muted-foreground mt-1">Send a question or report a problem to the Drivorata team.</p>

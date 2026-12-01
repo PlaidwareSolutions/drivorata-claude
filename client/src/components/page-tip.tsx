@@ -6,6 +6,7 @@ import { Lightbulb, X } from "lucide-react";
 import { findHubPage } from "@/lib/office-nav";
 import { articlesForPage } from "@/lib/help-articles";
 import { ExplainedText } from "@/components/term";
+import { WatchLink } from "@/components/video-clip";
 import { ToastAction } from "@/components/ui/toast";
 import { useToast } from "@/hooks/use-toast";
 
@@ -60,6 +61,7 @@ export function PageTip() {
       <p className="flex-1">
         <ExplainedText text={page.tip} />
         {how && <> <Link href={`/admin/guide/${how.slug}`} className="underline whitespace-nowrap hover:text-foreground" data-testid="link-tip-howto">How to: {how.title}</Link></>}
+        {how && <> <WatchLink slug={how.slug} title={how.title} className="underline whitespace-nowrap hover:text-foreground inline-flex items-center gap-1" /></>}
       </p>
       <button type="button" onClick={hide} aria-label="Hide this tip" className="shrink-0 hover:text-foreground" data-testid="button-hide-tip">
         <X className="h-4 w-4" />

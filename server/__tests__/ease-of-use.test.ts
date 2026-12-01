@@ -112,3 +112,13 @@ test("C: every Learn lesson is a how-to article, and each course has one", async
   assert.equal(new Set(ALL_LESSON_KEYS).size, ALL_LESSON_KEYS.length, "no lesson in two courses");
   assert.deepEqual(coursesFor("instructor").map((c) => c.key), ["instructor"]);
 });
+
+test("B2: every clip belongs to a how-to article and embeds with captions on", async () => {
+  const { VIDEOS, clipEmbedUrl } = await import("../../client/src/lib/videos");
+  const { articleBySlug } = await import("../../client/src/lib/help-articles");
+  for (const [slug, c] of Object.entries(VIDEOS)) {
+    assert.ok(articleBySlug(slug), `clip ${slug} has an article`);
+    assert.match(c.streamId, /^[0-9a-f]{32}$/);
+    assert.match(clipEmbedUrl(c), /^https:\/\/customer-[a-z0-9]+\.cloudflarestream\.com\/[0-9a-f]{32}\/iframe\?defaultTextTrack=en/);
+  }
+});

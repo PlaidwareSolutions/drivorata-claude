@@ -10,10 +10,10 @@ export interface Clip {
 }
 
 export const VIDEOS: Record<string, Clip> = {
-  "approve-and-schedule": { streamId: "138db2ae86415da5eee01e3478f98a69", seconds: 27 },
-  "book-by-dragging": { streamId: "8c4f063e38136d4dc0734268084bf945", seconds: 45 },
-  "publish-times": { streamId: "3210cc0e33f891e91c873bc46c330cdd", seconds: 39 },
-  "my-day": { streamId: "7f95b4f9f9f81b55015869e61ccd3b0c", seconds: 31 },
+  "approve-and-schedule": { streamId: "3c1b3803deed2aa62a0ea3839fab9ca0", seconds: 43 },
+  "book-by-dragging": { streamId: "ffe62d6e08f0d694098408be0f11bc87", seconds: 59 },
+  "publish-times": { streamId: "b0ecaed993bf40aceefcbd17161da20e", seconds: 46 },
+  "my-day": { streamId: "a442a12a6a5cc0b8767bff536ed269e5", seconds: 39 },
 };
 
 /** The Stream account's player domain. */

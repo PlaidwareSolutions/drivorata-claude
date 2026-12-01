@@ -10,6 +10,7 @@ export interface Clip {
 }
 
 export const VIDEOS: Record<string, Clip> = {
+  "set-up-your-school": { streamId: "5b89ce5faedfc89e876df6cb0af38d01", seconds: 94 },
   "approve-and-schedule": { streamId: "3c1b3803deed2aa62a0ea3839fab9ca0", seconds: 43 },
   "book-by-dragging": { streamId: "ffe62d6e08f0d694098408be0f11bc87", seconds: 59 },
   "publish-times": { streamId: "b0ecaed993bf40aceefcbd17161da20e", seconds: 46 },

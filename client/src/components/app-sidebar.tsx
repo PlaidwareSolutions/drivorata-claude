@@ -318,6 +318,14 @@ export function AppSidebar() {
                 </SidebarMenuButton>
               </div>
             </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild data-active={location === "/admin/learn"}>
+              <Link href="/admin/learn" onClick={() => setOpenMobile(false)} data-testid="link-learn">
+                <GraduationCap className="h-4 w-4" />
+                <span>Learn</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
           </SidebarMenu>
         )}
         {isAffiliate && (

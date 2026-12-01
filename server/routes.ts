@@ -107,6 +107,7 @@ import { notifyParents, parentEmailsFor } from "./lib/parent-notify";
 import { DEFAULT_STEPS, journeyFor, syncJourney, syncJourneySoon, STEP_KEYS } from "./lib/journey";
 import { latestPermitSubmissions, officePermit, savePermitIssuedAt } from "./permits";
 import { registerPracticeRoutes } from "./practice/routes";
+import { registerLearnRoutes } from "./learn/routes";
 import { registerPermitRoutes } from "./permit-routes";
 import { groupStudents, parseStudentKey, resolveStudentKey } from "./lib/student-key";
 import { guardiansForStudent } from "./lib/guardians";
@@ -244,6 +245,7 @@ export async function registerRoutes(
   registerStorefrontChargeRoutes(app, requireApiKey);
   registerPermitRoutes(app, isAuthenticated, requireApiKey);
   registerPracticeRoutes(app, isAuthenticated);
+  registerLearnRoutes(app, isAuthenticated);
 
   async function requireAffiliate(req: any, res: Response, next: NextFunction) {
     const userId = req.user?.claims?.sub;
@@ -1170,7 +1172,7 @@ export async function registerRoutes(
       });
       if (isNewUser || !existingUser.passwordHash) {
         const tenant = await storage.getTenant(tenantId);
-        await emailWelcomeLink(existingUser, tenant?.name ?? "a driving school");
+        await emailWelcomeLink(existingUser, tenant?.name ?? "a driving school", { learnLink: true });
       }
       const memberWithUser = { ...created, user: existingUser || null };
       res.status(201).json(memberWithUser);

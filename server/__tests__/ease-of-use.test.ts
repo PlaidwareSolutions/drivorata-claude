@@ -100,3 +100,15 @@ test("B3: every tour target exists in the screen's source", async () => {
     assert.ok(ok, `${t.key}: ${s.target.join(", ")}`);
   }
 });
+
+test("C: every Learn lesson is a how-to article, and each course has one", async () => {
+  const { COURSES, ALL_LESSON_KEYS, coursesFor } = await import("@shared/courses");
+  const { articleBySlug } = await import("../../client/src/lib/help-articles");
+  for (const c of COURSES) {
+    assert.ok(c.lessons.length > 0, c.key);
+    for (const l of c.lessons) assert.ok(articleBySlug(l), `${c.key}: lesson ${l}`);
+    assert.ok(ALL_LESSON_KEYS.every((k) => k.length <= 64));
+  }
+  assert.equal(new Set(ALL_LESSON_KEYS).size, ALL_LESSON_KEYS.length, "no lesson in two courses");
+  assert.deepEqual(coursesFor("instructor").map((c) => c.key), ["instructor"]);
+});

@@ -3,6 +3,7 @@ import { Link, useRoute } from "wouter";
 import { ArrowLeft, PlayCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { tourByKey } from "@/lib/tours";
+import { VideoClip } from "@/components/video-clip";
 import { Card, CardContent } from "@/components/ui/card";
 import { HELP_ARTICLES, articleBySlug } from "@/lib/help-articles";
 
@@ -26,6 +27,7 @@ export default function HelpArticlePage() {
         <h1 className="text-2xl font-bold">{a.title}</h1>
         <p className="text-muted-foreground mt-1">{a.summary}</p>
       </div>
+      <VideoClip slug={a.slug} title={a.title} />
       <Card>
         <CardContent className="p-4 sm:p-5">
           <ol className="list-decimal pl-5 space-y-2 text-sm">

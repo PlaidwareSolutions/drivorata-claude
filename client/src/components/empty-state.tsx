@@ -6,6 +6,7 @@ import { BookOpen, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { articleBySlug } from "@/lib/help-articles";
+import { WatchLink } from "@/components/video-clip";
 
 export interface EmptyStateProps {
   icon: LucideIcon;
@@ -41,6 +42,7 @@ export function EmptyState({ icon: Icon, title, why, actionLabel, onAction, acti
             <BookOpen className="h-3.5 w-3.5" />How to: {how.title}
           </Link>
         )}
+        {how && <WatchLink slug={how.slug} title={how.title} className="text-sm underline text-muted-foreground hover:text-foreground inline-flex items-center gap-1" />}
       </CardContent>
     </Card>
   );

@@ -2,7 +2,7 @@
 // tour where there is one, its how-to articles, a search, and a way to ask us.
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
-import { BookOpen, CircleHelp, MessageSquare, PlayCircle, Search, Lightbulb, Rocket } from "lucide-react";
+import { BookOpen, GraduationCap, CircleHelp, MessageSquare, PlayCircle, Search, Lightbulb, Rocket } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -10,6 +10,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { ExplainedText } from "@/components/term";
 import { isTipHidden, showTipAgain } from "@/components/page-tip";
 import { startTour } from "@/components/tour-overlay";
+import { WatchLink } from "@/components/video-clip";
 import { findHubPage } from "@/lib/office-nav";
 import { articlesForPage, searchArticles, type HelpArticle } from "@/lib/help-articles";
 import { toursForPath } from "@/lib/tours";
@@ -82,6 +83,7 @@ function HelpPanelBody({ instructor, close }: { instructor: boolean; close: () =
                   <BookOpen className="h-3.5 w-3.5" />{a.title}
                 </Link>
                 <p className="text-xs text-muted-foreground">{a.summary}</p>
+                <WatchLink slug={a.slug} title={a.title} className="text-xs underline inline-flex items-center gap-1" />
               </li>
             ))}
           </ul>
@@ -105,6 +107,7 @@ function HelpPanelBody({ instructor, close }: { instructor: boolean; close: () =
         {!instructor && (
           <Link href="/admin/setup" onClick={close} className="flex items-center gap-2 underline" data-testid="panel-link-setup"><Rocket className="h-4 w-4" />Step-by-step school setup</Link>
         )}
+        <Link href="/admin/learn" onClick={close} className="flex items-center gap-2 underline" data-testid="panel-link-learn"><GraduationCap className="h-4 w-4" />Learn in short lessons</Link>
         <Link href="/admin/guide#words" onClick={close} className="flex items-center gap-2 underline"><BookOpen className="h-4 w-4" />Words we use, and all help</Link>
         <Link href="/admin/tickets" onClick={close} className="flex items-center gap-2 underline" data-testid="panel-link-ask"><MessageSquare className="h-4 w-4" />Still stuck? Ask the Drivorata team</Link>
       </section>

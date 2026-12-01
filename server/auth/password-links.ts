@@ -32,12 +32,13 @@ export async function emailResetLink(user: { id: string; email: string | null })
 }
 
 /** A new staff member: a 7-day link to set their first password. */
-export async function emailWelcomeLink(user: { id: string; email: string | null }, where: string) {
+export async function emailWelcomeLink(user: { id: string; email: string | null }, where: string, opts: { learnLink?: boolean } = {}) {
   if (!user.email) return;
   const link = await issuePasswordLink(user.id, 24 * 7);
+  const learn = opts.learnLink ? `\n\nNew to Drivorata? Short lessons, a few minutes each, are at ${platformBaseUrl()}/admin/learn once you're signed in.` : "";
   await accountMail.send({
     to: user.email,
     subject: `You've been added to ${where} on Drivorata`,
-    body: `You've been added to ${where} on Drivorata.\n\nSet your password here (the link works for 7 days, once):\n${link}\n\nThen sign in at ${platformBaseUrl()}/login with this email. If the link has expired, use "Forgot password?" on the sign-in page.`,
+    body: `You've been added to ${where} on Drivorata.\n\nSet your password here (the link works for 7 days, once):\n${link}\n\nThen sign in at ${platformBaseUrl()}/login with this email. If the link has expired, use "Forgot password?" on the sign-in page.${learn}`,
   });
 }
